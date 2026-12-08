@@ -1,9 +1,9 @@
 import { ArrowLeft, List, Plus, Radio, Shield, Sun, Telescope } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { DeskSnapshot, DeskWorkView } from '@tnega/client/desk'
-import { api, ApiError } from '../../lib/api'
-import { useHost } from '../../lib/host'
-import { useTheme } from '../../lib/hooks'
+import type { DeskSnapshot, DeskWorkView } from '@virga/client/desk'
+import { api, ApiError } from '../lib/api'
+import { useHost } from '../lib/host'
+import { useTheme } from '../lib/theme'
 import { deskHash, lanes, laneCounts, lightOf, type DeskPage, type DeskRoute } from './model'
 import { ASK_FIELD_ID, DeskToday } from './DeskToday'
 import { DeskWorkList, DeskWorkPage } from './DeskWork'
@@ -72,7 +72,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
 
   useEffect(() => {
     live.current = true
-    if (!host.features.desk) return () => { live.current = false }
+    if (!host.desk) return () => { live.current = false }
     void reload()
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void reload()
@@ -81,7 +81,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
       live.current = false
       clearInterval(timer)
     }
-  }, [host.features.desk, reload])
+  }, [host.desk, reload])
 
   const go = useCallback((next: DeskRoute) => {
     location.hash = deskHash(next)
@@ -90,14 +90,14 @@ export function DeskApp({ route }: { route: DeskRoute }) {
   const recent = useMemo(() => lanes(works, 3).flatMap(group => group.works).slice(0, 8), [works])
   const needs = laneCounts(works).needs
 
-  if (!host.features.desk) {
+  if (!host.desk) {
     return (
       <div className="desk">
         <main className="desk-main">
           <div className="desk-page">
             <h1 className="desk-title">The Desk is not on here</h1>
-            <p className="desk-lede">The Desk runs on a tnega server with <span className="mono">TNEGA_DESK=on</span>, for people signed in to it.</p>
-            <p><a className="desk-btn" href="#"><ArrowLeft size={14} aria-hidden />Back to tnega</a></p>
+            <p className="desk-lede">The Desk runs on a tnega server started with <span className="mono">virga server start</span>, for people signed in to it. Sign in on the server's page first.</p>
+            <p><a className="desk-btn" href="/"><ArrowLeft size={14} aria-hidden />Back to tnega</a></p>
           </div>
         </main>
       </div>
@@ -132,7 +132,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
           </a>
         ))}
         <div className="desk-nav-foot">
-          <a className="desk-link" href="#"><ArrowLeft size={16} aria-hidden /><span className="grow">Back to tnega</span></a>
+          <a className="desk-link" href="/"><ArrowLeft size={16} aria-hidden /><span className="grow">Back to tnega</span></a>
         </div>
       </nav>
       <main className="desk-main" aria-live="off">{page}</main>

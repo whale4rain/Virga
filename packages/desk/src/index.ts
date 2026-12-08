@@ -14,7 +14,7 @@ declare module '@tnega/core' {
  * request becomes a Work with an immutable Mandate, run by a Project Thread.
  *
  * This package holds the vocabulary, the stage table and the engine's surface.
- * The engine itself is a Provider (`@tnega/desk-engine`).
+ * The engine itself is a Provider (`@virga/desk-engine`).
  */
 
 export type DeskErrorCode =
@@ -627,4 +627,4 @@ export abstract class DeskService extends Service {
   abstract due(): Promise<void>
 }
 
-export const name = '@tnega/desk'
+export const name = '@virga/desk'

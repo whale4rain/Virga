@@ -317,3 +317,20 @@ select.desk-field {
 }
 .desk-ask-link { justify-content: flex-start; margin-bottom: 10px; }
 .desk-wrap { overflow-wrap: anywhere; word-break: break-all; }
+
+/* Confirm dialog (lib/dialogs.tsx): a card on a dimmed page. */
+.desk-dialog {
+  max-width: 420px;
+  padding: 20px;
+  border: 1px solid var(--d-border);
+  border-radius: 14px;
+  background: var(--d-surface);
+  color: var(--d-text);
+  font-family: var(--d-font);
+}
+.desk-dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+.desk-dialog h2 { margin: 0 0 8px; font-size: 16px; }
+.desk-dialog p { margin: 0 0 16px; color: var(--d-text-2); }
+.desk-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.desk-btn.danger { background: var(--d-danger); border-color: var(--d-danger); color: var(--d-inverse); }
+.desk-btn.danger:hover { opacity: 0.9; }

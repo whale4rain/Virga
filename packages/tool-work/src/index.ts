@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import type { DeskService, ReportKind } from '@tnega/desk'
+import type { DeskService, ReportKind } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -11,7 +11,7 @@ import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
  * Mandate to the Desk's Gate. Replies go through the Desk's ordered outbox,
  * never straight to the platform.
  *
- * A project extension, like `@tnega/tool-desk-route`: threads of a Desk see
+ * A project extension, like `@virga/tool-desk-route`: threads of a Desk see
  * these tools; a thread that runs no Work gets an error from them.
  */
 
@@ -178,4 +178,4 @@ export function workTools(deskOf: () => DeskService) {
   }
 }
 
-export const name = '@tnega/tool-work'
+export const name = '@virga/tool-work'

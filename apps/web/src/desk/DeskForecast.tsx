@@ -1,7 +1,7 @@
 import { Check, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import type { DeskForecast as Forecast, DeskPolicy } from '@tnega/client/desk'
-import { api, ApiError } from '../../lib/api'
+import type { DeskForecast as Forecast, DeskPolicy } from '@virga/client/desk'
+import { api, ApiError } from '../lib/api'
 import type { DeskData } from './DeskApp'
 import { age, topicLabel } from './model'
 

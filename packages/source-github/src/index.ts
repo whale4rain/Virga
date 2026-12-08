@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
-import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@tnega/desk'
-import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@tnega/desk-sources'
+import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@virga/desk'
+import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
 
 /**
  * The GitHub Source kind. One Source instance watches one repository:
@@ -370,4 +370,4 @@ export const sourceGithub = {
   },
 }
 
-export const name = '@tnega/desk-source-github'
+export const name = '@virga/source-github'

@@ -1,0 +1,45 @@
+packages:
+  - packages/*
+  - apps/*
+  # tnega, pinned as a git submodule: its packages are this workspace's too,
+  # so Virga and tnega share one copy of every module.
+  - tnega/packages/*
+  - tnega/packages/fs/*
+  - tnega/packages/process/*
+  - tnega/packages/daemon/*
+  - tnega/packages/terminal/*
+  - tnega/packages/machine/*
+  - tnega/packages/control/*
+  - tnega/packages/gateway/*
+  - tnega/packages/shell/*
+  - tnega/packages/session-search/*
+  - tnega/packages/session-store/*
+  - tnega/packages/blobs/*
+  - tnega/packages/browser/*
+  - tnega/packages/computer/*
+  - tnega/packages/sandbox/*
+  - tnega/packages/spill/*
+  - tnega/packages/secrets/*
+  - tnega/packages/accounts/*
+  - tnega/packages/memory/*
+  - tnega/packages/subagent/*
+  - tnega/packages/jobs/*
+  - tnega/packages/project/*
+  - tnega/packages/loop/*
+  - tnega/packages/office/*
+  - tnega/packages/ptc/*
+  - tnega/packages/questions/*
+  - tnega/packages/web/*
+  - tnega/packages/reply/*
+
+onlyBuiltDependencies:
+  - esbuild
+  - koffi
+allowBuilds:
+  '@astryxdesign/cli': false
+  '@astryxdesign/core': false
+  electron-winstaller: false
+  esbuild: true
+  koffi: true
+minimumReleaseAgeExclude:
+  - '@earendil-works/pi-codemode@0.99.1'

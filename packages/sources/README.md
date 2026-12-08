@@ -1,4 +1,4 @@
-# @tnega/desk-sources
+# @virga/sources
 
 `ctx.sources`: the registry of Source kinds.
 

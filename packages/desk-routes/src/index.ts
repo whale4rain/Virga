@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
-import { DeskError, type SourceRecord } from '@tnega/desk'
-import { normalizePolicy } from '@tnega/desk-policy'
-import type { SourceKind } from '@tnega/desk-sources'
+import { DeskError, type SourceRecord } from '@virga/desk'
+import { normalizePolicy } from '@virga/policy'
+import type { SourceKind } from '@virga/sources'
 import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
 
 /**
@@ -75,7 +75,7 @@ export function publicSource(source: SourceRecord, hidden: readonly string[] = [
 
 /**
  * A Source as the API shows it, given its kind on this server. A kind the
- * server no longer has (turned off in `TNEGA_DESK_SOURCES`) cannot say which
+ * server no longer has (turned off in `VIRGA_SOURCES`) cannot say which
  * keys are credentials, so none of that Source's configuration is shown.
  */
 export function shownSource(source: SourceRecord, kind: Pick<SourceKind, 'privateConfig'> | undefined): Record<string, unknown> {
@@ -273,4 +273,4 @@ export const deskRoutes = {
   },
 }
 
-export const name = '@tnega/desk-routes'
+export const name = '@virga/desk-routes'

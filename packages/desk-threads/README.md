@@ -1,4 +1,4 @@
-# @tnega/desk-threads
+# @virga/desk-threads
 
 Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads.
 

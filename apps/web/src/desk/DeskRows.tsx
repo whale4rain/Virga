@@ -1,8 +1,8 @@
 import { GitPullRequest } from 'lucide-react'
 import { useState } from 'react'
-import type { DeskWorkView } from '@tnega/client/desk'
-import { deskWorkTouched } from '@tnega/client/desk'
-import { api } from '../../lib/api'
+import type { DeskWorkView } from '@virga/client/desk'
+import { deskWorkTouched } from '@virga/client/desk'
+import { api } from '../lib/api'
 import type { DeskData } from './DeskApp'
 import { age, deskHash, LANE_TITLE, lightOf, ownPullRequests, rowLine, stageLabel, topicLabel, whyLine, type DeskLaneGroup } from './model'
 

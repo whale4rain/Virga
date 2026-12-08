@@ -1,5 +1,5 @@
 import { Service, type Context } from '@tnega/core'
-import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@tnega/desk'
+import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@virga/desk'
 
 declare module '@tnega/core' {
   interface ServiceMap {
@@ -109,4 +109,4 @@ export const sources = {
   },
 }
 
-export const name = '@tnega/desk-sources'
+export const name = '@virga/sources'

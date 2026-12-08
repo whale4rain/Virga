@@ -1,4 +1,4 @@
-# @tnega/desk-engine
+# @virga/desk-engine
 
 Provider of `ctx.desk`: intake, Gate, assessments, accept, Works, the ordered reply outbox.
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { DeskWorkStage, DeskWorkView } from '@tnega/client/desk'
+import type { DeskWorkStage, DeskWorkView } from '@virga/client/desk'
 import { age, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, rowLine, todaySummary, topicLabel, whyLine } from './model'
 
 function view(stage: DeskWorkStage, extra: Partial<DeskWorkView['work']> = {}, at = 1): DeskWorkView {

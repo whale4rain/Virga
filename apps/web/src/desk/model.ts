@@ -1,5 +1,5 @@
-import type { DeskPolicy, DeskTopicView, DeskWorkView } from '@tnega/client/desk'
-import { deskWorkTouched } from '@tnega/client/desk'
+import type { DeskPolicy, DeskTopicView, DeskWorkView } from '@virga/client/desk'
+import { deskWorkTouched } from '@virga/client/desk'
 
 /**
  * The Desk screen's view model: which page the URL names, which lane a Work

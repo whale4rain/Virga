@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { SourceRecord } from '@tnega/desk'
+import type { SourceRecord } from '@virga/desk'
 import { shownSource } from '../src/index.js'
 
 const feishu: SourceRecord = {

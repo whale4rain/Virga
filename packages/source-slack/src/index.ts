@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
-import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@tnega/desk'
-import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@tnega/desk-sources'
+import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@virga/desk'
+import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
 
 /**
  * The Slack Source kind. One Source is one Slack app installed in one
@@ -245,4 +245,4 @@ export const sourceSlack = {
   },
 }
 
-export const name = '@tnega/desk-source-slack'
+export const name = '@virga/source-slack'

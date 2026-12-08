@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { deskSourcesFrom } from '../src/desk.js'
+import { deskSourcesFrom } from '../src/capability.js'
 
-describe('TNEGA_DESK_SOURCES', () => {
+describe('VIRGA_SOURCES', () => {
   it('turns on the listed kinds, once each, and leaves GitHub implied', () => {
     expect(deskSourcesFrom(undefined)).toEqual([])
     expect(deskSourcesFrom(' Slack, feishu ,slack,github ')).toEqual(['slack', 'feishu'])

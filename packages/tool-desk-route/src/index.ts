@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import type { Candidate, DeskService, RouteDecision, RuleJudgement, WorkView } from '@tnega/desk'
+import type { Candidate, DeskService, RouteDecision, RuleJudgement, WorkView } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -219,4 +219,4 @@ export function deskRouteTools(deskOf: () => DeskService) {
   }
 }
 
-export const name = '@tnega/tool-desk-route'
+export const name = '@virga/tool-desk-route'

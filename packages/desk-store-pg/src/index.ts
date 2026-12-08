@@ -1,7 +1,7 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
-import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@tnega/desk'
-import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@tnega/desk-store'
+import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@virga/desk'
+import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
 import * as decode from './decode.js'
 import { column, json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
 
@@ -406,4 +406,4 @@ export const deskStorePg = {
   },
 }
 
-export const name = '@tnega/desk-store-pg'
+export const name = '@virga/desk-store-pg'

@@ -1,4 +1,4 @@
-# @tnega/tool-work
+# @virga/tool-work
 
 Work thread tools `work_ack`, `work_report` (a project extension).
 

@@ -1,0 +1,13 @@
+{
+  "name": "@virga/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./desk": "./src/desk.ts"
+  },
+  "dependencies": {
+    "@tnega/client": "workspace:*"
+  }
+}

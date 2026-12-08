@@ -1,4 +1,4 @@
-# @tnega/desk-store-pg
+# @virga/desk-store-pg
 
 Postgres Provider of `ctx.deskStore` (PGlite in tests).
 
