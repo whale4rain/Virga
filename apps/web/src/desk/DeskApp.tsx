@@ -53,6 +53,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
   const [snapshot, setSnapshot] = useState<DeskSnapshot | undefined>()
   const [works, setWorks] = useState<DeskWorkView[]>([])
   const [error, setError] = useState<string | undefined>()
+  const [signedOut, setSignedOut] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const live = useRef(true)
 
@@ -61,12 +62,16 @@ export function DeskApp({ route }: { route: DeskRoute }) {
       const [desk, list] = await Promise.all([api.desk(), api.deskWorks()])
       if (!live.current) return
       setSnapshot(desk)
+      setSignedOut(false)
       setWorks(list.works)
       setNow(Date.now())
       setError(undefined)
     } catch (caught) {
       if (!live.current) return
-      setError(caught instanceof ApiError && caught.status === 404 ? 'There is no Desk for this account on this server.' : caught instanceof Error ? caught.message : String(caught))
+      setSignedOut(caught instanceof ApiError && caught.status === 401)
+      setError(caught instanceof ApiError && caught.status === 404 ? 'There is no Desk for this account on this server.'
+        : caught instanceof ApiError && caught.status === 401 ? 'You are signed out. Sign in on the server\'s page, then come back here.'
+        : caught instanceof Error ? caught.message : String(caught))
     }
   }, [])
 
@@ -106,7 +111,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
 
   const data: DeskData | undefined = snapshot ? { snapshot, works, reload, go, now } : undefined
   const page = !data
-    ? <div className="desk-page">{error ? <div className="desk-notice err" role="alert"><div className="grow"><strong>Could not read the Desk</strong><span>{error}</span></div><button type="button" className="desk-btn" onClick={() => void reload()}>Try again</button></div> : <p className="desk-empty" role="status">Reading your Desk…</p>}</div>
+    ? <div className="desk-page">{error ? <div className="desk-notice err" role="alert"><div className="grow"><strong>Could not read the Desk</strong><span>{error}</span></div>{signedOut ? <a className="desk-btn" href="/">Sign in</a> : <button type="button" className="desk-btn" onClick={() => void reload()}>Try again</button>}</div> : <p className="desk-empty" role="status">Reading your Desk…</p>}</div>
     : route.page === 'today' ? <DeskToday data={data} />
     : route.page === 'work' ? (route.workId ? <DeskWorkPage key={route.workId} data={data} workId={route.workId} /> : <DeskWorkList data={data} />)
     : route.page === 'forecast' ? <DeskForecast data={data} />

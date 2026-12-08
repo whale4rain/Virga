@@ -16,6 +16,8 @@ pnpm virga server start             # was: tnega server start with TNEGA_DESK=on
 `VIRGA=off` in `server.env` (or the environment) leaves the Desk out. The
 old `TNEGA_DESK=off` still counts. A systemd unit that ran
 `tnega server start` now runs `pnpm --dir <Virga> virga server start`.
+`virga server deploy` is not offered yet: tnega's Docker image runs tnega
+alone, without the Desk.
 
 Each person then has a Desk at `/virga/` (the Desk screen) and `GET /api/desk`. `POST /api/desk/sources` with
 `{"kind": "github", "config": {"repo": "owner/name", "account": "<bot login>"}}`

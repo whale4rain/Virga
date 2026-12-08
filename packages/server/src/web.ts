@@ -19,7 +19,12 @@ const TYPES: Readonly<Record<string, string>> = {
 
 /** The file a path under {@link VIRGA_WEB_PATH} names, inside `root`; the page itself for anything else. */
 export function webFile(root: string, pathname: string): string | undefined {
-  const relative = decodeURIComponent(pathname.slice(VIRGA_WEB_PATH.length)) || 'index.html'
+  let relative: string
+  try {
+    relative = decodeURIComponent(pathname.slice(VIRGA_WEB_PATH.length)) || 'index.html'
+  } catch {
+    return undefined
+  }
   const base = resolve(root)
   const file = resolve(base, relative)
   return file === base || file.startsWith(`${base}${sep}`) ? file : undefined
@@ -28,7 +33,7 @@ export function webFile(root: string, pathname: string): string | undefined {
 async function serve(req: IncomingMessage, res: ServerResponse, root: string, pathname: string): Promise<void> {
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendError(res, 405, 'method not allowed')
   let file = webFile(root, pathname)
-  if (!file) return sendError(res, 403, 'forbidden')
+  if (!file) return sendError(res, 400, 'not a path under /virga/')
   const info = await stat(file).catch(() => undefined)
   if (!info?.isFile()) file = join(root, 'index.html')
   const body = await readFile(file).catch(() => undefined)
@@ -47,7 +52,9 @@ export const virgaWeb = {
   inject: ['webServer'],
   apply(ctx: Context, config: { root: string }) {
     const web = ctx.get('webServer')
-    ctx.fiber.effect(() => web.register({ kind: 'prefix', method: 'GET', path: VIRGA_WEB_PATH, handler: (req, res, url) => serve(req, res, config.root, url.pathname) }), 'virga web')
+    for (const method of ['GET', 'HEAD'] as const) {
+      ctx.fiber.effect(() => web.register({ kind: 'prefix', method, path: VIRGA_WEB_PATH, handler: (req, res, url) => serve(req, res, config.root, url.pathname) }), `virga web ${method}`)
+    }
     ctx.fiber.effect(() => web.register({ kind: 'exact', method: 'GET', path: '/virga', handler: (_req, res) => { res.writeHead(302, { location: VIRGA_WEB_PATH }).end() } }), 'virga web redirect')
   },
 }

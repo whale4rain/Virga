@@ -5,8 +5,9 @@ const USAGE = `virga: tnega's server with the super-agent Desk
 
 Usage: virga server <command>
 
-Every \`tnega server\` command works here (init, start, deploy, user, invite,
-pair) with the same settings (server.env). \`start\` also mounts the Desk.
+The \`tnega server\` commands init, start, user, invite and pair work here with
+the same settings (server.env); \`start\` also mounts the Desk. \`deploy\` is
+not offered: its image runs tnega alone. See docs/guide.md.
 Settings it reads: VIRGA=off, VIRGA_SOURCES=slack,feishu|lark.
 `
 
@@ -16,6 +17,10 @@ export async function main(argv: readonly string[], options: VirgaOptions = {}):
   if (command !== 'server') {
     process.stdout.write(USAGE)
     return command === undefined || command === 'help' || command === '--help' ? 0 : 2
+  }
+  if (rest[0] === 'deploy') {
+    process.stdout.write('error: virga server deploy is not offered yet: tnega\'s image runs tnega alone, without the Desk. Run `virga server start` on the host (docs/guide.md).\n')
+    return 2
   }
   try {
     return await runServerCommand(rest, terminalIo(), process.env, { extensions: [virga(options)] })

@@ -22,8 +22,11 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
+let removed = false
+
 function fakeHost(overrides: Partial<ServerExtensionHost> = {}, settings: Record<string, string> = {}) {
   const added: ProjectExtension[] = []
+  removed = false
   const host: ServerExtensionHost = {
     databaseUrl: 'postgresql://unused/db',
     signIn: true,
@@ -31,7 +34,10 @@ function fakeHost(overrides: Partial<ServerExtensionHost> = {}, settings: Record
     member: () => undefined,
     secret: async () => undefined,
     setting: name => settings[name],
-    addProjectExtensions: extensions => { added.push(...extensions) },
+    addProjectExtensions: extensions => {
+      added.push(...extensions)
+      return () => { removed = true }
+    },
     ...overrides,
   }
   return { host, added }
@@ -62,6 +68,13 @@ it('stays off, and says why, on a server without sign-in, Postgres or the contro
   }
 })
 
+it('adds no Project tools when its own settings are wrong', async () => {
+  const ctx = await root(true)
+  const { host, added } = fakeHost({}, { VIRGA_SOURCES: 'teams' })
+  await expect(Promise.resolve(ctx.plugin(virga({ sql: db }), host))).rejects.toThrow(/teams is not a Source kind/)
+  expect(added).toEqual([])
+})
+
 it('stays off when the server says VIRGA=off', async () => {
   const ctx = await root(true)
   const { host, added } = fakeHost({}, { VIRGA: 'off' })
@@ -85,6 +98,7 @@ it('mounts the Desk, its Project tools and the Desk screen, and takes them away 
   expect(web.match('GET', `${VIRGA_WEB_PATH}desk/work`).kind).toBe('route')
   expect(web.match('GET', '/api/desk').kind).toBe('route')
   await fiber.dispose()
+  expect(removed).toBe(true)
   expect(ctx.get('desk', false)).toBeUndefined()
   expect(web.match('GET', `${VIRGA_WEB_PATH}desk/work`).kind).not.toBe('route')
   expect(web.match('GET', '/api/desk').kind).not.toBe('route')
@@ -95,4 +109,5 @@ it('serves only files inside the Desk screen\'s folder', () => {
   expect(webFile(base, VIRGA_WEB_PATH)).toBe(join(base, 'index.html'))
   expect(webFile(base, `${VIRGA_WEB_PATH}assets/app.js`)).toBe(join(base, 'assets', 'app.js'))
   expect(webFile(base, `${VIRGA_WEB_PATH}..%2f..%2fetc/passwd`)).toBeUndefined()
+  expect(webFile(base, `${VIRGA_WEB_PATH}%E0`)).toBeUndefined()
 })

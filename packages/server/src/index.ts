@@ -51,9 +51,9 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         console.warn(`[virga] the Desk is off: ${missing}`)
         return
       }
-      // Before the engine starts: a Desk effect from before a restart may make a Project host at once.
-      host.addProjectExtensions(deskProjectExtensions(() => ctx.get('desk')))
       const extraSources = deskSourcesFrom(host.setting('VIRGA_SOURCES') ?? host.setting('TNEGA_DESK_SOURCES'))
+      // Before the engine starts: a Desk effect from before a restart may make a Project host at once.
+      ctx.fiber.effect(() => host.addProjectExtensions(deskProjectExtensions(() => ctx.get('desk'))), 'desk project tools')
       const spec: DeskCapabilitySpec = {
         ...(options.sql ? { sql: options.sql } : host.databaseUrl ? { url: host.databaseUrl } : {}),
         ...(options.githubApiBase ? { githubApiBase: options.githubApiBase } : {}),
