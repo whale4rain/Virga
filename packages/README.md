@@ -16,13 +16,14 @@ server has sign-in, Postgres and the control loop; `virga server start` runs it.
 | `desk-store-pg` (`@virga/desk-store-pg`) | Postgres Provider of `ctx.deskStore` (PGlite in tests) |
 | `sources` (`@virga/sources`) | `ctx.sources`: the registry of Source kinds |
 | `source-github` (`@virga/source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), issue comments out |
-| `source-slack` (`@virga/source-slack`) | The Slack kind: Events API webhooks signed with the app's signing secret in, thread replies out |
-| `source-feishu` (`@virga/source-feishu`) | The Feishu / Lark kind: encrypted, signed event callbacks in, thread replies out |
+| `source-slack` (`@virga/source-slack`) | The Slack kind: Events API webhooks signed with the app's signing secret, or Socket Mode, in; thread replies out |
+| `source-feishu` (`@virga/source-feishu`) | The Feishu / Lark kind: encrypted, signed event callbacks, or the long connection, in; thread replies out |
+| `source-listeners` (`@virga/source-listeners`) | Runs each listening Source's connection once in the cluster, under the lease `source:<id>` |
 | `desk-engine` (`@virga/desk-engine`) | Provider of `ctx.desk`: intake, Gate, assessments, accept, Works, the ordered reply outbox |
 | `desk-threads` (`@virga/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
 | `tool-desk-route` (`@virga/tool-desk-route`) | Coordinator tools `desk_read`, `work_route`, `work_note` (a project extension) |
 | `tool-work` (`@virga/tool-work`) | Work thread tools `work_ack`, `work_report`, `topic_follow`, `topic_unrelated`, `signal_hand_back` (a project extension) |
-| `desk-routes` (`@virga/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
+| `desk-routes` (`@virga/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`, `POST /api/desk/policy/replay`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
 | `server` (`@virga/server`) | Composition: `deskCapability`, the `virga()` tnega server extension, the Desk screen at `/virga/` and the `virga` command |
 | `client` (`@virga/client`) | The Desk API's JSON shapes, the Dock grouping and `createDeskClient` for `/api/desk*` |
 

@@ -738,7 +738,8 @@ reply lands in her thread (engine test). Where it differs:
 
 - Webhooks, not listeners: Socket Mode and Feishu's long connection, for a
   server with no public URL, need a listener holding a websocket under
-  `ctx.leases`; not built.
+  `ctx.leases`. **Built 2026-12-09 in Virga** (`source-listeners`, a kind's
+  `listen`; Slack `connection: 'socket'`, Feishu `connection: 'long'`), mock-tested only.
 - The Relay with its three buttons in your conversation, and Contacts, wait
   for the conversation mapping (SA3); "who can ask" lists Slack user ids and
   Feishu open ids for now.

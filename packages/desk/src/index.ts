@@ -639,6 +639,8 @@ export abstract class DeskService extends Service {
   abstract desk(deskId: string): Promise<DeskRecord | undefined>
   abstract addSource(deskId: string, input: SourceInput): Promise<SourceRecord>
   abstract sources(deskId: string): Promise<SourceRecord[]>
+  /** Every Desk's Sources, for listeners that run once in the cluster. */
+  abstract allSources(): Promise<SourceRecord[]>
   abstract policy(deskId: string): Promise<PolicyRecord>
   abstract savePolicy(deskId: string, body: PolicyBody, input: { by: string; expectedVersion?: number }): Promise<PolicyRecord>
 

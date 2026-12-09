@@ -185,7 +185,9 @@ class DeskEngine extends DeskService {
     const name = kind.name(config)
     const given = kind.webhooks && kind.hookSecret === 'given'
     const secret = input.secret?.trim()
-    if (given && !secret) throw new DeskError(`a ${kind.title} Source needs the platform's signing secret`, 'DESK_INVALID')
+    // A Source that holds a connection (Socket Mode) gets no webhooks, so needs no signing secret.
+    const listening = kind.listens?.(config) === true
+    if (given && !secret && !listening) throw new DeskError(`a ${kind.title} Source needs the platform's signing secret`, 'DESK_INVALID')
     if (!given && input.secret !== undefined) throw new DeskError(`a ${kind.title} Source makes its own secret`, 'DESK_INVALID')
     return await this.store.atomic(deskId, async tx => {
       await this.requireDesk(tx)
@@ -202,6 +204,12 @@ class DeskEngine extends DeskService {
 
   async sources(deskId: string): Promise<SourceRecord[]> {
     return await this.store.atomic(deskId, tx => tx.sources(), { lock: false })
+  }
+
+  async allSources(): Promise<SourceRecord[]> {
+    const out: SourceRecord[] = []
+    for (const desk of await this.store.desks()) out.push(...await this.sources(desk.id))
+    return out
   }
 
   async policy(deskId: string): Promise<PolicyRecord> {

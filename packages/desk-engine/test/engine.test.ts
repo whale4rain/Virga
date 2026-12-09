@@ -953,3 +953,11 @@ it('replays recorded messages against a draft Policy without changing anything',
   expect(result.changes.map(change => [change.actor.id, change.before.admitted, change.after.admitted]).sort()).toEqual([['alice', true, false], ['bob', false, true]])
   expect((await engine.policy('desk-1')).version).toBe(saved.version)
 })
+
+it('adds a Slack Source on Socket Mode without a signing secret, but not one on webhooks', async () => {
+  const { engine } = await desk()
+  await expect(engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT' } })).rejects.toThrow(/signing secret/)
+  const source = await engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT', connection: 'socket' } })
+  expect(source.config).toMatchObject({ connection: 'socket' })
+  expect((await engine.allSources()).map(entry => entry.kind).sort()).toEqual(['github', 'slack'])
+})

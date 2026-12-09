@@ -6,6 +6,7 @@ import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
 import { sourceFeishu } from '@virga/source-feishu'
 import { sourceGithub } from '@virga/source-github'
+import { sourceListeners } from '@virga/source-listeners'
 import { sourceSlack } from '@virga/source-slack'
 import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
@@ -19,6 +20,8 @@ export type DeskExtraSource = 'slack' | 'feishu' | 'lark'
 
 /** The secrets in a Desk folder that its Sources write with. */
 export const SLACK_BOT_TOKEN_SECRET = 'SLACK_BOT_TOKEN'
+/** Slack's app-level token (`xapp-…`), for a Source on Socket Mode. */
+export const SLACK_APP_TOKEN_SECRET = 'SLACK_APP_TOKEN'
 export const FEISHU_APP_SECRET = 'FEISHU_APP_SECRET'
 const LARK_API = 'https://open.larksuite.com/open-apis'
 
@@ -89,7 +92,12 @@ export const deskCapability: Plugin = {
       return desk ? await spec.secret?.(desk.workspace, name) : undefined
     }
     const extra = spec.extraSources ?? []
-    if (extra.includes('slack')) await ctx.plugin(sourceSlack, { token: (source: SourceRecord) => folderSecret(source, SLACK_BOT_TOKEN_SECRET) })
+    if (extra.includes('slack')) {
+      await ctx.plugin(sourceSlack, {
+        token: (source: SourceRecord) => folderSecret(source, SLACK_BOT_TOKEN_SECRET),
+        appToken: (source: SourceRecord) => folderSecret(source, SLACK_APP_TOKEN_SECRET),
+      })
+    }
     if (extra.includes('feishu') || extra.includes('lark')) {
       await ctx.plugin(sourceFeishu, {
         appSecret: (source: SourceRecord) => folderSecret(source, FEISHU_APP_SECRET),
@@ -98,6 +106,10 @@ export const deskCapability: Plugin = {
     }
     await ctx.plugin(deskEngine, spec.passMs !== undefined ? { passMs: spec.passMs } : {})
     await ctx.plugin(deskThreads, { host: spec.host })
+    // Sources on Socket Mode or a long connection: one listener each in the cluster.
+    await ctx.plugin(sourceListeners, {
+      report: (source: SourceRecord, problem: string) => console.warn(`[virga] ${source.kind} Source ${source.name} is not listening: ${problem}`),
+    })
     const making = new Map<string, Promise<string>>()
     const deskOf = async (accountId: string, workspace: string): Promise<string> => {
       // An owner's or a new member's folder may not exist yet.

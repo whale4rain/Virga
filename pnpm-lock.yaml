@@ -296,6 +296,9 @@ importers:
       '@virga/source-github':
         specifier: workspace:*
         version: link:../source-github
+      '@virga/source-listeners':
+        specifier: workspace:*
+        version: link:../source-listeners
       '@virga/source-slack':
         specifier: workspace:*
         version: link:../source-slack
@@ -358,6 +361,37 @@ importers:
         specifier: workspace:*
         version: link:../sources
 
+  packages/source-listeners:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../tnega/packages/core
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../../tnega/packages/control/leases
+      '@virga/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@virga/sources':
+        specifier: workspace:*
+        version: link:../sources
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@tnega/effects-pg':
+        specifier: workspace:*
+        version: link:../../tnega/packages/control/effects-pg
+      '@tnega/leases-memory':
+        specifier: workspace:*
+        version: link:../../tnega/packages/control/leases-memory
+      '@virga/desk-engine':
+        specifier: workspace:*
+        version: link:../desk-engine
+      '@virga/desk-store-pg':
+        specifier: workspace:*
+        version: link:../desk-store-pg
+
   packages/source-slack:
     dependencies:
       '@tnega/core':
@@ -378,6 +412,9 @@ importers:
       '@virga/desk':
         specifier: workspace:*
         version: link:../desk
+      undici:
+        specifier: 7.29.1
+        version: 7.29.1
 
   packages/tool-desk-route:
     dependencies:

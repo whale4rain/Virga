@@ -1,5 +1,6 @@
 import { Service, type Context } from '@tnega/core'
 import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@virga/desk'
+import { WebSocket } from 'undici'
 
 declare module '@tnega/core' {
   interface ServiceMap {
@@ -34,6 +35,93 @@ export type SendResult =
   /** The conversation can never receive it (deleted, locked): the message is dropped. */
   | { status: 'gone'; reason: string }
 
+/** Where a listener hands what it heard: stored before it returns, so the platform may be told it arrived. */
+export type SignalSink = (signals: readonly SignalInput[]) => Promise<void>
+
+/** What a listener's socket tells it. */
+export interface SocketHandlers {
+  message(data: string | Uint8Array): void
+  /** The connection ended, from either side. Called once. */
+  close(reason: string): void
+}
+
+export interface SourceSocket {
+  send(data: string | Uint8Array): void
+  close(): void
+}
+
+/** Opens a websocket; resolves once it is open. Tests pass their own. */
+export type SocketConnect = (url: string, handlers: SocketHandlers) => Promise<SourceSocket>
+
+/** A websocket a platform hands a listener: `wss://` only (`ws://` on a loopback address for tests). */
+export const webSocketConnect: SocketConnect = (url, handlers) => {
+  const parsed = new URL(url)
+  const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]'
+  if (parsed.protocol !== 'wss:' && !(parsed.protocol === 'ws:' && loopback)) return Promise.reject(new Error(`refusing ${parsed.protocol}//${parsed.host}: a listener connects over wss:// only`))
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(url)
+    socket.binaryType = 'arraybuffer'
+    let open = false
+    let closed = false
+    const end = (reason: string) => {
+      if (closed) return
+      closed = true
+      handlers.close(reason)
+    }
+    socket.addEventListener('open', () => {
+      open = true
+      resolve({ send: data => socket.send(data), close: () => socket.close() })
+    })
+    socket.addEventListener('message', event => {
+      const data: unknown = event.data
+      if (typeof data === 'string') handlers.message(data)
+      else if (data instanceof ArrayBuffer) handlers.message(new Uint8Array(data))
+    })
+    socket.addEventListener('close', event => {
+      if (!open) reject(new Error(`the socket closed before it opened (${event.code})`))
+      end(event.reason || `closed (${event.code})`)
+    })
+    socket.addEventListener('error', () => {
+      if (!open) reject(new Error('the socket could not open'))
+      end('socket error')
+    })
+  })
+}
+
+/** What a listener does on one connection: its messages, and what it stops when the connection ends (a ping timer). */
+export interface SocketSession {
+  message(data: string | Uint8Array): void
+  closed?(): void
+}
+
+/**
+ * Runs `session` on a socket until the connection ends or `signal` aborts
+ * (then the socket is closed). `session` gets the socket and a way to end
+ * it. Resolves with why the connection ended.
+ */
+export async function runSocket(connect: SocketConnect, url: string, signal: AbortSignal, session: (socket: SourceSocket, end: (reason: string) => void) => SocketSession): Promise<string> {
+  if (signal.aborted) return 'stopped'
+  // Messages before the session is made (none in practice) are dropped.
+  const live: { session?: SocketSession } = {}
+  let finish: (reason: string) => void = () => undefined
+  const ended = new Promise<string>(resolve => { finish = resolve })
+  const socket = await connect(url, { message: data => live.session?.message(data), close: reason => finish(reason) })
+  const end = (reason: string) => {
+    socket.close()
+    finish(reason)
+  }
+  const current = session(socket, end)
+  live.session = current
+  const onAbort = () => end('stopped')
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    return await ended
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    current.closed?.()
+  }
+}
+
 /**
  * One kind of Source (GitHub, Slack…). A kind is a reusable implementation;
  * a {@link SourceRecord} is one configuration of it. A kind translates its
@@ -66,6 +154,19 @@ export interface SourceKind {
    * Source's (another repository, another platform).
    */
   topicRef?(source: SourceRecord, ref: string): TopicRef | undefined
+  /**
+   * Whether a Source of this kind hears its platform through a held
+   * connection ({@link listen}) instead of webhooks: for a server with no
+   * public URL (Slack's Socket Mode, Feishu's long connection).
+   */
+  listens?(config: Readonly<Record<string, unknown>>): boolean
+  /**
+   * Holds one connection for the Source and hands what it hears to `sink`
+   * until the connection ends (resolve) or `signal` aborts. The caller runs
+   * it once in the cluster, under the lease `source:<id>`, and again after it
+   * ends; throw when it cannot connect at all.
+   */
+  listen?(source: SourceRecord, sink: SignalSink, signal: AbortSignal): Promise<void>
   /** Writes one message to a Topic's reply path. Throws on a passing failure; it is retried. */
   send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult>
 }
