@@ -1,5 +1,6 @@
 import type {
   Contact,
+  MemoryNote,
   Assessment,
   Assignment,
   AssignmentStatus,
@@ -385,4 +386,12 @@ export function outbox(value: unknown): OutboxMessage {
     ...(dropped ? { dropped: { at: num(dropped, 'at'), reason: str(dropped, 'reason') } } : {}),
     queuedAt: num(o, 'queuedAt'), ...(sendingUntil !== undefined ? { sendingUntil } : {}),
   }
+}
+
+const MEMORY_BY: ReadonlyArray<MemoryNote['by']> = ['desk', 'coordinator', 'owner']
+
+export function memoryNote(value: unknown): MemoryNote {
+  const o = obj(value, 'memory note')
+  const workId = optStr(o, 'workId')
+  return { id: str(o, 'id'), subject: str(o, 'subject'), text: str(o, 'text'), by: oneOf(o, 'by', MEMORY_BY), at: num(o, 'at'), ...(workId !== undefined ? { workId } : {}) }
 }

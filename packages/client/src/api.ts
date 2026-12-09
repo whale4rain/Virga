@@ -1,6 +1,6 @@
 import { ApiError, errorFrom } from '@tnega/client/api'
 import { TNEGA_PROTOCOL } from '@tnega/client/types'
-import type { DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+import type { DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 
 export { ApiError }
 
@@ -68,6 +68,11 @@ export function createDeskClient(options: DeskClientOptions = {}) {
     deskSaveContact: (contact: { id?: string; name: string; accounts: DeskContact['accounts'] }) => contact.id
       ? call<{ contact: DeskContact }>(desk(`/contacts/${id(contact.id)}`), { method: 'PUT', body: { name: contact.name, accounts: contact.accounts } })
       : call<{ contact: DeskContact }>(desk('/contacts'), { method: 'POST', body: { name: contact.name, accounts: contact.accounts } }),
+    /** Notes the Desk keeps: one subject's, or all. */
+    deskMemory: (subject?: string, signal?: AbortSignal) =>
+      call<{ notes: DeskMemoryNote[] }>(subject ? `${desk('/memory')}?${new URLSearchParams({ subject }).toString()}` : desk('/memory'), { signal }),
+    deskRemember: (subject: string, text: string) => call<{ note: DeskMemoryNote }>(desk('/memory'), { method: 'POST', body: { subject, text } }),
+    deskForget: (noteId: string) => call<{ ok: true }>(desk(`/memory/${id(noteId)}`), { method: 'DELETE' }),
     deskDeleteContact: (contactId: string) => call<{ ok: true }>(desk(`/contacts/${id(contactId)}`), { method: 'DELETE' }),
     /** Say something in the Desk's own conversation (its Project's main timeline). */
     sendToDesk: (workspace: string, deskId: string, text: string) =>

@@ -6,6 +6,7 @@ import type {
   DeskRecord,
   Disposition,
   Follow,
+  MemoryNote,
   OutboxMessage,
   PolicyRecord,
   Signal,
@@ -95,6 +96,13 @@ export interface DeskTx {
   outboxMessage(id: string): Promise<OutboxMessage | undefined>
   outbox(workId?: string): Promise<OutboxMessage[]>
   putOutbox(message: OutboxMessage): Promise<void>
+
+  /** Notes, newest first: these subjects', or all (`undefined`). */
+  memory(options: { subjects?: readonly string[]; limit: number }): Promise<MemoryNote[]>
+  putMemory(note: MemoryNote): Promise<void>
+  deleteMemory(id: string): Promise<boolean>
+  /** Keeps a subject's newest `keep` notes. */
+  trimMemory(subject: string, keep: number): Promise<void>
 
   /** Writes an outside action for the relay; the same kind and key twice is one row. */
   enqueue(effect: Omit<DeskEffectRow, 'deskId' | 'createdAt'>): Promise<void>

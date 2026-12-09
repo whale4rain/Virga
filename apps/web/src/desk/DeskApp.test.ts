@@ -130,6 +130,7 @@ it('shows a message for you on Today, and answers it with a reply', async () => 
 
 it('links a suggested person, and says names give no permission', async () => {
   vi.spyOn(api, 'deskContacts').mockResolvedValue({ contacts: [], suggestions: [{ name: 'Dana', accounts: [{ sourceId: 'src-1', actorId: 'dana', sourceKind: 'github', sourceName: 'acme/app' }, { sourceId: 'src-2', actorId: 'U0DANA', sourceKind: 'slack', sourceName: 'acme' }] }] })
+  vi.spyOn(api, 'deskMemory').mockResolvedValue({ notes: [] })
   const save = vi.spyOn(api, 'deskSaveContact').mockResolvedValue({ contact: { id: 'c1', name: 'Dana', accounts: [] } })
   show({ page: 'people' })
   expect(await screen.findByText(/who may ask is set in Rules/)).toBeTruthy()

@@ -188,6 +188,13 @@ it('hears a GitHub mention, runs it as a Work in a thread, and replies on the is
   expect((await fetch(`${url}/api/desk/contacts`, { method: 'POST', headers: as(mia), body: JSON.stringify({ name: 'X', accounts: 'dana' }) })).status).toBe(400)
   expect((await fetch(`${url}/api/desk/contacts/${contact.id}`, { method: 'PUT', headers: as(mia), body: JSON.stringify({ name: 'Dana Lee', accounts: [] }) })).status).toBe(200)
   expect(await fetch(`${url}/api/desk/contacts`, { headers: as(mia) }).then(response => response.json())).toMatchObject({ contacts: [{ name: 'Dana Lee', accounts: [] }], suggestions: [] })
+  const kept = await fetch(`${url}/api/desk/memory`, { method: 'POST', headers: as(mia), body: JSON.stringify({ subject: `contact:${contact.id}`, text: 'Prefers Slack.' }) })
+  expect(kept.status).toBe(201)
+  const { note } = await kept.json() as { note: { id: string } }
+  expect(await fetch(`${url}/api/desk/memory?subject=${encodeURIComponent(`contact:${contact.id}`)}`, { headers: as(mia) }).then(response => response.json())).toMatchObject({ notes: [{ text: 'Prefers Slack.', by: 'owner' }] })
+  expect((await fetch(`${url}/api/desk/memory`, { method: 'POST', headers: as(mia), body: JSON.stringify({ subject: 'signal:x', text: 'x' }) })).status).toBe(400)
+  expect((await fetch(`${url}/api/desk/memory/${note.id}`, { method: 'DELETE', headers: as(mia) })).status).toBe(200)
+  expect((await fetch(`${url}/api/desk/memory/${note.id}`, { method: 'DELETE', headers: as(mia) })).status).toBe(404)
   expect((await fetch(`${url}/api/desk/contacts/${contact.id}`, { method: 'DELETE', headers: as(mia) })).status).toBe(200)
   expect((await fetch(`${url}/api/desk/contacts`, { headers: {} })).status).toBe(401)
   // Nothing was forecast yet; a review of an unknown Decision or a bad body is refused.

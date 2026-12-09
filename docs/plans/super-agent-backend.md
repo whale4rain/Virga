@@ -776,6 +776,14 @@ calls `spend`; `desk.notify` posts in the Desk's conversation; replay is
 Mail (drafts only by default), calendar, months of memory per contact and per
 rule (dreaming writes, coordinator reads), several people sharing one Desk.
 
+Status (2026-12-09, Virga): memory is built. Notes per person (`contact:<id>`
+or `account:<source>:<actor>`) and per rule (`rule:<id>`), 30 newest kept, in
+`desk_memory`; the Desk writes one when a Work ends or a forecast is reviewed
+(a plain record, not an LLM pass yet), the coordinator with `desk_remember`, the
+owner on the People page; candidates show the newest five per person and three
+per rule. Mail, calendar and a shared Desk wait for the owner's choice of
+providers.
+
 ### Order with adjacent v2 work
 
 ```

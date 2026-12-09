@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { DeskContact, DeskContactSuggestion, DeskSource } from '@virga/client/desk'
+import type { DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskSource } from '@virga/client/desk'
 import { api } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import type { DeskData } from './DeskApp'
@@ -26,14 +26,17 @@ export function DeskPeople({ data }: { data: DeskData }) {
   const { sources } = data.snapshot
   const [contacts, setContacts] = useState<DeskContact[]>([])
   const [suggestions, setSuggestions] = useState<DeskContactSuggestion[]>([])
+  const [notes, setNotes] = useState<DeskMemoryNote[]>([])
+  const [noting, setNoting] = useState<{ subject: string; text: string } | undefined>()
   const [draft, setDraft] = useState<Draft | undefined>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
 
   const load = useCallback(async () => {
-    const result = await api.deskContacts()
+    const [result, memory] = await Promise.all([api.deskContacts(), api.deskMemory()])
     setContacts(result.contacts)
     setSuggestions(result.suggestions)
+    setNotes(memory.notes)
   }, [])
   useEffect(() => { load().catch(caught => setError(caught instanceof Error ? caught.message : String(caught))) }, [load])
 
@@ -108,7 +111,20 @@ export function DeskPeople({ data }: { data: DeskData }) {
           <div key={contact.id} className="desk-card desk-form">
             <div><strong>{contact.name}</strong></div>
             <div className="meta">{contact.accounts.map(account => `${sourceLabel(sources, account.sourceId)}: ${account.actorId}`).join(' · ') || 'No accounts'}</div>
+            {notes.filter(note => note.subject === `contact:${contact.id}`).map(note => (
+              <div key={note.id} className="desk-admission">
+                <span className="desk-quote">{note.text}</span>
+                <button type="button" className="desk-btn quiet small" aria-label={`Forget the note: ${note.text}`} disabled={busy} onClick={() => void run(async () => { await api.deskForget(note.id) })}>Forget</button>
+              </div>
+            ))}
+            {noting?.subject === `contact:${contact.id}` && (
+              <form className="desk-form" onSubmit={event => { event.preventDefault(); void run(async () => { await api.deskRemember(noting.subject, noting.text); setNoting(undefined) }) }}>
+                <label>Note about {contact.name}<input className="desk-field" maxLength={500} value={noting.text} onChange={event => setNoting({ ...noting, text: event.target.value })} /></label>
+                <div className="desk-actions"><button type="submit" className="desk-btn primary" disabled={busy || !noting.text.trim()}>Keep the note</button></div>
+              </form>
+            )}
             <div className="desk-actions">
+              <button type="button" className="desk-btn quiet" disabled={busy} aria-label={`Add a note about ${contact.name}`} onClick={() => setNoting({ subject: `contact:${contact.id}`, text: '' })}>Add a note</button>
               <button type="button" className="desk-btn" disabled={busy} aria-label={`Edit ${contact.name}`} onClick={() => setDraft({ id: contact.id, name: contact.name, accounts: contact.accounts.map(account => ({ ...account })) })}>Edit</button>
               <button type="button" className="desk-btn quiet" disabled={busy} aria-label={`Forget ${contact.name}`} onClick={() => void (async () => {
                 if (await confirmDialog({ title: `Forget ${contact.name}?`, message: 'Their accounts show under their own names again.', confirmLabel: 'Forget', danger: true })) await run(async () => { await api.deskDeleteContact(contact.id) })

@@ -109,6 +109,13 @@ any work, or ignore it. On the People page you can give people one name
 across Sources (it suggests accounts with the same name); a name only changes
 how messages are shown, never who may ask.
 
+The Desk keeps short notes, for months, about each person (by their Contact
+when you linked one) and each written rule: how each Work they asked for or a
+rule started ended, how each reviewed forecast went, and what the coordinator
+chose to keep (`desk_remember`). The coordinator sees the newest ones with each
+request, marked as context, never permission. You see a person's notes on the
+People page, can add your own and forget any (`/api/desk/memory`).
+
 Who may ask lists Slack user ids or Feishu open ids. Neither kind has been
 tried against a real workspace yet.
 
