@@ -176,6 +176,25 @@ export interface PolicyRule {
   /** The rule in plain words, for the coordinator's assessment. */
   text: string
   enabled: boolean
+  /**
+   * In Act mode, work this rule grants starts by itself; otherwise it is only
+   * a forecast. Turned on only after its forecasts were reviewed right
+   * ({@link ACT_EVIDENCE}).
+   */
+  act?: boolean
+}
+
+/** How many forecasts of a rule must be reviewed, and how many of them right, before it may act. */
+export const ACT_EVIDENCE = { reviewed: 3, rightShare: 0.8 } as const
+
+/** How much the Desk takes on at once and per day. */
+export interface DeskLimits {
+  /** Works running at once; one more is kept for work a person asked for. */
+  slots: number
+  /** Works rules may start by themselves in 24 hours; past it they are forecasts. */
+  dailyWorks: number
+  /** Each new Mandate's budget. */
+  budget: Budget
 }
 
 /**
@@ -207,6 +226,8 @@ export interface PolicyBody {
   acceptMode: AcceptMode
   rules: PolicyRule[]
   sources: Readonly<Record<string, SourcePolicy>>
+  /** Absent parts are {@link DEFAULT_LIMITS}. */
+  limits?: Partial<DeskLimits>
 }
 
 export interface PolicyRecord {
@@ -280,6 +301,20 @@ export interface Budget {
 
 export const DEFAULT_BUDGET: Budget = { tokens: 400_000, minutes: 60 }
 
+export const DEFAULT_LIMITS: DeskLimits = { slots: 4, dailyWorks: 10, budget: DEFAULT_BUDGET }
+
+/** A Policy's limits with the defaults filled in. */
+export function limitsOf(policy: Pick<PolicyBody, 'limits'>): DeskLimits {
+  return { ...DEFAULT_LIMITS, ...policy.limits, budget: { ...DEFAULT_BUDGET, ...policy.limits?.budget } }
+}
+
+/** What a Work's current Assignment has used, against its Mandate's budget. */
+export interface Spent {
+  tokens: number
+  minutes: number
+  /** When it was last read from the thread. */
+  at: number
+}
 /** What an accept grants. Immutable: a wider scope is a new Work. */
 export interface Mandate {
   askedBy: { sourceId: string; actor: SignalActor }
@@ -334,10 +369,13 @@ export interface Work {
   /** Signals its thread handed back as beyond its Mandate; each goes to the Gate once. */
   handedBack?: string[]
   ended?: { at: number; by: string; outcome: WorkEndOutcome; reason?: string }
+  /** What its current Assignment used; reset by a new Assignment (a retry gets a fresh budget). */
+  spent?: Spent
   createdAt: number
 }
 
-export type AssignmentStatus = 'pending' | 'running' | 'ended'
+/** `waiting`: accepted, waiting for a Work slot before it launches. */
+export type AssignmentStatus = 'waiting' | 'pending' | 'running' | 'ended'
 
 /** A Work bound to one Project Thread. */
 export interface Assignment {
@@ -423,7 +461,7 @@ export function workStage(work: Work, latest: Assignment | undefined): WorkStage
   if ((report?.kind === 'blocked' || report?.kind === 'failed') && !messageSince(work, report.at)) {
     return report.kind === 'blocked' ? 'you.blocked' : 'you.failed'
   }
-  if (!latest || latest.status === 'pending') return 'tnega.queued'
+  if (!latest || latest.status === 'pending' || latest.status === 'waiting') return 'tnega.queued'
   if (report?.kind === 'waiting' && !messageSince(work, report.at)) return 'others'
   if (latest.status === 'ended') return 'others'
   return 'tnega.working'
@@ -549,7 +587,35 @@ export const DESK_EFFECTS = {
   reply: 'desk.reply',
   /** Stop the thread of a Work that was stopped. Payload: `deskId`, `workId`, `threadId`. */
   halt: 'desk.halt',
+  /** Tell the Desk's owner something in the Desk's own conversation, once. Payload: `deskId`, `text`. */
+  notify: 'desk.notify',
 } as const
+
+/** A Signal whose Gate answer a changed Policy would change. */
+export interface ReplayChange {
+  signalId: string
+  at: number
+  actor: SignalActor
+  text: string
+  topic?: { title?: string; url?: string; externalKey: string }
+  /** What the saved Policy's Gate says, and what the draft's would. */
+  before: { admitted: boolean; strength?: Strength; reason: string }
+  after: { admitted: boolean; strength?: Strength; reason: string }
+}
+
+/** Recorded Signals run through a draft Policy's Gate next to the saved one's. */
+export interface PolicyReplay {
+  since: number
+  /** Signals looked at (most recent first, up to the limit). */
+  signals: number
+  /** Gate answers that change: newly admitted, no longer admitted, or a different strength. */
+  admitted: number
+  dropped: number
+  restrengthened: number
+  changes: ReplayChange[]
+  /** Rules the draft lets act that have not earned it yet ({@link ACT_EVIDENCE}), with why. */
+  notReady: Array<{ ruleId: string; reason: string }>
+}
 
 /** The key every Desk effect uses: starts with the Desk, so two Desks never share one. */
 export function deskEffectKey(deskId: string, ...parts: readonly string[]): string {
@@ -622,6 +688,15 @@ export abstract class DeskService extends Service {
   abstract works(deskId: string): Promise<WorkView[]>
   abstract work(deskId: string, workId: string): Promise<WorkView | undefined>
   abstract outbox(deskId: string, workId?: string): Promise<OutboxMessage[]>
+
+  /** Runs a draft Policy's Gate over recorded Signals (default: the last week) next to the saved one's; nothing changes. */
+  abstract replayPolicy(deskId: string, body: PolicyBody, options?: { since?: number; limit?: number }): Promise<PolicyReplay>
+  /**
+   * What a Work's thread used since its Assignment started. Over its
+   * Mandate's budget, the Work reports `blocked`, asks the person, and its
+   * thread stops. Answers whether it went over just now.
+   */
+  abstract spend(deskId: string, workId: string, used: { tokens: number; minutes: number }): Promise<boolean>
 
   /** One pass: start Assessments, expire deadlines. */
   abstract due(): Promise<void>

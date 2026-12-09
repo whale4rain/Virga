@@ -143,6 +143,11 @@ class PgDeskTx implements DeskTx {
     return first(await this.rows('select data from desk_signal where desk_id = $1 and id = $2', [this.deskId, id]), decode.signal)
   }
 
+  async signals(options: { since: number; limit: number }): Promise<Signal[]> {
+    const rows = await this.rows('select data from desk_signal where desk_id = $1 and at >= $2 order by at desc limit $3', [this.deskId, iso(options.since), options.limit])
+    return data(rows).map(decode.signal)
+  }
+
   async signalByExternal(sourceId: string, externalId: string): Promise<Signal | undefined> {
     return first(await this.rows('select data from desk_signal where desk_id = $1 and source_id = $2 and external_id = $3', [this.deskId, sourceId, externalId]), decode.signal)
   }

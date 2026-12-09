@@ -1,6 +1,6 @@
 import { ApiError, errorFrom } from '@tnega/client/api'
 import { TNEGA_PROTOCOL } from '@tnega/client/types'
-import type { DeskDecision, DeskDisposition, DeskForecast, DeskPolicy, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+import type { DeskDecision, DeskDisposition, DeskForecast, DeskPolicy, DeskPolicyReplay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 
 export { ApiError }
 
@@ -56,6 +56,9 @@ export function createDeskClient(options: DeskClientOptions = {}) {
       call<{ decision: DeskDecision }>(desk(`/forecast/${id(decisionId)}/review`), { method: 'POST', body: { right, ...(note ? { note } : {}) } }),
     deskSavePolicy: (policy: DeskPolicy['body'], expectedVersion: number) =>
       call<{ policy: DeskPolicy }>(desk('/policy'), { method: 'PUT', body: { policy, expectedVersion } }),
+    /** What a draft Policy would have changed on recorded messages (default: the last week); nothing is saved. */
+    deskReplayPolicy: (policy: DeskPolicy['body'], since?: number) =>
+      call<{ replay: DeskPolicyReplay }>(desk('/policy/replay'), { method: 'POST', body: { policy, ...(since !== undefined ? { since } : {}) } }),
     /** Say something in the Desk's own conversation (its Project's main timeline). */
     sendToDesk: (workspace: string, deskId: string, text: string) =>
       call<{ messageId: string; createdAt: number }>(`/api/projects/${id(deskId)}/messages?${new URLSearchParams({ workspace }).toString()}`, { method: 'POST', body: { text } }),

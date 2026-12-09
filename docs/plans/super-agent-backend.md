@@ -756,6 +756,13 @@ reply lands in her thread (engine test). Where it differs:
 Done when: a red CI run on main produces a draft PR by itself under a written
 rule, and you were pinged once.
 
+Status (2026-12-09, Virga): built. Rules carry `act` (refused until 3 reviewed
+forecasts in 30 days, 80% right); `limits` holds slots, the daily count and
+the Mandate budget; Assignments wait (`waiting`) for a slot; a `desk.meter`
+schedule per running Assignment reads its thread's Session every minute and
+calls `spend`; `desk.notify` posts in the Desk's conversation; replay is
+`POST /api/desk/policy/replay`. Not yet tried against a real red CI run.
+
 ### SA7 Reach · later
 
 Mail (drafts only by default), calendar, months of memory per contact and per

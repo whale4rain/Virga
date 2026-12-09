@@ -208,9 +208,18 @@ importers:
       '@tnega/core':
         specifier: workspace:*
         version: link:../../tnega/packages/core
+      '@tnega/effects':
+        specifier: workspace:*
+        version: link:../../tnega/packages/control/effects
       '@tnega/project':
         specifier: workspace:*
         version: link:../../tnega/packages/project/project
+      '@tnega/project-host':
+        specifier: workspace:*
+        version: link:../../tnega/packages/project/host
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../../tnega/packages/session
       '@tnega/thread':
         specifier: workspace:*
         version: link:../../tnega/packages/project/thread
@@ -220,6 +229,25 @@ importers:
       '@virga/tool-desk-route':
         specifier: workspace:*
         version: link:../tool-desk-route
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@tnega/effects-pg':
+        specifier: workspace:*
+        version: link:../../tnega/packages/control/effects-pg
+      '@virga/desk-engine':
+        specifier: workspace:*
+        version: link:../desk-engine
+      '@virga/desk-store':
+        specifier: workspace:*
+        version: link:../desk-store
+      '@virga/desk-store-pg':
+        specifier: workspace:*
+        version: link:../desk-store-pg
+      '@virga/sources':
+        specifier: workspace:*
+        version: link:../sources
 
   packages/policy:
     dependencies:
