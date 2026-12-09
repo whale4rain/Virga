@@ -102,6 +102,13 @@ logged as `[virga] <kind> Source <name>: <why>` and tried again, waiting longer 
   On the long connection ("Receive events through persistent connection") no
   Encrypt Key, Verification Token or hook URL is needed; the App Secret opens it.
 
+A mention or direct message from someone who may not ask is not dropped
+silently: it shows on Today under "Messages for you", where you can have
+tnega do it and reply (it becomes your own request), reply yourself without
+any work, or ignore it. On the People page you can give people one name
+across Sources (it suggests accounts with the same name); a name only changes
+how messages are shown, never who may ask.
+
 Who may ask lists Slack user ids or Feishu open ids. Neither kind has been
 tried against a real workspace yet.
 

@@ -1,4 +1,5 @@
 import type {
+  Contact,
   Assessment,
   Assignment,
   AssignmentStatus,
@@ -110,7 +111,17 @@ const ADDRESSED: readonly SignalAddressed[] = ['mention', 'direct']
 
 export function desk(value: unknown): DeskRecord {
   const o = obj(value, 'desk')
-  return { id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt') }
+  const contacts = Array.isArray(o.contacts) ? o.contacts.map(contact) : undefined
+  return { id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'), ...(contacts ? { contacts } : {}) }
+}
+
+function contact(value: unknown): Contact {
+  const o = obj(value, 'contact')
+  const accounts = Array.isArray(o.accounts) ? o.accounts.map(entry => {
+    const account = obj(entry, 'account')
+    return { sourceId: str(account, 'sourceId'), actorId: str(account, 'actorId') }
+  }) : []
+  return { id: str(o, 'id'), name: str(o, 'name'), accounts }
 }
 
 export function source(value: unknown): SourceRecord {
@@ -235,7 +246,10 @@ const OUTCOMES: readonly DecisionOutcome[] = ['accept', 'ignore', 'stop', 'unava
 export function disposition(value: unknown): Disposition {
   const o = obj(value, 'disposition')
   const kind = oneOf(o, 'kind', ['filtered', 'queued', 'fanned-out', 'decided', 'topic-state'])
-  if (kind === 'filtered') return { kind, reason: str(o, 'reason') }
+  if (kind === 'filtered') {
+    const relay = o.relay ? obj(o.relay, 'relay') : undefined
+    return { kind, reason: str(o, 'reason'), ...(relay ? { relay: { action: oneOf(relay, 'action', ['reply', 'ignore']), by: str(relay, 'by'), at: num(relay, 'at') } } : {}) }
+  }
   if (kind === 'queued') {
     const back = o.handedBack ? obj(o.handedBack, 'handedBack') : undefined
     const reassessedBy = optStr(o, 'reassessedBy')

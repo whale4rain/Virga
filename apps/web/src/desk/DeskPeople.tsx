@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { DeskContact, DeskContactSuggestion, DeskSource } from '@virga/client/desk'
+import { api } from '../lib/api'
+import { confirmDialog } from '../lib/dialogs'
+import type { DeskData } from './DeskApp'
+
+const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu' }
+
+function sourceLabel(sources: readonly DeskSource[], sourceId: string): string {
+  const source = sources.find(entry => entry.id === sourceId)
+  return source ? `${KIND_TITLE[source.kind] ?? source.kind} ${source.name}` : sourceId
+}
+
+interface Draft {
+  id?: string
+  name: string
+  accounts: DeskContact['accounts']
+}
+
+/**
+ * People (super-agent design, "people, not accounts"): the names you know
+ * people by across Sources. They only change how a message is shown; who
+ * may ask is still set per Source in Rules.
+ */
+export function DeskPeople({ data }: { data: DeskData }) {
+  const { sources } = data.snapshot
+  const [contacts, setContacts] = useState<DeskContact[]>([])
+  const [suggestions, setSuggestions] = useState<DeskContactSuggestion[]>([])
+  const [draft, setDraft] = useState<Draft | undefined>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+
+  const load = useCallback(async () => {
+    const result = await api.deskContacts()
+    setContacts(result.contacts)
+    setSuggestions(result.suggestions)
+  }, [])
+  useEffect(() => { load().catch(caught => setError(caught instanceof Error ? caught.message : String(caught))) }, [load])
+
+  const run = async (task: () => Promise<void>) => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await task()
+      await load()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const save = (value: Draft) => run(async () => {
+    await api.deskSaveContact({ ...(value.id ? { id: value.id } : {}), name: value.name.trim(), accounts: value.accounts.filter(account => account.actorId.trim()) })
+    setDraft(undefined)
+  })
+
+  return (
+    <div className="desk-page wide">
+      <div className="desk-head">
+        <div>
+          <h1 className="desk-title">People</h1>
+          <p className="desk-lede">The names you know people by, across sources. A name only changes how messages are shown; who may ask is set in Rules.</p>
+        </div>
+        {!draft && <button type="button" className="desk-btn" onClick={() => setDraft({ name: '', accounts: [{ sourceId: sources[0]?.id ?? '', actorId: '' }] })} disabled={sources.length === 0}>Add a person</button>}
+      </div>
+      {error && <div className="desk-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
+
+      {suggestions.length > 0 && !draft && (
+        <section className="desk-entry" style={{ gap: 8 }} aria-label="Maybe the same person">
+          <h2 className="desk-h2">Maybe the same person</h2>
+          {suggestions.map(suggestion => (
+            <div key={suggestion.name} className="desk-card desk-form">
+              <div><strong>{suggestion.name}</strong></div>
+              <div className="meta">{suggestion.accounts.map(account => `${KIND_TITLE[account.sourceKind] ?? account.sourceKind} ${account.sourceName}: ${account.actorId}`).join(' · ')}</div>
+              <div className="desk-actions">
+                <button type="button" className="desk-btn" disabled={busy} onClick={() => void save({ name: suggestion.name, accounts: suggestion.accounts.map(account => ({ sourceId: account.sourceId, actorId: account.actorId })) })}>Link as {suggestion.name}</button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {draft && (
+        <form className="desk-card desk-form" onSubmit={event => { event.preventDefault(); void save(draft) }}>
+          <label>Name<input className="desk-field" value={draft.name} required maxLength={80} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
+          {draft.accounts.map((account, index) => (
+            <div key={index} className="desk-admission">
+              <select className="desk-field" aria-label="Source" value={account.sourceId} onChange={event => setDraft({ ...draft, accounts: draft.accounts.map((other, at) => at === index ? { ...other, sourceId: event.target.value } : other) })}>
+                {sources.map(source => <option key={source.id} value={source.id}>{sourceLabel(sources, source.id)}</option>)}
+              </select>
+              <input className="desk-field" aria-label="Account (login or user id)" placeholder="login, U…, ou_…" value={account.actorId}
+                onChange={event => setDraft({ ...draft, accounts: draft.accounts.map((other, at) => at === index ? { ...other, actorId: event.target.value } : other) })} />
+              <button type="button" className="desk-btn quiet small" onClick={() => setDraft({ ...draft, accounts: draft.accounts.filter((_, at) => at !== index) })}>Remove</button>
+            </div>
+          ))}
+          <div><button type="button" className="desk-btn quiet small" onClick={() => setDraft({ ...draft, accounts: [...draft.accounts, { sourceId: sources[0]?.id ?? '', actorId: '' }] })}>Add an account</button></div>
+          <div className="desk-actions">
+            <button type="submit" className="desk-btn primary" disabled={busy || !draft.name.trim()}>Save</button>
+            <button type="button" className="desk-btn quiet" onClick={() => setDraft(undefined)}>Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {contacts.length === 0 && !draft && <p className="desk-empty">Nobody yet. Messages show each account's own name.</p>}
+      <div className="desk-grid">
+        {contacts.map(contact => (
+          <div key={contact.id} className="desk-card desk-form">
+            <div><strong>{contact.name}</strong></div>
+            <div className="meta">{contact.accounts.map(account => `${sourceLabel(sources, account.sourceId)}: ${account.actorId}`).join(' · ') || 'No accounts'}</div>
+            <div className="desk-actions">
+              <button type="button" className="desk-btn" disabled={busy} onClick={() => setDraft({ id: contact.id, name: contact.name, accounts: contact.accounts.map(account => ({ ...account })) })}>Edit</button>
+              <button type="button" className="desk-btn quiet" disabled={busy} onClick={() => void (async () => {
+                if (await confirmDialog({ title: `Forget ${contact.name}?`, message: 'Their accounts show under their own names again.', confirmLabel: 'Forget', danger: true })) await run(async () => { await api.deskDeleteContact(contact.id) })
+              })()}>Forget</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

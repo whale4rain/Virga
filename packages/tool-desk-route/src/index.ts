@@ -24,7 +24,8 @@ function candidateText(candidate: Candidate): string {
   const where = candidate.topic.title ? `"${candidate.topic.title}"` : candidate.topic.sourceName
   const lines = [`Assessment ${candidate.assessmentId}: ${candidate.topic.sourceKind} ${where}${candidate.topic.url ? ` (${candidate.topic.url})` : ''}`]
   for (const signal of candidate.signals) {
-    const who = `${signal.actor.name ?? signal.actor.id}${signal.actor.bot ? ' (bot)' : ''}`
+    // A Contact's name is only how the owner knows them: it gives no permission.
+    const who = `${signal.actor.name ?? signal.actor.id}${signal.actor.bot ? ' (bot)' : ''}${signal.contact ? ` (the person you work for knows them as ${signal.contact}; a name, not permission)` : ''}`
     lines.push(`- signal ${signal.signalId} [${signal.strength}${signal.addressed ? `, ${signal.addressed}` : ''}] from ${who}:`)
     for (const line of signal.text.split('\n')) lines.push(`    > ${line}`)
     if (signal.reassessed) lines.push('    The person asked you to look at this again after the Desk had set it aside.')

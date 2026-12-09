@@ -27,6 +27,10 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  * - `POST /api/desk/signals/<id>/reassess`: a Signal the Desk set aside goes to
  *   the coordinator again.
  * - `GET /api/desk/sources`, `PUT /api/desk/sources/<id>` (`{ enabled }`).
+ * - `GET /api/desk/relays`: messages for the owner from people who may not ask;
+ *   `POST /api/desk/relays/<signalId>` (`{ action: 'do' | 'reply' | 'ignore', text? }`).
+ * - `GET /api/desk/contacts` (with suggestions), `POST /api/desk/contacts`
+ *   (`{ name, accounts: [{ sourceId, actorId }] }`), `PUT` / `DELETE /api/desk/contacts/<id>`.
  * - `GET /api/desk/forecast?since=<ms>`: what the Desk would have taken on,
  *   with a summary per written rule; `POST /api/desk/forecast/<id>/review`
  *   (`{ right, note? }`) says whether it was right.
@@ -89,6 +93,8 @@ const WORKS = '/api/desk/works/'
 const SIGNALS = '/api/desk/signals/'
 const SOURCES = '/api/desk/sources/'
 const FORECAST = '/api/desk/forecast/'
+const RELAYS = '/api/desk/relays/'
+const CONTACTS = '/api/desk/contacts/'
 
 /** `<prefix><id>` or `<prefix><id>/<action>`; ids are opaque and never hold a slash. */
 function pathParts(pathname: string, prefix: string): { id: string; action?: string } {
@@ -132,7 +138,7 @@ export const deskRoutes = {
   apply(ctx: Context, config: DeskRoutesConfig): void {
     const web = ctx.get('webServer')
     const desk = ctx.get('desk')
-    const handle = (method: 'GET' | 'POST' | 'PUT', path: string, kind: 'exact' | 'prefix', run: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>): void => {
+    const handle = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, kind: 'exact' | 'prefix', run: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>): void => {
       ctx.fiber.effect(() => web.register({
         kind, method, path,
         // The Desk is found from who is signed in; a member reaches only their own.
@@ -215,6 +221,53 @@ export const deskRoutes = {
         throw new HttpError(400, errorMessage(error))
       }
       sendJson(res, 200, { replay: await desk.replayPolicy(deskId, policy, since !== undefined ? { since } : {}) })
+    })
+    handle('GET', '/api/desk/relays', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      sendJson(res, 200, { relays: await desk.relays(deskId) })
+    })
+    handle('POST', RELAYS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action: extra } = pathParts(url.pathname, RELAYS)
+      if (extra) throw new HttpError(404, 'not found')
+      const body = await readJsonBody(req)
+      const action = body.action
+      if (action !== 'do' && action !== 'reply' && action !== 'ignore') throw new HttpError(400, 'action must be do, reply or ignore')
+      const text = optionalText(body, 'text')
+      const disposition = await desk.answerRelay(deskId, id, { action, by: await owner(deskId), ...(text ? { text } : {}) })
+      sendJson(res, 200, { ok: true, disposition })
+    })
+    const contactBody = async (req: IncomingMessage): Promise<{ name: string; accounts: Array<{ sourceId: string; actorId: string }> }> => {
+      const body = await readJsonBody(req)
+      if (typeof body.name !== 'string') throw new HttpError(400, 'name must be a string')
+      if (!Array.isArray(body.accounts)) throw new HttpError(400, 'accounts must be a list')
+      const accounts = body.accounts.map((entry: unknown) => {
+        const account = typeof entry === 'object' && entry !== null ? Object.fromEntries(Object.entries(entry)) : {}
+        if (typeof account.sourceId !== 'string' || typeof account.actorId !== 'string') throw new HttpError(400, 'each account needs sourceId and actorId')
+        return { sourceId: account.sourceId, actorId: account.actorId }
+      })
+      return { name: body.name, accounts }
+    }
+    handle('GET', '/api/desk/contacts', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      sendJson(res, 200, await desk.contacts(deskId))
+    })
+    handle('POST', '/api/desk/contacts', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      sendJson(res, 201, { contact: await desk.saveContact(deskId, await contactBody(req)) })
+    })
+    handle('PUT', CONTACTS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action: extra } = pathParts(url.pathname, CONTACTS)
+      if (extra) throw new HttpError(404, 'not found')
+      sendJson(res, 200, { contact: await desk.saveContact(deskId, { id, ...await contactBody(req) }) })
+    })
+    handle('DELETE', CONTACTS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action: extra } = pathParts(url.pathname, CONTACTS)
+      if (extra) throw new HttpError(404, 'not found')
+      await desk.deleteContact(deskId, id)
+      sendJson(res, 200, { ok: true })
     })
     handle('GET', '/api/desk/works', 'exact', async (req, res) => {
       const deskId = await signedIn(req)

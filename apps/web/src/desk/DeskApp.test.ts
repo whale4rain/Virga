@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.spyOn(api, 'desk').mockResolvedValue(snapshot)
   vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [asking] })
   vi.spyOn(api, 'deskForecast').mockResolvedValue(forecast)
+  vi.spyOn(api, 'deskRelays').mockResolvedValue({ relays: [] })
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -112,6 +113,28 @@ it('lets a rule start work by itself, sets limits, and checks the change against
   fireEvent.click(screen.getByRole('button', { name: 'Save as version 5' }))
   await waitFor(() => expect(save).toHaveBeenCalledWith(body, 4))
   expect(await screen.findByRole('alert')).toBeTruthy()
+})
+
+it('shows a message for you on Today, and answers it with a reply', async () => {
+  vi.spyOn(api, 'deskRelays').mockResolvedValue({ relays: [{ signalId: 'sig-9', at: Date.now(), actor: { id: 'U0DANA', name: 'dana', bot: false }, contact: 'Dana Lee', text: 'can someone renew the staging cert?', sourceKind: 'slack', sourceName: 'acme', topic: { externalKey: 'thread/C1/1', title: 'Thread in C1' } }] })
+  const answer = vi.spyOn(api, 'deskAnswerRelay').mockResolvedValue({ ok: true, disposition: { kind: 'filtered', reason: 'not_allowed' } })
+  show({ page: 'today' })
+  expect(await screen.findByText('Dana Lee · Slack, Thread in C1')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Do it and reply' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Just reply' }))
+  fireEvent.change(screen.getByLabelText('Your reply'), { target: { value: 'On it tomorrow.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+  await waitFor(() => expect(answer).toHaveBeenCalledWith('sig-9', 'reply', 'On it tomorrow.'))
+  await waitFor(() => expect(screen.queryByText('Messages for you')).toBeNull())
+})
+
+it('links a suggested person, and says names give no permission', async () => {
+  vi.spyOn(api, 'deskContacts').mockResolvedValue({ contacts: [], suggestions: [{ name: 'Dana', accounts: [{ sourceId: 'src-1', actorId: 'dana', sourceKind: 'github', sourceName: 'acme/app' }, { sourceId: 'src-2', actorId: 'U0DANA', sourceKind: 'slack', sourceName: 'acme' }] }] })
+  const save = vi.spyOn(api, 'deskSaveContact').mockResolvedValue({ contact: { id: 'c1', name: 'Dana', accounts: [] } })
+  show({ page: 'people' })
+  expect(await screen.findByText(/who may ask is set in Rules/)).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'Link as Dana' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ name: 'Dana', accounts: [{ sourceId: 'src-1', actorId: 'dana' }, { sourceId: 'src-2', actorId: 'U0DANA' }] }))
 })
 
 it('says so on a host without a Desk, and never asks for one', () => {

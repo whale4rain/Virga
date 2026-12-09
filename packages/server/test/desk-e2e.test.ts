@@ -177,6 +177,19 @@ it('hears a GitHub mention, runs it as a Work in a thread, and replies on the is
   expect((await replay({ policy: { ...policy, acceptMode: 'loud' } })).status).toBe(400)
   expect((await replay({ policy, since: 'yesterday' })).status).toBe(400)
   expect((await fetch(`${url}/api/desk/policy/replay`, { method: 'POST', body: JSON.stringify({ policy }) })).status).toBe(401)
+  // Messages for the owner, and People.
+  expect(await fetch(`${url}/api/desk/relays`, { headers: as(mia) }).then(response => response.json())).toEqual({ relays: [] })
+  const relayAnswer = (id: string, body: unknown) => fetch(`${url}/api/desk/relays/${id}`, { method: 'POST', headers: as(mia), body: JSON.stringify(body) })
+  expect((await relayAnswer('nope', { action: 'shout' })).status).toBe(400)
+  expect((await relayAnswer('nope', { action: 'ignore' })).status).toBe(404)
+  const madeContact = await fetch(`${url}/api/desk/contacts`, { method: 'POST', headers: as(mia), body: JSON.stringify({ name: 'Dana', accounts: [{ sourceId: source.id, actorId: 'dana' }] }) })
+  expect(madeContact.status).toBe(201)
+  const { contact } = await madeContact.json() as { contact: { id: string } }
+  expect((await fetch(`${url}/api/desk/contacts`, { method: 'POST', headers: as(mia), body: JSON.stringify({ name: 'X', accounts: 'dana' }) })).status).toBe(400)
+  expect((await fetch(`${url}/api/desk/contacts/${contact.id}`, { method: 'PUT', headers: as(mia), body: JSON.stringify({ name: 'Dana Lee', accounts: [] }) })).status).toBe(200)
+  expect(await fetch(`${url}/api/desk/contacts`, { headers: as(mia) }).then(response => response.json())).toMatchObject({ contacts: [{ name: 'Dana Lee', accounts: [] }], suggestions: [] })
+  expect((await fetch(`${url}/api/desk/contacts/${contact.id}`, { method: 'DELETE', headers: as(mia) })).status).toBe(200)
+  expect((await fetch(`${url}/api/desk/contacts`, { headers: {} })).status).toBe(401)
   // Nothing was forecast yet; a review of an unknown Decision or a bad body is refused.
   const forecast = await fetch(`${url}/api/desk/forecast`, { headers: as(mia) })
   expect(forecast.status).toBe(200)

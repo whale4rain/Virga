@@ -170,6 +170,32 @@ export interface DeskPolicyReplay {
   notReady: Array<{ ruleId: string; reason: string }>
 }
 
+/** `GET /api/desk/relays`: someone who may not ask addressed tnega; the owner decides. */
+export interface DeskRelay {
+  signalId: string
+  at: number
+  actor: DeskActor
+  /** The owner's name for this person, from Contacts. */
+  contact?: string
+  text: string
+  url?: string
+  topic?: { title?: string; url?: string; externalKey: string }
+  sourceKind: string
+  sourceName: string
+}
+
+/** A person the owner knows across Sources: a name to show, never permission. */
+export interface DeskContact {
+  id: string
+  name: string
+  accounts: Array<{ sourceId: string; actorId: string }>
+}
+
+export interface DeskContactSuggestion {
+  name: string
+  accounts: Array<{ sourceId: string; actorId: string; actorName?: string; sourceKind: string; sourceName: string }>
+}
+
 /** Where a Signal went (`POST /api/desk/signals/:id/reassess` answers the new one). */
 export type DeskDisposition =
   | { kind: 'filtered'; reason: string }

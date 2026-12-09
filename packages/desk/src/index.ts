@@ -42,6 +42,61 @@ export interface DeskRecord {
   /** The account that owns it. */
   owner: string
   createdAt: number
+  /** People the owner knows across Sources: names to show, never permission. */
+  contacts?: Contact[]
+}
+
+/** One account of a person on one Source: a Slack user id, a GitHub login. */
+export interface ContactAccount {
+  sourceId: string
+  actorId: string
+}
+
+/**
+ * A person the Desk's owner knows by name across Sources. Display and prompt
+ * text only: who may ask is still decided per Source by the Policy, never by
+ * a Contact.
+ */
+export interface Contact {
+  id: string
+  name: string
+  accounts: ContactAccount[]
+}
+
+/** Accounts on different Sources with the same display name, not yet linked: maybe one person. */
+export interface ContactSuggestion {
+  name: string
+  accounts: Array<ContactAccount & { actorName?: string; sourceKind: string; sourceName: string }>
+}
+
+/** At most this many Contacts per Desk, and accounts per Contact. */
+export const CONTACT_LIMITS = { contacts: 500, accounts: 20 } as const
+
+/**
+ * A message for the Desk's owner: someone who may not ask addressed tnega
+ * (a mention or a direct message). The owner chooses: do it and reply (the
+ * coordinator takes it as the owner's own request), just reply, or ignore.
+ */
+export interface RelayView {
+  signalId: string
+  at: number
+  actor: SignalActor
+  /** The owner's name for this person, from Contacts. */
+  contact?: string
+  text: string
+  url?: string
+  topic?: { title?: string; url?: string; externalKey: string }
+  sourceKind: string
+  sourceName: string
+}
+
+export type RelayAction = 'do' | 'reply' | 'ignore'
+
+/** How the owner answered a relayed message. */
+export interface RelayAnswer {
+  action: 'reply' | 'ignore'
+  by: string
+  at: number
 }
 
 // Sources and Signals ---------------------------------------------------------
@@ -285,7 +340,8 @@ export interface ForecastSummary {
 
 /** Where one Signal went. */
 export type Disposition =
-  | { kind: 'filtered'; reason: string }
+  /** `relay`: a message relayed to the owner, and how they answered it. */
+  | { kind: 'filtered'; reason: string; relay?: RelayAnswer }
   | { kind: 'queued'; strength: Strength; handedBack?: { workId: string; reason: string }; reassessedBy?: string }
   | { kind: 'fanned-out'; workIds: string[] }
   | { kind: 'decided'; decisionId: string; outcome: DecisionOutcome }
@@ -491,6 +547,8 @@ export interface CandidateSignal {
   at: number
   text: string
   url?: string
+  /** The owner's name for this person, from Contacts: a name only, never permission. */
+  contact?: string
   /** A Work's thread said it is beyond that Work's Mandate. */
   handedBack?: { workId: string; workTitle: string; reason: string }
   /** The person asked for it to be looked at again after the Desk set it aside. */
@@ -702,6 +760,20 @@ export abstract class DeskService extends Service {
    * Assignment that is no longer the Work's running one is ignored.
    */
   abstract spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean>
+
+  /** Messages relayed to the owner and not answered yet, newest first (default: the last week). */
+  abstract relays(deskId: string, options?: { since?: number }): Promise<RelayView[]>
+  /**
+   * The owner answers a relayed message: `do` puts it in front of the
+   * coordinator as the owner's own request (as reassess does), `reply` posts
+   * `text` where it was asked with no Work, `ignore` sets it aside.
+   */
+  abstract answerRelay(deskId: string, signalId: string, input: { action: RelayAction; by: string; text?: string }): Promise<Disposition>
+  /** The owner's Contacts, and suggestions from recent messages. */
+  abstract contacts(deskId: string): Promise<{ contacts: Contact[]; suggestions: ContactSuggestion[] }>
+  /** Adds or replaces a Contact; an account belongs to one Contact at most. */
+  abstract saveContact(deskId: string, input: { id?: string; name: string; accounts: readonly ContactAccount[] }): Promise<Contact>
+  abstract deleteContact(deskId: string, contactId: string): Promise<void>
 
   /** One pass: start Assessments, expire deadlines. */
   abstract due(): Promise<void>
