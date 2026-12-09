@@ -10,7 +10,7 @@ import { deskStorePg } from '@virga/desk-store-pg'
 import { sources } from '@virga/sources'
 import { DESK_METER, DESK_METER_MS, deskThreads, usedSince, type DeskProjectHost } from '../src/index.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'effect', 'schedule']
 const START = Date.UTC(2026, 11, 9, 9, 0)
 
 let db: PGlite

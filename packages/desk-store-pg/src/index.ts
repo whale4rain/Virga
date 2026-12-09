@@ -1,6 +1,6 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
-import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@virga/desk'
+import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@virga/desk'
 import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
 import * as decode from './decode.js'
 import { column, json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
@@ -60,6 +60,9 @@ const TABLES = [
     id text primary key, desk_id text not null, work_id text, topic_id text not null,
     queued_at timestamptz not null, data jsonb not null)`,
   `create index if not exists desk_outbox_work on desk_outbox (desk_id, work_id)`,
+  `create table if not exists desk_memory (
+    id text primary key, desk_id text not null, subject text not null, at timestamptz not null, data jsonb not null)`,
+  `create index if not exists desk_memory_subject on desk_memory (desk_id, subject, at desc)`,
 ]
 
 /** Creates the tables once; several servers starting together wait for each other. */
@@ -302,6 +305,32 @@ class PgDeskTx implements DeskTx {
       `insert into desk_outbox (id, desk_id, work_id, topic_id, queued_at, data) values ($1, $2, $3, $4, $5, $6)
        on conflict (id) do update set data = excluded.data`,
       [message.id, this.deskId, message.workId ?? null, message.topicId, iso(message.queuedAt), message],
+    )
+  }
+
+  async memory(options: { subjects?: readonly string[]; limit: number }): Promise<MemoryNote[]> {
+    const rows = options.subjects
+      ? await this.rows('select data from desk_memory where desk_id = $1 and subject = any($2::text[]) order by at desc, id limit $3', [this.deskId, [...options.subjects], options.limit])
+      : await this.rows('select data from desk_memory where desk_id = $1 order by at desc, id limit $2', [this.deskId, options.limit])
+    return data(rows).map(decode.memoryNote)
+  }
+
+  async putMemory(note: MemoryNote): Promise<void> {
+    await this.sql.query(
+      'insert into desk_memory (id, desk_id, subject, at, data) values ($1, $2, $3, $4, $5) on conflict (id) do update set data = excluded.data',
+      [note.id, this.deskId, note.subject, iso(note.at), note],
+    )
+  }
+
+  async deleteMemory(id: string): Promise<boolean> {
+    return (await this.sql.query('delete from desk_memory where desk_id = $1 and id = $2 returning id', [this.deskId, id])).rows.length > 0
+  }
+
+  async trimMemory(subject: string, keep: number): Promise<void> {
+    await this.sql.query(
+      `delete from desk_memory where desk_id = $1 and subject = $2 and id not in (
+         select id from desk_memory where desk_id = $1 and subject = $2 order by at desc, id limit $3)`,
+      [this.deskId, subject, keep],
     )
   }
 

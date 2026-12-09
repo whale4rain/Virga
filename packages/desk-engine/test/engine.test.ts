@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { deskEngine } from '../src/index.js'
 import { commentWebhook, eventWebhook, mockGithub } from './mock-github.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'effect', 'schedule']
 const REPO = 'acme/widgets'
 
 let db: PGlite
@@ -1018,4 +1018,43 @@ it('keeps Contacts as names only, suggests ones that look alike, and shows them 
   expect((await engine.candidates('desk-1'))[0]?.signals[0]).toMatchObject({ actor: { id: 'dana-gh' }, contact: 'Someone else' })
   await engine.deleteContact('desk-1', dana.id)
   expect((await engine.contacts('desk-1')).contacts.map(contact => contact.name)).toEqual(['Someone else'])
+})
+
+it('remembers how Works and forecasts went, and shows it with the next request', async () => {
+  const { engine, hook, settle, accepted, earn, source } = await desk()
+  // A forecast reviewed wrong: the rule's notes say so.
+  const rule = { id: 'nightly', text: 'Fix a failing nightly build', enabled: true }
+  await earn(rule, 0, 1, 950)
+  expect((await engine.memory('desk-1', 'rule:nightly')).map(note => note.text)).toEqual([expect.stringContaining('would have taken on "Nightly 0"; the owner said wrong')])
+  // A Work that ends: a note for the person who asked.
+  const workId = await accepted(960, '@tnega-bot fix the footer', 'Footer')
+  await engine.stop('desk-1', workId, 'acct-alice', 'not needed')
+  const person = `account:${source.id}:alice`
+  expect((await engine.memory('desk-1', person)).map(note => [note.by, note.workId])).toEqual([['desk', workId]])
+  // The coordinator keeps one too, by the signal's writer; then alice asks again and the candidate carries both.
+  await hook({ repo: REPO, number: 961, login: 'alice', body: '@tnega-bot and the header' })
+  await settle()
+  const [candidate] = await engine.candidates('desk-1')
+  const signalId = candidate?.signals[0]?.signalId ?? ''
+  clock += 1_000
+  await engine.remember('desk-1', { subject: `signal:${signalId}`, text: 'Alice\nprefers small PRs', by: 'coordinator' })
+  const notes = await engine.memory('desk-1', person)
+  expect(notes[0]).toMatchObject({ text: 'Alice prefers small PRs', by: 'coordinator' })
+  expect((await engine.candidates('desk-1'))[0]?.signals[0]?.memory).toEqual(['Alice prefers small PRs', expect.stringContaining('"Footer" stopped (not needed)')])
+  // Bad subjects, and forgetting.
+  await expect(engine.remember('desk-1', { subject: 'everyone', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
+  await engine.forget('desk-1', notes[0]?.id ?? '')
+  expect(await engine.memory('desk-1', person)).toHaveLength(1)
+  await expect(engine.forget('desk-1', 'nope')).rejects.toThrow(/no note/)
+})
+
+it('keeps only the newest notes of a subject', async () => {
+  const { engine } = await desk()
+  for (let i = 0; i < 35; i += 1) {
+    clock += 1
+    await engine.remember('desk-1', { subject: 'rule:r', text: `note ${i}`, by: 'owner' })
+  }
+  const notes = await engine.memory('desk-1', 'rule:r')
+  expect(notes).toHaveLength(30)
+  expect(notes[0]?.text).toBe('note 34')
 })

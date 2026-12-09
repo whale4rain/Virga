@@ -184,6 +184,16 @@ export interface DeskRelay {
   sourceName: string
 }
 
+/** A note the Desk keeps about a person (`contact:<id>`, `account:<source>:<id>`) or a rule (`rule:<id>`). */
+export interface DeskMemoryNote {
+  id: string
+  subject: string
+  text: string
+  by: 'desk' | 'coordinator' | 'owner'
+  at: number
+  workId?: string
+}
+
 /** A person the owner knows across Sources: a name to show, never permission. */
 export interface DeskContact {
   id: string

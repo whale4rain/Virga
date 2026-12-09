@@ -31,6 +31,8 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   `POST /api/desk/relays/<signalId>` (`{ action: 'do' | 'reply' | 'ignore', text? }`).
  * - `GET /api/desk/contacts` (with suggestions), `POST /api/desk/contacts`
  *   (`{ name, accounts: [{ sourceId, actorId }] }`), `PUT` / `DELETE /api/desk/contacts/<id>`.
+ * - `GET /api/desk/memory?subject=<subject>` (all without one), `POST /api/desk/memory`
+ *   (`{ subject, text }`, the owner's note), `DELETE /api/desk/memory/<id>`.
  * - `GET /api/desk/forecast?since=<ms>`: what the Desk would have taken on,
  *   with a summary per written rule; `POST /api/desk/forecast/<id>/review`
  *   (`{ right, note? }`) says whether it was right.
@@ -95,6 +97,7 @@ const SOURCES = '/api/desk/sources/'
 const FORECAST = '/api/desk/forecast/'
 const RELAYS = '/api/desk/relays/'
 const CONTACTS = '/api/desk/contacts/'
+const MEMORY = '/api/desk/memory/'
 
 /** `<prefix><id>` or `<prefix><id>/<action>`; ids are opaque and never hold a slash. */
 function pathParts(pathname: string, prefix: string): { id: string; action?: string } {
@@ -267,6 +270,25 @@ export const deskRoutes = {
       const { id, action: extra } = pathParts(url.pathname, CONTACTS)
       if (extra) throw new HttpError(404, 'not found')
       await desk.deleteContact(deskId, id)
+      sendJson(res, 200, { ok: true })
+    })
+    handle('GET', '/api/desk/memory', 'exact', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const subject = url.searchParams.get('subject')?.trim()
+      sendJson(res, 200, { notes: await desk.memory(deskId, subject || undefined) })
+    })
+    handle('POST', '/api/desk/memory', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      const body = await readJsonBody(req)
+      if (typeof body.subject !== 'string' || typeof body.text !== 'string') throw new HttpError(400, 'subject and text must be strings')
+      if (body.subject.startsWith('signal:')) throw new HttpError(400, 'name a person or a rule')
+      sendJson(res, 201, { note: await desk.remember(deskId, { subject: body.subject, text: body.text, by: 'owner' }) })
+    })
+    handle('DELETE', MEMORY, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action: extra } = pathParts(url.pathname, MEMORY)
+      if (extra) throw new HttpError(404, 'not found')
+      await desk.forget(deskId, id)
       sendJson(res, 200, { ok: true })
     })
     handle('GET', '/api/desk/works', 'exact', async (req, res) => {

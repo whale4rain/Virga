@@ -69,6 +69,35 @@ export interface ContactSuggestion {
   accounts: Array<ContactAccount & { actorName?: string; sourceKind: string; sourceName: string }>
 }
 
+/**
+ * What the Desk remembers, by subject: a person (`contact:<id>` when the
+ * owner linked them, else `account:<sourceId>:<actorId>`) or a written rule
+ * (`rule:<id>`). Notes are written when a Work ends or a forecast is
+ * reviewed (the Desk's own "dreaming"), by the coordinator, or by the owner;
+ * the coordinator reads them with each request. Context, never permission.
+ */
+export interface MemoryNote {
+  id: string
+  subject: string
+  text: string
+  by: 'desk' | 'coordinator' | 'owner'
+  at: number
+  workId?: string
+}
+
+/** How many notes a subject keeps (the oldest go), and how long one may be. */
+export const MEMORY_LIMITS = { perSubject: 30, text: 500, shown: 5 } as const
+
+/** The subject a person's notes are kept under. */
+export function personSubject(contacts: readonly Contact[] | undefined, sourceId: string, actorId: string): string {
+  const contact = contacts?.find(entry => entry.accounts.some(account => account.sourceId === sourceId && account.actorId === actorId))
+  return contact ? `contact:${contact.id}` : `account:${sourceId}:${actorId}`
+}
+
+export function ruleSubject(ruleId: string): string {
+  return `rule:${ruleId}`
+}
+
 /** At most this many Contacts per Desk, and accounts per Contact. */
 export const CONTACT_LIMITS = { contacts: 200, accounts: 10, id: 64 } as const
 
@@ -549,6 +578,8 @@ export interface CandidateSignal {
   url?: string
   /** The owner's name for this person, from Contacts: a name only, never permission. */
   contact?: string
+  /** The newest notes the Desk keeps about this person. */
+  memory?: string[]
   /** A Work's thread said it is beyond that Work's Mandate. */
   handedBack?: { workId: string; workTitle: string; reason: string }
   /** The person asked for it to be looked at again after the Desk set it aside. */
@@ -562,8 +593,8 @@ export interface Candidate {
   signals: CandidateSignal[]
   /** Works on this Topic, including ended ones, so the coordinator does not start a duplicate. */
   works: Array<{ id: string; title: string; stage: WorkStage }>
-  /** The Policy's written rules that are on, when a Signal is inferred: each is judged. */
-  rules?: Array<{ id: string; text: string }>
+  /** The Policy's written rules that are on, when a Signal is inferred: each is judged, with the newest notes on how it went. */
+  rules?: Array<{ id: string; text: string; memory?: string[] }>
   acceptMode?: AcceptMode
 }
 
@@ -774,6 +805,12 @@ export abstract class DeskService extends Service {
   /** Adds or replaces a Contact; an account belongs to one Contact at most. */
   abstract saveContact(deskId: string, input: { id?: string; name: string; accounts: readonly ContactAccount[] }): Promise<Contact>
   abstract deleteContact(deskId: string, contactId: string): Promise<void>
+
+  /** Notes, newest first: one subject's, or every subject's (up to 500). */
+  abstract memory(deskId: string, subject?: string): Promise<MemoryNote[]>
+  /** Keeps a note; past {@link MEMORY_LIMITS.perSubject} the subject's oldest goes. `signal:<id>` names the person who wrote it. */
+  abstract remember(deskId: string, input: { subject: string; text: string; by: MemoryNote['by']; workId?: string }): Promise<MemoryNote>
+  abstract forget(deskId: string, noteId: string): Promise<void>
 
   /** One pass: start Assessments, expire deadlines. */
   abstract due(): Promise<void>
