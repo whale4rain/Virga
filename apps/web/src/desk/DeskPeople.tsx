@@ -6,6 +6,15 @@ import type { DeskData } from './DeskApp'
 
 const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu' }
 
+function accountSubject(account: { sourceId: string; actorId: string }): string {
+  return `account:${account.sourceId}:${account.actorId}`
+}
+
+/** The notes the coordinator reads about a Contact: theirs, and each linked account's. */
+function contactSubjects(contact: DeskContact): Set<string> {
+  return new Set([`contact:${contact.id}`, ...contact.accounts.map(accountSubject)])
+}
+
 function sourceLabel(sources: readonly DeskSource[], sourceId: string): string {
   const source = sources.find(entry => entry.id === sourceId)
   return source ? `${KIND_TITLE[source.kind] ?? source.kind} ${source.name}` : sourceId
@@ -51,6 +60,13 @@ export function DeskPeople({ data }: { data: DeskData }) {
     } finally {
       setBusy(false)
     }
+  }
+
+  const linked = new Set(contacts.flatMap(contact => contact.accounts.map(accountSubject)))
+  const unlinked = notes.filter(note => note.subject.startsWith('account:') && !linked.has(note.subject))
+  const accountLabel = (subject: string): string => {
+    const [, sourceId = '', ...actor] = subject.split(':')
+    return `${sourceLabel(sources, sourceId)}: ${actor.join(':')}`
   }
 
   const save = (value: Draft) => run(async () => {
@@ -111,7 +127,7 @@ export function DeskPeople({ data }: { data: DeskData }) {
           <div key={contact.id} className="desk-card desk-form">
             <div><strong>{contact.name}</strong></div>
             <div className="meta">{contact.accounts.map(account => `${sourceLabel(sources, account.sourceId)}: ${account.actorId}`).join(' · ') || 'No accounts'}</div>
-            {notes.filter(note => note.subject === `contact:${contact.id}`).map(note => (
+            {notes.filter(note => contactSubjects(contact).has(note.subject)).map(note => (
               <div key={note.id} className="desk-admission">
                 <span className="desk-quote">{note.text}</span>
                 <button type="button" className="desk-btn quiet small" aria-label={`Forget the note: ${note.text}`} disabled={busy} onClick={() => void run(async () => { await api.deskForget(note.id) })}>Forget</button>
@@ -127,12 +143,26 @@ export function DeskPeople({ data }: { data: DeskData }) {
               <button type="button" className="desk-btn quiet" disabled={busy} aria-label={`Add a note about ${contact.name}`} onClick={() => setNoting({ subject: `contact:${contact.id}`, text: '' })}>Add a note</button>
               <button type="button" className="desk-btn" disabled={busy} aria-label={`Edit ${contact.name}`} onClick={() => setDraft({ id: contact.id, name: contact.name, accounts: contact.accounts.map(account => ({ ...account })) })}>Edit</button>
               <button type="button" className="desk-btn quiet" disabled={busy} aria-label={`Forget ${contact.name}`} onClick={() => void (async () => {
-                if (await confirmDialog({ title: `Forget ${contact.name}?`, message: 'Their accounts show under their own names again.', confirmLabel: 'Forget', danger: true })) await run(async () => { await api.deskDeleteContact(contact.id) })
+                if (await confirmDialog({ title: `Forget ${contact.name}?`, message: 'Their accounts show under their own names again, and the notes kept about them as a person are forgotten. Notes on each account stay.', confirmLabel: 'Forget', danger: true })) await run(async () => { await api.deskDeleteContact(contact.id) })
               })()}>Forget</button>
             </div>
           </div>
         ))}
       </div>
+
+      {unlinked.length > 0 && (
+        <section className="desk-form" aria-label="Others the Desk remembers">
+          <h3>Others the Desk remembers</h3>
+          <p className="meta">Notes about accounts that are not part of anyone above.</p>
+          {unlinked.map(note => (
+            <div key={note.id} className="desk-admission">
+              <span className="meta">{accountLabel(note.subject)}</span>
+              <span className="desk-quote">{note.text}</span>
+              <button type="button" className="desk-btn quiet small" aria-label={`Forget the note: ${note.text}`} disabled={busy} onClick={() => void run(async () => { await api.deskForget(note.id) })}>Forget</button>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   )
 }

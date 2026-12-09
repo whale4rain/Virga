@@ -94,6 +94,16 @@ export function personSubject(contacts: readonly Contact[] | undefined, sourceId
   return contact ? `contact:${contact.id}` : `account:${sourceId}:${actorId}`
 }
 
+/**
+ * Every subject a person's notes may be under: their Contact's, and each linked account's
+ * (notes written before the accounts were linked stay with the person).
+ */
+export function personSubjects(contacts: readonly Contact[] | undefined, sourceId: string, actorId: string): string[] {
+  const contact = contacts?.find(entry => entry.accounts.some(account => account.sourceId === sourceId && account.actorId === actorId))
+  if (!contact) return [`account:${sourceId}:${actorId}`]
+  return [`contact:${contact.id}`, ...contact.accounts.map(account => `account:${account.sourceId}:${account.actorId}`)]
+}
+
 export function ruleSubject(ruleId: string): string {
   return `rule:${ruleId}`
 }

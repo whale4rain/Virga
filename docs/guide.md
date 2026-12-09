@@ -112,9 +112,14 @@ how messages are shown, never who may ask.
 The Desk keeps short notes, for months, about each person (by their Contact
 when you linked one) and each written rule: how each Work they asked for or a
 rule started ended, how each reviewed forecast went, and what the coordinator
-chose to keep (`desk_remember`). The coordinator sees the newest ones with each
-request, marked as context, never permission. You see a person's notes on the
-People page, can add your own and forget any (`/api/desk/memory`).
+chose to keep about a person (`desk_remember`). A rule's notes hold only the
+date, title and outcome and your reviews, so outside text cannot widen what the
+rule covers. The coordinator sees the newest ones with each request, marked as
+context, never permission. A person's notes include those kept on each account
+before you linked it. You see them on the People page (notes on accounts not
+linked to anyone are listed at the bottom), can add your own and forget any
+(`/api/desk/memory`); forgetting a person forgets the notes kept on them as a
+person, not those on their accounts.
 
 Who may ask lists Slack user ids or Feishu open ids. Neither kind has been
 tried against a real workspace yet.
