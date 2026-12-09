@@ -1,4 +1,4 @@
-import { ArrowLeft, List, Plus, Radio, Shield, Sun, Telescope } from 'lucide-react'
+import { ArrowLeft, List, Plus, Radio, Shield, Sun, Telescope, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { DeskSnapshot, DeskWorkView } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
@@ -10,6 +10,7 @@ import { DeskWorkList, DeskWorkPage } from './DeskWork'
 import { DeskForecast } from './DeskForecast'
 import { DeskSources } from './DeskSources'
 import { DeskRules } from './DeskRules'
+import { DeskPeople } from './DeskPeople'
 
 /** How often the Desk is read again while the page is open (no event stream yet). */
 export const DESK_POLL_MS = 5_000
@@ -28,6 +29,7 @@ const PAGES: ReadonlyArray<{ page: DeskPage; label: string; icon: ReactNode }> =
   { page: 'work', label: 'Work', icon: <List size={16} aria-hidden /> },
   { page: 'forecast', label: 'Forecast', icon: <Telescope size={16} aria-hidden /> },
   { page: 'sources', label: 'Sources', icon: <Radio size={16} aria-hidden /> },
+  { page: 'people', label: 'People', icon: <Users size={16} aria-hidden /> },
   { page: 'rules', label: 'Rules', icon: <Shield size={16} aria-hidden /> },
 ]
 
@@ -116,6 +118,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     : route.page === 'work' ? (route.workId ? <DeskWorkPage key={route.workId} data={data} workId={route.workId} /> : <DeskWorkList data={data} />)
     : route.page === 'forecast' ? <DeskForecast data={data} />
     : route.page === 'sources' ? <DeskSources data={data} />
+    : route.page === 'people' ? <DeskPeople data={data} />
     : <DeskRules data={data} />
 
   return (

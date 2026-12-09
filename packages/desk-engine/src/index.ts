@@ -11,6 +11,11 @@ import {
   type Assignment,
   type Candidate,
   type CandidateSignal,
+  type Contact,
+  type ContactAccount,
+  type ContactSuggestion,
+  type RelayAction,
+  type RelayView,
   type Decision,
   type DeskRecord,
   type Disposition,
@@ -45,6 +50,7 @@ import {
 } from '@virga/desk'
 import { DEFAULT_POLICY, acceptsInferred, actingRules, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
 import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules } from './act.js'
+import { contactName, contactSuggestions, relayable, relayView, withContact } from './relay.js'
 import type { DeskTx } from '@virga/desk-store'
 import type { EffectService } from '@tnega/effects'
 import type { SourcesService } from '@virga/sources'
@@ -83,6 +89,8 @@ const REPLY_FAILURES_BEFORE_SKIP = 3
 const SEND_LEASE_MS = 2 * 60_000
 /** The Forecast page shows the last week by default: what a week of Observe would have done. */
 const FORECAST_WINDOW_MS = 7 * 24 * 60 * 60_000
+/** How far back messages suggest Contacts. */
+const CONTACT_SUGGESTION_WINDOW_MS = 30 * 24 * 60 * 60_000
 /** The most forecasts one summary counts: far above a week of a busy repository. */
 const FORECAST_SUMMARY_MAX = 5_000
 
@@ -495,6 +503,7 @@ class DeskEngine extends DeskService {
     const assessment = topic.assessment
     if (!assessment) return undefined
     const source = await tx.source(topic.sourceId)
+    const contacts = (await tx.desk())?.contacts
     const signals: CandidateSignal[] = []
     for (const signalId of assessment.signalIds) {
       const signal = await tx.signal(signalId)
@@ -505,8 +514,10 @@ class DeskEngine extends DeskService {
         const from = await tx.work(disposition.handedBack.workId)
         handedBack = { workId: disposition.handedBack.workId, workTitle: from?.title ?? disposition.handedBack.workId, reason: disposition.handedBack.reason }
       }
+      const contact = contactName(contacts, signal.sourceId, signal.actor.id)
       signals.push({
         signalId, strength: disposition.strength, actor: signal.actor, at: signal.at, text: signal.body.text,
+        ...(contact ? { contact } : {}),
         ...(handedBack ? { handedBack } : {}),
         ...(disposition.reassessedBy ? { reassessed: true } : {}),
         ...(signal.addressed ? { addressed: signal.addressed } : {}),
@@ -1108,6 +1119,68 @@ class DeskEngine extends DeskService {
     })
     this.kick()
     return disposition
+  }
+
+  async relays(deskId: string, options: { since?: number } = {}): Promise<RelayView[]> {
+    const since = options.since ?? this.now() - FORECAST_WINDOW_MS
+    return await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      const out: RelayView[] = []
+      for (const signal of await tx.signals({ since, limit: 500 })) {
+        if (!relayable(signal, await tx.disposition(signal.id))) continue
+        const topic = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
+        out.push(relayView(signal, topic, await tx.source(signal.sourceId), desk.contacts))
+      }
+      return out
+    }, { lock: false })
+  }
+
+  async answerRelay(deskId: string, signalId: string, input: { action: RelayAction; by: string; text?: string }): Promise<Disposition> {
+    const checked = await this.store.atomic(deskId, async tx => {
+      const signal = await tx.signal(signalId)
+      if (!signal) throw new DeskError(`no Signal ${signalId}`, 'DESK_NOT_FOUND')
+      const disposition = await tx.disposition(signalId)
+      if (!relayable(signal, disposition) || disposition?.kind !== 'filtered') throw new DeskError(`signal ${signalId} is not a message waiting for you`, 'DESK_INVALID')
+      if (input.action === 'do') return undefined
+      if (input.action === 'reply') {
+        const text = input.text?.trim()
+        if (!text) throw new DeskError('a reply needs text', 'DESK_INVALID')
+        const topic = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
+        if (!topic || !await this.queueReply(tx, undefined, topic, 'answer', text)) throw new DeskError('there is nowhere to reply to this message', 'DESK_INVALID')
+      }
+      const next: Disposition = { kind: 'filtered', reason: disposition.reason, relay: { action: input.action, by: input.by, at: this.now() } }
+      await tx.putDisposition(signalId, next)
+      return next
+    })
+    // Do it and reply: the owner's own request, through the coordinator.
+    if (!checked) return await this.reassess(deskId, signalId, input.by)
+    this.kick()
+    return checked
+  }
+
+  async contacts(deskId: string): Promise<{ contacts: Contact[]; suggestions: ContactSuggestion[] }> {
+    return await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      const signals = await tx.signals({ since: this.now() - CONTACT_SUGGESTION_WINDOW_MS, limit: 1_000 })
+      return { contacts: desk.contacts ?? [], suggestions: contactSuggestions(desk.contacts, signals, await tx.sources()) }
+    }, { lock: false })
+  }
+
+  async saveContact(deskId: string, input: { id?: string; name: string; accounts: readonly ContactAccount[] }): Promise<Contact> {
+    return await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      if (input.id && !(desk.contacts ?? []).some(entry => entry.id === input.id)) throw new DeskError(`no Contact ${input.id}`, 'DESK_NOT_FOUND')
+      const { contacts, contact } = withContact(desk, await tx.sources(), { ...input, id: input.id ?? randomUUID() })
+      await tx.putDesk({ ...desk, contacts })
+      return contact
+    })
+  }
+
+  async deleteContact(deskId: string, contactId: string): Promise<void> {
+    await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      await tx.putDesk({ ...desk, contacts: (desk.contacts ?? []).filter(entry => entry.id !== contactId) })
+    })
   }
 
   async forecasts(deskId: string, options: { since?: number; limit?: number } = {}): Promise<{ forecasts: ForecastView[]; summary: ForecastSummary }> {

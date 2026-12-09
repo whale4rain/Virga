@@ -743,6 +743,13 @@ reply lands in her thread (engine test). Where it differs:
 - The Relay with its three buttons in your conversation, and Contacts, wait
   for the conversation mapping (SA3); "who can ask" lists Slack user ids and
   Feishu open ids for now.
+  **Built 2026-12-09 in Virga, on the Desk screen instead of the conversation:**
+  a mention or direct message from a person who may not ask is a Relay under
+  "Messages for you" on Today (`GET /api/desk/relays`, `POST
+  /api/desk/relays/<id>` with `do` = reassess as the owner's request, `reply` =
+  an answer posted where it was asked with no Work, `ignore`). Contacts live on
+  the Desk record (People page, `/api/desk/contacts`, suggestions from same
+  names on different Sources); they label relays and candidates, never permission.
 - Needs real accounts to confirm: Slack's handling of a mention sent as both
   `app_mention` and `message` (both carry the message's own id, so one is a
   no-op), Feishu's unsigned URL check with an Encrypt Key, and Feishu's error

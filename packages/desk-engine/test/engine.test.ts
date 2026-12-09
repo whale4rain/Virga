@@ -961,3 +961,60 @@ it('adds a Slack Source on Socket Mode without a signing secret, but not one on 
   expect(source.config).toMatchObject({ connection: 'socket' })
   expect((await engine.allSources()).map(entry => entry.kind).sort()).toEqual(['github', 'slack'])
 })
+
+it('relays a message from someone who may not ask, and the owner answers it three ways', async () => {
+  const { engine, hook, settle, github } = await desk()
+  await hook({ repo: REPO, number: 800, login: 'dana', body: '@tnega-bot can someone renew the staging cert?' })
+  await hook({ repo: REPO, number: 801, login: 'erin', body: '@tnega-bot what is the release date?' })
+  await hook({ repo: REPO, number: 802, login: 'fred', body: '@tnega-bot spam' })
+  // Not addressed, or from a bot: not relayed.
+  await hook({ repo: REPO, number: 803, login: 'gina', body: 'just chatting' })
+  await settle()
+  const relays = await engine.relays('desk-1')
+  expect(relays.map(relay => relay.actor.id).sort()).toEqual(['dana', 'erin', 'fred'])
+  const of = (login: string) => relays.find(relay => relay.actor.id === login)?.signalId ?? ''
+
+  // Do it and reply: in front of the coordinator, as the owner's request.
+  expect(await engine.answerRelay('desk-1', of('dana'), { action: 'do', by: 'acct-alice' })).toMatchObject({ kind: 'queued', strength: 'explicit', reassessedBy: 'acct-alice' })
+  await settle()
+  expect((await engine.candidates('desk-1')).flatMap(candidate => candidate.signals.map(signal => signal.actor.id))).toEqual(['dana'])
+  // Just reply: posted where it was asked, no Work.
+  await expect(engine.answerRelay('desk-1', of('erin'), { action: 'reply', by: 'acct-alice' })).rejects.toThrow(/needs text/)
+  await engine.answerRelay('desk-1', of('erin'), { action: 'reply', by: 'acct-alice', text: 'Friday.' })
+  await settle()
+  expect(github.comments.map(comment => comment.body)).toContain('Friday.')
+  // Ignore: gone from the list, and cannot be answered twice.
+  await engine.answerRelay('desk-1', of('fred'), { action: 'ignore', by: 'acct-alice' })
+  expect(await engine.relays('desk-1')).toEqual([])
+  await expect(engine.answerRelay('desk-1', of('fred'), { action: 'reply', by: 'acct-alice', text: 'x' })).rejects.toThrow(/not a message waiting for you/)
+  expect(await engine.works('desk-1')).toEqual([])
+})
+
+it('keeps Contacts as names only, suggests ones that look alike, and shows them to the coordinator', async () => {
+  const { engine, hook, settle, source } = await desk()
+  const slack = await engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT' }, secret: 'signing' })
+  await engine.receive('desk-1', slack.id, { externalId: 'm1', at: clock, actor: { id: 'U0DANA', name: 'Dana', bot: false }, body: { text: 'hi' }, topics: [{ externalKey: 'thread/C1/1' }] })
+  await engine.receive('desk-1', source.id, { externalId: 'g1', at: clock, actor: { id: 'dana-gh', name: 'dana', bot: false }, body: { text: 'hello' }, topics: [{ externalKey: 'issue/900' }] })
+  const { suggestions } = await engine.contacts('desk-1')
+  expect(suggestions).toEqual([{ name: 'Dana', accounts: expect.arrayContaining([expect.objectContaining({ sourceId: slack.id, actorId: 'U0DANA' }), expect.objectContaining({ sourceId: source.id, actorId: 'dana-gh' })]) }])
+
+  const dana = await engine.saveContact('desk-1', { name: ' Dana Lee ', accounts: [{ sourceId: slack.id, actorId: 'U0DANA' }, { sourceId: source.id, actorId: 'dana-gh' }] })
+  expect(dana).toMatchObject({ name: 'Dana Lee', accounts: [{ sourceId: slack.id, actorId: 'U0DANA' }, { sourceId: source.id, actorId: 'dana-gh' }] })
+  expect((await engine.contacts('desk-1')).suggestions).toEqual([])
+  await expect(engine.saveContact('desk-1', { name: 'X', accounts: [{ sourceId: 'nope', actorId: 'a' }] })).rejects.toThrow(/no Source nope/)
+  // An account moves to the Contact it was saved with last.
+  await engine.saveContact('desk-1', { name: 'Someone else', accounts: [{ sourceId: source.id, actorId: 'dana-gh' }] })
+  expect((await engine.contacts('desk-1')).contacts.find(contact => contact.id === dana.id)?.accounts).toEqual([{ sourceId: slack.id, actorId: 'U0DANA' }])
+
+  // A Contact gives no permission: Dana's mention is still only a relay, shown under her name.
+  await hook({ repo: REPO, number: 901, login: 'dana-gh', body: '@tnega-bot please' })
+  await settle()
+  expect(await engine.candidates('desk-1')).toEqual([])
+  expect((await engine.relays('desk-1')).find(relay => relay.actor.id === 'dana-gh')?.contact).toBe('Someone else')
+  const relayed = (await engine.relays('desk-1')).find(relay => relay.actor.id === 'dana-gh')?.signalId ?? ''
+  await engine.answerRelay('desk-1', relayed, { action: 'do', by: 'acct-alice' })
+  await settle()
+  expect((await engine.candidates('desk-1'))[0]?.signals[0]).toMatchObject({ actor: { id: 'dana-gh' }, contact: 'Someone else' })
+  await engine.deleteContact('desk-1', dana.id)
+  expect((await engine.contacts('desk-1')).contacts.map(contact => contact.name)).toEqual(['Someone else'])
+})

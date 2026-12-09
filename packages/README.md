@@ -23,7 +23,7 @@ server has sign-in, Postgres and the control loop; `virga server start` runs it.
 | `desk-threads` (`@virga/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
 | `tool-desk-route` (`@virga/tool-desk-route`) | Coordinator tools `desk_read`, `work_route`, `work_note` (a project extension) |
 | `tool-work` (`@virga/tool-work`) | Work thread tools `work_ack`, `work_report`, `topic_follow`, `topic_unrelated`, `signal_hand_back` (a project extension) |
-| `desk-routes` (`@virga/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`, `POST /api/desk/policy/replay`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
+| `desk-routes` (`@virga/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`, `POST /api/desk/policy/replay`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Relays (`GET /api/desk/relays`, `POST …/<id>`); Contacts (`GET`/`POST /api/desk/contacts`, `PUT`/`DELETE …/<id>`); Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
 | `server` (`@virga/server`) | Composition: `deskCapability`, the `virga()` tnega server extension, the Desk screen at `/virga/` and the `virga` command |
 | `client` (`@virga/client`) | The Desk API's JSON shapes, the Dock grouping and `createDeskClient` for `/api/desk*` |
 
