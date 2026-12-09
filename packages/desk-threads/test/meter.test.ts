@@ -47,6 +47,8 @@ it('counts tokens and turn minutes since a time, a running turn up to now', () =
     ...turn(START + 300_000, undefined, { prompt: 1_000, completion: 0 }),
   ]
   expect(usedSince(events, START, START + 360_000)).toEqual({ tokens: 4_500, minutes: 3 })
+  // The first turn starts as the brief lands, just before the run is marked started: it counts from then.
+  expect(usedSince(turn(START - 2_000, undefined, { prompt: 100, completion: 0 }), START, START + 600_000)).toEqual({ tokens: 0, minutes: 10 })
 })
 
 /** The Desk on PGlite with a stand-in Project host: what the Box was sent, and a thread's Session. */

@@ -132,7 +132,7 @@ export function DeskRules({ data }: { data: DeskData }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const [saved, setSaved] = useState<number | undefined>()
-  const [replay, setReplay] = useState<{ body: string; result: DeskPolicyReplay } | undefined>()
+  const [replay, setReplay] = useState<{ body: string; version: number; result: DeskPolicyReplay } | undefined>()
   const sourceIds = sources.map(source => source.id)
   const body = bodyOf(draft, sourceIds)
   const changes = changeCount(bodyOf(draftOf(base.body), sourceIds), body)
@@ -142,17 +142,18 @@ export function DeskRules({ data }: { data: DeskData }) {
     setBase(policy)
     setDraft(draftOf(policy.body))
   }
+  // A check was made against the saved version it was compared with; a newer one makes it stale.
+  const shownReplay = replay && replay.body === JSON.stringify(body) && replay.version === policy.version ? replay.result : undefined
 
   const part = (id: string): PartDraft => draft.sources[id] ?? { allowed: '', bots: '', admission: [] }
   const setPart = (id: string, patch: Partial<PartDraft>) => setDraft(current => ({ ...current, sources: { ...current.sources, [id]: { ...part(id), ...patch } } }))
   const setLimits = (patch: Partial<DeskLimits>) => setDraft(current => ({ ...current, limits: { ...current.limits, ...patch } }))
-  const shownReplay = replay && replay.body === JSON.stringify(body) ? replay.result : undefined
   const check = async () => {
     setBusy(true)
     setError(undefined)
     try {
       const result = await api.deskReplayPolicy(body)
-      setReplay({ body: JSON.stringify(body), result: result.replay })
+      setReplay({ body: JSON.stringify(body), version: policy.version, result: result.replay })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {

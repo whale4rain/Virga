@@ -906,21 +906,39 @@ it('stops a Work past its budget and asks; running it again starts a fresh budge
   await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { budget: { tokens: 10_000, minutes: 5 } } }, { by: 'acct-alice' })
   const workId = await accepted(500, '@tnega-bot big job', 'Big job')
   expect((await engine.work('desk-1', workId))?.work.mandate.budget).toEqual({ tokens: 10_000, minutes: 5 })
-  expect(await engine.spend('desk-1', workId, { tokens: 4_000, minutes: 1 })).toBe(false)
+  const assignmentId = (await engine.work('desk-1', workId))?.assignment?.id ?? ''
+  expect(await engine.spend('desk-1', workId, 'some-other-run', { tokens: 99_000, minutes: 1 })).toBe(false)
+  expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 4_000, minutes: 1 })).toBe(false)
   expect((await engine.work('desk-1', workId))?.work.spent).toMatchObject({ tokens: 4_000, minutes: 1 })
-  expect(await engine.spend('desk-1', workId, { tokens: 12_000, minutes: 2 })).toBe(true)
+  expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 12_000, minutes: 2 })).toBe(true)
   await settle()
   const stopped = await engine.work('desk-1', workId)
   expect(stopped?.work.latestReport).toMatchObject({ kind: 'blocked', text: expect.stringMatching(/12,000 tokens of its 10,000/) })
   expect(stopped?.assignment).toMatchObject({ status: 'ended' })
   expect(ofKind(asked, DESK_EFFECTS.halt)).toHaveLength(1)
   // Spending on an ended Assignment does nothing.
-  expect(await engine.spend('desk-1', workId, { tokens: 99_000, minutes: 2 })).toBe(false)
+  expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 99_000, minutes: 2 })).toBe(false)
   await engine.retry('desk-1', workId, 'acct-alice')
   await settle()
   const again = await engine.work('desk-1', workId)
   expect(again?.assignment?.status).toBe('running')
   expect(again?.work.spent).toBeUndefined()
+  // The old run's meter reading does not land on the new run.
+  expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 99_000, minutes: 2 })).toBe(false)
+  expect((await engine.work('desk-1', workId))?.assignment?.status).toBe('running')
+})
+
+it('counts a Work waiting for an answer against the slots, and lets earlier waiting Works go first', async () => {
+  const { engine, source, accepted, asked } = await desk()
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { slots: 1 } }, { by: 'acct-alice' })
+  const one = await accepted(700, '@tnega-bot one', 'One')
+  await engine.report('desk-1', 'thread-1', { kind: 'waiting', text: 'Which branch?', question: 'Which branch?' })
+  await accepted(701, '@tnega-bot two', 'Two')
+  const three = await accepted(702, '@tnega-bot three', 'Three')
+  // One waits for alice's answer but still holds its slot; Two takes the person's extra one.
+  expect((await engine.work('desk-1', one))?.stage).toBe('you.answer')
+  expect(ofKind(asked, DESK_EFFECTS.launch)).toHaveLength(2)
+  expect((await engine.work('desk-1', three))?.assignment?.status).toBe('waiting')
 })
 
 it('replays recorded messages against a draft Policy without changing anything', async () => {

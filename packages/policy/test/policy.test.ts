@@ -148,6 +148,8 @@ describe('rules that act on their own', () => {
     expect(actingRules({ ...body, acceptMode: 'observe' }, ['ci'])).toEqual([])
     expect(newlyActing({ ...body, rules: [] }, body)).toEqual(['ci', 'old'])
     expect(newlyActing(body, body)).toEqual([])
+    // New words need new evidence.
+    expect(newlyActing(body, { ...body, rules: [{ id: 'ci', text: 'Fix anything red', enabled: true, act: true }] })).toEqual(['ci'])
   })
 
   it('asks for reviewed forecasts, mostly right, before a rule may act', () => {

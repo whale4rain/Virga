@@ -124,9 +124,13 @@ export function actingRules(policy: PolicyBody, applying: readonly string[]): st
   return applying.filter(id => policy.rules.some(rule => rule.id === id && rule.enabled && rule.act === true))
 }
 
-/** Rules a new body lets act that the saved one did not. */
+/** Rules a new body lets act that the saved one did not, or whose words changed: their evidence was for other words. */
 export function newlyActing(before: PolicyBody | undefined, after: PolicyBody): string[] {
-  return after.rules.filter(rule => rule.act === true && before?.rules.find(entry => entry.id === rule.id)?.act !== true).map(rule => rule.id)
+  return after.rules.filter(rule => {
+    if (rule.act !== true) return false
+    const was = before?.rules.find(entry => entry.id === rule.id)
+    return was?.act !== true || was.text !== rule.text
+  }).map(rule => rule.id)
 }
 
 /** Why a rule has not earned acting by itself yet, from its reviewed forecasts; `undefined` when it has. */

@@ -653,7 +653,8 @@ class DeskEngine extends DeskService {
     }
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
     const free = await slotFree(tx, limits, work)
-    const assignment: Assignment = { id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now() }
+    // A waiting one keeps the turn it replaces, so its own launch stops that turn first (see above).
+    const assignment: Assignment = { id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now(), ...(!free && replaces ? { replaces } : {}) }
     delete work.delivery
     // A new Assignment gets a fresh budget.
     delete work.spent
@@ -662,7 +663,9 @@ class DeskEngine extends DeskService {
     if (free) {
       await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id, ...(replaces ? { replaces } : {}) } })
     } else if (replaces) {
-      // It waits for a slot: the turn it replaces stops now instead of running on.
+      // It waits for a slot: the turn it replaces stops now instead of running on. The halt
+      // skips the thread once a newer run of this Work launched (desk-threads), so it cannot
+      // stop that run if a slot frees first.
       await tx.enqueue({ kind: DESK_EFFECTS.halt, key: deskEffectKey(tx.deskId, 'halt', assignment.id), payload: { deskId: tx.deskId, workId: work.id, threadId: replaces } })
     }
   }
@@ -671,9 +674,11 @@ class DeskEngine extends DeskService {
   private async fillSlots(tx: DeskTx): Promise<void> {
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
     for (const { work, assignment } of await launchable(tx, limits)) {
+      const replaces = assignment.replaces
       assignment.status = 'pending'
+      delete assignment.replaces
       await tx.putAssignment(assignment)
-      await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id } })
+      await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id, ...(replaces ? { replaces } : {}) } })
     }
   }
 
@@ -1154,12 +1159,13 @@ class DeskEngine extends DeskService {
     }, { lock: false })
   }
 
-  async spend(deskId: string, workId: string, used: { tokens: number; minutes: number }): Promise<boolean> {
+  async spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean> {
     const over = await this.store.atomic(deskId, async tx => {
       const work = await tx.work(workId)
       if (!work || work.ended) return false
       const latest = (await tx.assignmentsOf(work.id)).at(-1)
-      if (latest?.status !== 'running') return false
+      // A meter reading for an earlier run never lands on a fresh one.
+      if (latest?.status !== 'running' || latest.id !== assignmentId) return false
       const at = this.now()
       work.spent = { tokens: Math.max(0, Math.round(used.tokens)), minutes: Math.max(0, used.minutes), at }
       const why = overBudget(work, work.spent)
