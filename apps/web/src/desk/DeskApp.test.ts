@@ -136,6 +136,23 @@ it('adds a Slack Source with its signing secret, and says how to point Slack at 
   expect(screen.queryByText(/It is shown once/)).toBeNull()
 })
 
+it('adds a Feishu Source on a long connection, with no webhook secrets', async () => {
+  vi.spyOn(api, 'desk').mockResolvedValue({ ...snapshot, kinds: [{ kind: 'github', title: 'GitHub', hookSecret: 'generated' }, { kind: 'feishu', title: 'Feishu', hookSecret: 'given' }] })
+  const add = vi.spyOn(api, 'deskAddSource').mockResolvedValue({ source: { id: 'src-3', kind: 'feishu', name: 'cli_a1', config: { appId: 'cli_a1', botOpenId: 'ou_bot', connection: 'long' }, enabled: true, createdAt: 2, hookPath: '/hooks/ghi' }, hookSecret: 'unused' })
+  show({ page: 'sources' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a source' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Feishu' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Long connection' }))
+  expect(screen.queryByLabelText('Encrypt Key')).toBeNull()
+  expect(screen.queryByLabelText('Verification Token')).toBeNull()
+  fireEvent.change(screen.getByLabelText('App id'), { target: { value: 'cli_a1' } })
+  fireEvent.change(screen.getByLabelText("The bot's open id"), { target: { value: 'ou_bot' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(add).toHaveBeenCalledWith('feishu', { appId: 'cli_a1', botOpenId: 'ou_bot', connection: 'long' }, undefined))
+  expect(await screen.findByText(/It connects within a minute/)).toBeTruthy()
+  expect(screen.queryByText(/It is shown once/)).toBeNull()
+})
+
 it('offers GitHub alone when the server does not list its kinds', async () => {
   const add = vi.spyOn(api, 'deskAddSource').mockResolvedValue({ source: { id: 'src-3', kind: 'github', name: 'acme/web', config: {}, enabled: true, createdAt: 3, hookPath: '/hooks/ghi' }, hookSecret: 'made-here' })
   show({ page: 'sources' })

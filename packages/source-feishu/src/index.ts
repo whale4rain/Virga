@@ -1,7 +1,8 @@
 import { createDecipheriv, createHash, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@virga/desk'
-import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
+import { runSocket, webSocketConnect, type OutgoingMessage, type SendResult, type SignalSink, type SocketConnect, type SocketSession, type SourceKind, type SourceSocket, type WebhookRequest, type WebhookResult } from '@virga/sources'
+import { decodeFrame, encodeFrame, FRAME_CONTROL, FRAME_DATA, header, type FeishuFrame } from './frame.js'
 
 /**
  * The Feishu (Lark) Source kind. One Source is one custom app with a bot.
@@ -11,8 +12,10 @@ import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookRe
  * Signals on their thread (the Topic), and replies go back into that thread
  * with the app's tenant token.
  *
- * Webhooks only. The long-connection mode (for servers with no public URL)
- * needs a listener that holds a websocket under `ctx.leases`, and comes later.
+ * A Source with `connection: 'long'` uses Feishu's long connection instead,
+ * for a server with no public URL: it holds one websocket opened with the
+ * App Secret, answers each event once it is stored, and needs neither an
+ * Encrypt Key nor a Verification Token.
  */
 
 export type FeishuSourceConfig = {
@@ -20,10 +23,12 @@ export type FeishuSourceConfig = {
   appId: string
   /** The bot's open id, `ou_…`: a mention of it addresses tnega. */
   botOpenId: string
-  /** The app's Verification Token; every event carries it, and the URL check is answered only with it. */
+  /** The app's Verification Token; every event carries it, and the URL check is answered only with it. Not used over a long connection. */
   verificationToken: string
   /** A name to list the Source under; the app id when left out. */
   label?: string
+  /** `long`: hear Feishu through its long connection, not event callbacks. */
+  connection?: 'long'
 }
 
 export interface SourceFeishuOptions {
@@ -39,6 +44,8 @@ export interface SourceFeishuOptions {
   fetch?: typeof fetch
   /** The clock signatures and tokens are checked against; tests pass their own. */
   now?: () => number
+  /** Opens the long connection's websocket; tests pass their own. */
+  connect?: SocketConnect
 }
 
 export const FEISHU_KIND = 'feishu'
@@ -87,11 +94,14 @@ export function feishuConfig(value: unknown): FeishuSourceConfig {
   if (!appId || !/^cli_[A-Za-z0-9]+$/.test(appId)) throw new TypeError('appId must be the Feishu app id (cli_…)')
   const botOpenId = str(input, 'botOpenId')?.trim()
   if (!botOpenId || !/^ou_[A-Za-z0-9]+$/.test(botOpenId)) throw new TypeError('botOpenId must be the bot\'s open id (ou_…)')
-  const verificationToken = str(input, 'verificationToken')?.trim()
-  if (!verificationToken || verificationToken.length < 8) throw new TypeError('verificationToken must be the app\'s Verification Token')
+  const connection = input?.connection
+  if (connection !== undefined && connection !== 'long' && connection !== 'webhook') throw new TypeError('connection must be long or webhook')
+  const long = connection === 'long'
+  const verificationToken = str(input, 'verificationToken')?.trim() ?? ''
+  if (!long && verificationToken.length < 8) throw new TypeError('verificationToken must be the app\'s Verification Token')
   const label = str(input, 'label')?.trim()
   if (label !== undefined && label.length > 80) throw new TypeError('label is at most 80 characters')
-  return { appId, botOpenId, verificationToken, ...(label ? { label } : {}) }
+  return { appId, botOpenId, verificationToken, ...(label ? { label } : {}), ...(long ? { connection: 'long' as const } : {}) }
 }
 
 function sameText(a: string, b: string): boolean {
@@ -159,13 +169,14 @@ function messageText(message: Obj | undefined): string {
  * `direct`, a mention of the bot `mention`. Other events, other apps, events
  * without the Verification Token and the bot's own messages give none.
  */
-export function feishuSignals(source: SourceRecord, payload: unknown): SignalInput[] {
+export function feishuSignals(source: SourceRecord, payload: unknown, options: { connected?: boolean } = {}): SignalInput[] {
   const config = feishuConfig(source.config)
   const body = obj(payload)
   const header = obj(body?.header)
   if (str(body, 'schema') !== '2.0' || !header) return []
+  // Over the long connection the socket itself was opened with the App Secret.
   const token = str(header, 'token')
-  if (!token || !sameText(token, config.verificationToken)) return []
+  if (!options.connected && (!token || !config.verificationToken || !sameText(token, config.verificationToken))) return []
   if (str(header, 'app_id') !== config.appId || str(header, 'event_type') !== 'im.message.receive_v1') return []
   const event = obj(body?.event)
   const sender = obj(event?.sender)
@@ -262,12 +273,33 @@ function feishuKind(options: SourceFeishuOptions): SourceKind {
         // The URL check may come unsigned; decrypting it and the Verification Token show it is this app's.
         const token = str(payload, 'token')
         const challenge = str(payload, 'challenge')
-        if (!token || !sameText(token, config.verificationToken) || !challenge) return { kind: 'reject', status: 401, reason: 'bad verification token' }
+        if (!token || !config.verificationToken || !sameText(token, config.verificationToken) || !challenge) return { kind: 'reject', status: 401, reason: 'bad verification token' }
         if (signed && !validFeishuSignature(encryptKey, request.body, request.headers, now())) return { kind: 'reject', status: 401, reason: 'bad signature' }
         return { kind: 'answer', status: 200, contentType: 'application/json', body: JSON.stringify({ challenge }) }
       }
       if (!validFeishuSignature(encryptKey, request.body, request.headers, now())) return { kind: 'reject', status: 401, reason: 'bad signature' }
       return { kind: 'signals', signals: feishuSignals(source, payload) }
+    },
+    listens: config => feishuConfig(config).connection === 'long',
+    async listen(source: SourceRecord, sink: SignalSink, signal: AbortSignal): Promise<void> {
+      const config = feishuConfig(source.config)
+      const secret = await options.appSecret(source)
+      if (!secret) throw new Error('no Feishu App Secret is saved for this Desk (FEISHU_APP_SECRET)')
+      const response = await fetcher(`${new URL(apiBase).origin}/callback/ws/endpoint`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json; charset=utf-8', locale: 'zh' },
+        body: JSON.stringify({ AppID: config.appId, AppSecret: secret }),
+        redirect: 'error',
+        signal,
+      })
+      const answer = obj(json(await response.text()))
+      const data = obj(answer?.data)
+      const url = str(data, 'URL')
+      if (answer?.code !== 0 || !url) throw new Error(`Feishu refused a long connection: ${str(answer, 'msg') ?? `answered ${response.status}`}`)
+      const ping = obj(data?.ClientConfig)?.PingInterval
+      const pingMs = (typeof ping === 'number' && ping > 0 ? ping : 120) * 1000
+      const service = Number(new URL(url).searchParams.get('service_id') ?? 0)
+      await runSocket(options.connect ?? webSocketConnect, url, signal, (socket, end) => feishuSocketSession(source, sink, socket, end, { service, pingMs }))
     },
     async send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult> {
       const messageId = path.address.messageId
@@ -286,6 +318,63 @@ function feishuKind(options: SourceFeishuOptions): SourceKind {
       return { status: 'sent', ...(id ? { externalId: id } : {}) }
     },
   }
+}
+
+/**
+ * One long connection: events (`method` 1, header `type` `event`, possibly
+ * split into `sum` parts by `seq`) go to `sink`, and each is answered with
+ * code 200 once stored, so Feishu sends it again if the server stops first. A
+ * ping goes out every `pingMs`. Exported for tests.
+ */
+export function feishuSocketSession(source: SourceRecord, sink: SignalSink, socket: SourceSocket, end: (reason: string) => void, options: { service: number; pingMs: number }): SocketSession {
+  const parts = new Map<string, Array<Uint8Array | undefined>>()
+  let queue = Promise.resolve()
+  const timer = setInterval(() => {
+    socket.send(encodeFrame({ seqId: 0n, logId: 0n, service: options.service, method: FRAME_CONTROL, headers: [{ key: 'type', value: 'ping' }] }))
+  }, options.pingMs)
+  timer.unref()
+  const stop = (reason: string) => end(reason)
+  const answer = (frame: FeishuFrame, started: number) => {
+    const reply: FeishuFrame = {
+      ...frame,
+      headers: [...frame.headers, { key: 'biz_rt', value: String(Date.now() - started) }],
+      payload: new TextEncoder().encode(JSON.stringify({ code: 200 })),
+    }
+    socket.send(encodeFrame(reply))
+  }
+  const message = (data: string | Uint8Array): void => {
+    if (typeof data === 'string') return
+    let frame: FeishuFrame
+    try {
+      frame = decodeFrame(data)
+    } catch {
+      return
+    }
+    if (frame.method !== FRAME_DATA) return
+    const type = header(frame, 'type')
+    const id = header(frame, 'message_id') ?? ''
+    const sum = Math.max(1, Number(header(frame, 'sum') ?? 1) || 1)
+    const seq = Math.max(0, Number(header(frame, 'seq') ?? 0) || 0)
+    let payload = frame.payload ?? new Uint8Array()
+    if (sum > 1) {
+      // A large event comes in parts; it is whole once every part arrived.
+      const got = parts.get(id) ?? Array.from({ length: Math.min(sum, 64) }, (): Uint8Array | undefined => undefined)
+      got[seq] = payload
+      parts.set(id, got)
+      if (got.some(part => part === undefined)) return
+      parts.delete(id)
+      payload = Buffer.concat(got.flatMap(part => part ? [part] : []))
+    }
+    const started = Date.now()
+    queue = queue.then(async () => {
+      if (type === 'event') await sink(feishuSignals(source, json(Buffer.from(payload).toString('utf8')), { connected: true }))
+      answer(frame, started)
+    }).catch((error: unknown) => {
+      // Not answered: Feishu sends it again on the next connection.
+      stop(`an event could not be stored: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
+  return { message, closed: () => clearInterval(timer) }
 }
 
 /** Registers the Feishu kind: `await ctx.plugin(sourceFeishu, { appSecret })`. */

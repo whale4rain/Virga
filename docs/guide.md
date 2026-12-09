@@ -78,8 +78,12 @@ API), then a restart:
 VIRGA_SOURCES=slack,feishu   # the old TNEGA_DESK_SOURCES is still read
 ```
 
-The Desk's Sources screen then offers them. Both use webhooks, so the server
-needs a public URL (`TNEGA_PUBLIC_URL`).
+The Desk's Sources screen then offers them. On webhooks the server needs a
+public URL (`TNEGA_PUBLIC_URL`); a server without one can hold a connection
+instead (Slack's Socket Mode, Feishu's long connection, chosen when the Source
+is added). Each connected Source is held once in the cluster, under the lease
+`source:<id>`, and opened again when it drops; a Source that cannot connect is
+logged as `[virga] … is not listening: <why>` and tried again.
 
 - **Slack.** Make a Slack app with a bot user. Add the Source with the
   workspace id (`T…`), the bot's user id (`U…`) and the app's signing secret.
@@ -87,11 +91,16 @@ needs a public URL (`TNEGA_PUBLIC_URL`).
   subscribe the bot to `app_mention`, `message.channels`, `message.groups` and
   `message.im`. Save the bot token (`xoxb-…`) as `SLACK_BOT_TOKEN` in the
   person's folder secrets; replies go into the thread the request came from.
+  On Socket Mode no signing secret or hook URL is needed: turn Socket Mode on in
+  the app, subscribe the same events, and save an app-level token (`xapp-…`,
+  scope `connections:write`) as `SLACK_APP_TOKEN`.
 - **Feishu / Lark.** Make a custom app with a bot and set an Encrypt Key (events
   without one are refused). Add the Source with the app id (`cli_…`), the bot's
   open id (`ou_…`), the Verification Token and the Encrypt Key. Set the hook URL
   as the Request URL under Events and callbacks and add `im.message.receive_v1`.
   Save the App Secret as `FEISHU_APP_SECRET` in the person's folder secrets.
+  On the long connection ("Receive events through persistent connection") no
+  Encrypt Key, Verification Token or hook URL is needed; the App Secret opens it.
 
 Who may ask lists Slack user ids or Feishu open ids. Neither kind has been
 tried against a real workspace yet.
