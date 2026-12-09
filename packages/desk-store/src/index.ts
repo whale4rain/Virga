@@ -57,6 +57,8 @@ export interface DeskTx {
   signalByExternal(sourceId: string, externalId: string): Promise<Signal | undefined>
   /** Signals that arrived since `since`, newest first. */
   signals(options: { since: number; limit: number }): Promise<Signal[]>
+  /** Signals since `since` the Gate set aside as from someone who may not ask, not yet answered by the owner; newest first. */
+  relaySignals(options: { since: number; limit: number }): Promise<Signal[]>
 
   topic(id: string): Promise<Topic | undefined>
   topicByKey(sourceId: string, externalKey: string): Promise<Topic | undefined>

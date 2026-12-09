@@ -148,6 +148,16 @@ class PgDeskTx implements DeskTx {
     return data(rows).map(decode.signal)
   }
 
+  async relaySignals(options: { since: number; limit: number }): Promise<Signal[]> {
+    const rows = await this.rows(
+      `select s.data from desk_signal s join desk_disposition d on d.signal_id = s.id and d.desk_id = s.desk_id
+       where s.desk_id = $1 and s.at >= $2 and d.data->>'kind' = 'filtered' and d.data->>'reason' like '%not_allowed' and d.data->'relay' is null
+       order by s.at desc limit $3`,
+      [this.deskId, iso(options.since), options.limit],
+    )
+    return data(rows).map(decode.signal)
+  }
+
   async signalByExternal(sourceId: string, externalId: string): Promise<Signal | undefined> {
     return first(await this.rows('select data from desk_signal where desk_id = $1 and source_id = $2 and external_id = $3', [this.deskId, sourceId, externalId]), decode.signal)
   }

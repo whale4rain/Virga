@@ -198,7 +198,7 @@ export interface DeskContactSuggestion {
 
 /** Where a Signal went (`POST /api/desk/signals/:id/reassess` answers the new one). */
 export type DeskDisposition =
-  | { kind: 'filtered'; reason: string }
+  | { kind: 'filtered'; reason: string; relay?: { action: 'reply' | 'ignore'; by: string; at: number } }
   | { kind: 'queued'; strength: 'explicit' | 'inferred'; handedBack?: { workId: string; reason: string }; reassessedBy?: string }
   | { kind: 'fanned-out'; workIds: string[] }
   | { kind: 'decided'; decisionId: string; outcome: 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast' }

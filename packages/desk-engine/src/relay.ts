@@ -12,7 +12,8 @@ export function contactName(contacts: readonly Contact[] | undefined, sourceId: 
 
 /** A message for the owner: a person who may not ask addressed tnega, and the owner has not answered it. */
 export function relayable(signal: Signal, disposition: Disposition | undefined): boolean {
-  return disposition?.kind === 'filtered' && disposition.reason === 'not_allowed' && disposition.relay === undefined
+  // `policy_v<N>_not_allowed`: a queued request a Policy change no longer allows.
+  return disposition?.kind === 'filtered' && (disposition.reason === 'not_allowed' || disposition.reason.endsWith('_not_allowed')) && disposition.relay === undefined
     && signal.addressed !== undefined && !signal.actor.bot
 }
 
@@ -60,7 +61,7 @@ export function withContact(desk: DeskRecord, sources: readonly SourceRecord[], 
   for (const account of input.accounts) {
     const actorId = account.actorId.trim()
     if (!sources.some(source => source.id === account.sourceId)) throw new DeskError(`this Desk has no Source ${account.sourceId}`, 'DESK_INVALID')
-    if (!actorId || actorId.length > 200) throw new DeskError('an account needs an id of at most 200 characters', 'DESK_INVALID')
+    if (!actorId || actorId.length > CONTACT_LIMITS.id) throw new DeskError(`an account needs an id of at most ${CONTACT_LIMITS.id} characters`, 'DESK_INVALID')
     if (!accounts.some(entry => entry.sourceId === account.sourceId && entry.actorId === actorId)) accounts.push({ sourceId: account.sourceId, actorId })
   }
   const contact: Contact = { id: input.id, name, accounts }

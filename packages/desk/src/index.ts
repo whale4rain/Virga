@@ -70,7 +70,7 @@ export interface ContactSuggestion {
 }
 
 /** At most this many Contacts per Desk, and accounts per Contact. */
-export const CONTACT_LIMITS = { contacts: 500, accounts: 20 } as const
+export const CONTACT_LIMITS = { contacts: 200, accounts: 10, id: 64 } as const
 
 /**
  * A message for the Desk's owner: someone who may not ask addressed tnega

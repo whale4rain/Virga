@@ -986,7 +986,8 @@ it('relays a message from someone who may not ask, and the owner answers it thre
   // Ignore: gone from the list, and cannot be answered twice.
   await engine.answerRelay('desk-1', of('fred'), { action: 'ignore', by: 'acct-alice' })
   expect(await engine.relays('desk-1')).toEqual([])
-  await expect(engine.answerRelay('desk-1', of('fred'), { action: 'reply', by: 'acct-alice', text: 'x' })).rejects.toThrow(/not a message waiting for you/)
+  await expect(engine.answerRelay('desk-1', of('fred'), { action: 'reply', by: 'acct-alice', text: 'x' })).rejects.toThrow(/already answered/)
+  await expect(engine.deleteContact('desk-1', 'nope')).rejects.toThrow(/no Contact/)
   expect(await engine.works('desk-1')).toEqual([])
 })
 
