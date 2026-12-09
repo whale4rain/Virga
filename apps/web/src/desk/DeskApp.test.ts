@@ -92,6 +92,28 @@ it('saves who may ask as a new version of the rules', async () => {
   }, 4))
 })
 
+it('lets a rule start work by itself, sets limits, and checks the change against recent messages first', async () => {
+  const replay = vi.spyOn(api, 'deskReplayPolicy').mockResolvedValue({ replay: {
+    since: 0, signals: 12, admitted: 0, dropped: 0, restrengthened: 0, changes: [],
+    notReady: [{ ruleId: 'flaky', reason: 'only 1 of its forecasts were reviewed; 3 are needed' }],
+  } })
+  const save = vi.spyOn(api, 'deskSavePolicy').mockRejectedValue(new ApiError(400, 'not yet: rule flaky: only 1 of its forecasts were reviewed; 3 are needed'))
+  show({ page: 'rules' })
+  fireEvent.click(await screen.findByLabelText('Starts work by itself'))
+  fireEvent.change(screen.getByLabelText('Works running at once'), { target: { value: '2' } })
+  expect(screen.getByText(/2 changes\. Saving makes version 5/)).toBeTruthy()
+  const body = {
+    acceptMode: 'observe', rules: [{ id: 'flaky', text: 'Fix flaky tests', enabled: true, act: true }], sources: { 'src-1': { allowed: ['alice'], bots: [] } }, limits: { slots: 2 },
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Check against recent messages' }))
+  await waitFor(() => expect(replay).toHaveBeenCalledWith(body))
+  expect(await screen.findByText('Of 12 recent messages, none would be handled differently.')).toBeTruthy()
+  expect(screen.getByText(/Rule flaky cannot start work by itself yet: only 1 of its forecasts were reviewed/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Save as version 5' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith(body, 4))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+})
+
 it('says so on a host without a Desk, and never asks for one', () => {
   show({ page: 'today' }, { signIn: false, desk: false })
   expect(screen.getByRole('heading', { name: 'The Desk is not on here' })).toBeTruthy()

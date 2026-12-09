@@ -237,3 +237,10 @@ export function laneCounts(views: readonly DeskWorkView[]): Record<DeskLane, num
 export function loginList(text: string): string[] {
   return [...new Set(text.split(/[\s,]+/).map(entry => entry.trim().replace(/^@/, '')).filter(Boolean))]
 }
+
+/** A Work's budget, with what its current run used when it was last read. */
+export function budgetLine(budget: { tokens: number; minutes: number }, spent?: { tokens: number; minutes: number }): string {
+  const tokens = (count: number) => count.toLocaleString('en-US')
+  if (!spent) return `${tokens(budget.tokens)} tokens, ${budget.minutes} minutes`
+  return `${tokens(spent.tokens)} of ${tokens(budget.tokens)} tokens, ${Math.round(spent.minutes)} of ${budget.minutes} minutes`
+}

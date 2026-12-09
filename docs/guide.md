@@ -44,6 +44,30 @@ lists the last week's forecasts with a count per rule, and
 or wrong. Saving a Policy tells each open Work, once, when a rule it relies on
 or the person who asked for it changed.
 
+### Acting by itself, slots and budgets
+
+In `act` mode only rules marked `"act": true` start work by themselves; the
+others stay forecasts. A rule can be marked only once at least 3 of its
+forecasts from the last 30 days were reviewed and at least 80% of those were
+right; otherwise saving answers 400 and says which rule is not ready. Each
+Work a rule starts by itself is announced once in the Desk's conversation.
+
+A Policy's optional `limits` sets how much runs at once:
+`{"slots": 4, "dailyWorks": 10, "budget": {"tokens": 400000, "minutes": 60}}`
+(the defaults). Past `slots`, an accepted Work waits for a slot; work a person
+asked for may use one more. Past `dailyWorks` Works started by rules in 24
+hours, a rule's accept is recorded as a forecast with that reason. Each new
+Mandate gets the budget; every minute the server reads what the Work's thread
+used since its run started (tokens and minutes of running turns), and past
+the budget the thread stops and the Work asks whether to run it again with a
+fresh budget.
+
+`POST /api/desk/policy/replay` with `{"policy": …, "since"?: ms}` runs a draft
+Policy's Gate over the recorded messages (default: the last week) next to the
+saved one's and lists what would change, and which rules are not ready to
+act. Nothing is saved. The Rules page offers it as "Check against recent
+messages".
+
 ### Slack and Feishu (preview)
 
 GitHub is always there. Slack and Feishu are off until the server lists them

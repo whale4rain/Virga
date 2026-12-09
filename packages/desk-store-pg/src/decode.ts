@@ -5,6 +5,7 @@ import type {
   Decision,
   DecisionOutcome,
   DeskRecord,
+  DeskLimits,
   Disposition,
   Follow,
   InputKind,
@@ -194,6 +195,18 @@ function sourcePolicy(value: unknown): SourcePolicy {
   return { allowed: strings(o, 'allowed'), bots: strings(o, 'bots'), ...(rows.length ? { admission: rows } : {}) }
 }
 
+function limits(value: unknown): Partial<DeskLimits> {
+  const o = obj(value, 'limits')
+  const slots = optNum(o, 'slots')
+  const dailyWorks = optNum(o, 'dailyWorks')
+  const budget = o.budget ? obj(o.budget, 'budget') : undefined
+  return {
+    ...(slots !== undefined ? { slots } : {}),
+    ...(dailyWorks !== undefined ? { dailyWorks } : {}),
+    ...(budget ? { budget: { tokens: num(budget, 'tokens'), minutes: num(budget, 'minutes') } } : {}),
+  }
+}
+
 export function policyBody(value: unknown): PolicyBody {
   const o = obj(value, 'policy body')
   const sources: Record<string, SourcePolicy> = {}
@@ -202,9 +215,10 @@ export function policyBody(value: unknown): PolicyBody {
     acceptMode: oneOf(o, 'acceptMode', ['off', 'observe', 'act']),
     rules: list(o, 'rules', entry => {
       const rule = obj(entry, 'rule')
-      return { id: str(rule, 'id'), text: str(rule, 'text'), enabled: bool(rule, 'enabled') }
+      return { id: str(rule, 'id'), text: str(rule, 'text'), enabled: bool(rule, 'enabled'), ...(rule.act === true ? { act: true } : {}) }
     }),
     sources,
+    ...(o.limits ? { limits: limits(o.limits) } : {}),
   }
 }
 
@@ -299,6 +313,7 @@ export function work(value: unknown): Work {
   const delivery = o.delivery ? obj(o.delivery, 'delivery') : undefined
   const ended = o.ended ? obj(o.ended, 'ended') : undefined
   const reason = ended ? optStr(ended, 'reason') : undefined
+  const spent = o.spent ? obj(o.spent, 'spent') : undefined
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), title: str(o, 'title'), mandate: mandate(o.mandate),
     origin: { signalId: str(origin, 'signalId'), signalIds: strings(origin, 'signalIds'), topicId: str(origin, 'topicId') },
@@ -308,6 +323,7 @@ export function work(value: unknown): Work {
     ...(delivery ? { delivery: { error: str(delivery, 'error'), at: num(delivery, 'at') } } : {}),
     ...(o.handedBack ? { handedBack: strings(o, 'handedBack') } : {}),
     ...(ended ? { ended: { at: num(ended, 'at'), by: str(ended, 'by'), outcome: oneOf(ended, 'outcome', END_OUTCOMES), ...(reason !== undefined ? { reason } : {}) } } : {}),
+    ...(spent ? { spent: { tokens: num(spent, 'tokens'), minutes: num(spent, 'minutes'), at: num(spent, 'at') } } : {}),
     createdAt: num(o, 'createdAt'),
   }
 }
@@ -320,7 +336,7 @@ export function follow(value: unknown): Follow {
   }
 }
 
-const ASSIGNMENT_STATUS: readonly AssignmentStatus[] = ['pending', 'running', 'ended']
+const ASSIGNMENT_STATUS: readonly AssignmentStatus[] = ['waiting', 'pending', 'running', 'ended']
 
 export function assignment(value: unknown): Assignment {
   const o = obj(value, 'assignment')

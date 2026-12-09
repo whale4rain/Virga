@@ -1,0 +1,138 @@
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import type { BoxService } from '@tnega/box'
+import { Context } from '@tnega/core'
+import { effectsPg } from '@tnega/effects-pg'
+import type { SessionEvent } from '@tnega/session'
+import { DESK_EFFECTS, type DeskService, type Work } from '@virga/desk'
+import { deskEngine } from '@virga/desk-engine'
+import { deskStorePg } from '@virga/desk-store-pg'
+import { sources } from '@virga/sources'
+import { DESK_METER, DESK_METER_MS, deskThreads, usedSince, type DeskProjectHost } from '../src/index.js'
+
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'effect', 'schedule']
+const START = Date.UTC(2026, 11, 9, 9, 0)
+
+let db: PGlite
+let clock = START
+const cleanups: Array<() => Promise<void>> = []
+
+beforeAll(async () => {
+  db = new PGlite()
+  await db.waitReady
+})
+afterAll(async () => {
+  await db.close()
+})
+beforeEach(async () => {
+  clock = START
+  await db.exec(TABLES.map(table => `drop table if exists ${table} cascade;`).join('\n'))
+})
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+let seq = 0
+function turn(at: number, endAt?: number, tokens?: { prompt: number; completion: number }): SessionEvent[] {
+  const events: SessionEvent[] = [{ id: `e${seq}`, seq: seq++, ts: at, type: 'turn/start', payload: { turn: seq } }]
+  if (tokens) events.push({ id: `e${seq}`, seq: seq++, ts: at + 1, type: 'assistant/message', payload: { content: 'ok', usage: { promptTokens: tokens.prompt, completionTokens: tokens.completion } } })
+  if (endAt !== undefined) events.push({ id: `e${seq}`, seq: seq++, ts: endAt, type: 'turn/end', payload: { turn: seq } })
+  return events
+}
+
+it('counts tokens and turn minutes since a time, a running turn up to now', () => {
+  const events = [
+    ...turn(START - 600_000, START - 300_000, { prompt: 9_000, completion: 1_000 }),
+    ...turn(START, START + 120_000, { prompt: 3_000, completion: 500 }),
+    ...turn(START + 300_000, undefined, { prompt: 1_000, completion: 0 }),
+  ]
+  expect(usedSince(events, START, START + 360_000)).toEqual({ tokens: 4_500, minutes: 3 })
+})
+
+/** The Desk on PGlite with a stand-in Project host: what the Box was sent, and a thread's Session. */
+async function setup() {
+  const sent: Array<Parameters<BoxService['send']>[0]> = []
+  const events: SessionEvent[] = []
+  const stopped: string[] = []
+  const record = { id: 'desk-1', name: 'Desk', coordinatorId: 'coord', kind: 'desk', createdAt: START, updatedAt: START }
+  const host: DeskProjectHost = {
+    get: async id => id === record.id ? record : undefined,
+    mount: async () => ({
+      record,
+      box: {
+        send: async input => { sent.push(input); return { ...input, messageId: input.messageId ?? 'm', projectId: record.id, refs: [], createdAt: clock } },
+        delivery: async () => undefined,
+      },
+      threads: { list: async () => [], spawn: async () => { throw new Error('not in this test') } },
+    }),
+    stopThread: async (_projectId, threadId) => { stopped.push(threadId); return true },
+    thread: async () => ({ events }),
+  }
+  const ctx = new Context()
+  const fibers = [
+    await ctx.plugin(effectsPg, { sql: db, intervalMs: 0, now: () => clock }),
+    await ctx.plugin(deskStorePg, { sql: db }),
+    await ctx.plugin(sources),
+    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock }),
+    await ctx.plugin(deskThreads, { host: async () => host, now: () => clock }),
+  ]
+  cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
+  const desk: DeskService = ctx.get('desk')
+  const effects = ctx.get('effects')
+  await desk.ensureDesk({ id: 'desk-1', workspace: '/srv/alice', owner: 'acct-alice' })
+  await desk.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: {}, limits: { budget: { tokens: 10_000, minutes: 5 } } }, { by: 'acct-alice' })
+  return { ctx, desk, effects, sent, events, stopped }
+}
+
+/** A running Work on `thread-1`, put straight into the store. */
+async function running(ctx: Context): Promise<{ workId: string; assignmentId: string }> {
+  const work: Work = {
+    id: 'work-1', deskId: 'desk-1', title: 'Big job',
+    mandate: { askedBy: { sourceId: 'src', actor: { id: 'alice', bot: false } }, topicId: 'topic', strength: 'explicit', scope: 'Do it.', rules: [], policyVersion: 2, budget: { tokens: 10_000, minutes: 5 } },
+    origin: { signalId: 'sig', signalIds: ['sig'], topicId: 'topic' }, replyPaths: [], inputs: [], createdAt: START,
+  }
+  await ctx.get('deskStore').atomic('desk-1', async tx => {
+    await tx.putWork(work)
+    await tx.putAssignment({ id: 'asg-1', deskId: 'desk-1', workId: work.id, threadId: 'thread-1', status: 'running', createdAt: START, startedAt: START })
+  })
+  return { workId: work.id, assignmentId: 'asg-1' }
+}
+
+it('meters a running Assignment every minute and stops it past its budget', async () => {
+  const { ctx, desk, effects, events, stopped } = await setup()
+  const { workId, assignmentId } = await running(ctx)
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
+  events.push(...turn(START + 1_000, START + 61_000, { prompt: 3_000, completion: 1_000 }))
+  clock = START + DESK_METER_MS
+  await effects.tick()
+  expect((await desk.work('desk-1', workId))?.work.spent).toEqual({ tokens: 4_000, minutes: 1, at: clock })
+  expect((await effects.schedules(DESK_METER)).map(entry => entry.key)).toEqual([assignmentId])
+
+  events.push(...turn(START + 70_000, undefined, { prompt: 8_000, completion: 0 }))
+  clock = START + 2 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  const view = await desk.work('desk-1', workId)
+  expect(view?.work.latestReport).toMatchObject({ kind: 'blocked', text: expect.stringMatching(/12,000 tokens of its 10,000/) })
+  expect(view?.assignment?.status).toBe('ended')
+  expect(stopped).toEqual(['thread-1'])
+  // Its schedule ended with it.
+  expect(await effects.schedules(DESK_METER)).toEqual([])
+})
+
+it('ends the meter of an Assignment that is no longer running', async () => {
+  const { ctx, desk, effects } = await setup()
+  const { workId, assignmentId } = await running(ctx)
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START })
+  await desk.stop('desk-1', workId, 'acct-alice')
+  await effects.tick()
+  expect(await effects.schedules(DESK_METER)).toEqual([])
+})
+
+it('tells the owner in the Desk conversation, once per effect', async () => {
+  const { effects, sent } = await setup()
+  await effects.enqueue({ kind: DESK_EFFECTS.notify, key: 'desk-1:notify:work-9', payload: { deskId: 'desk-1', text: 'Started by itself: "Fix CI".' } })
+  await effects.tick()
+  expect(sent).toEqual([expect.objectContaining({ sender: { kind: 'agent', id: 'coord' }, recipients: [{ kind: 'user', id: 'user' }], placement: { kind: 'main' }, kind: 'agent-reply', text: 'Started by itself: "Fix CI".' })])
+})

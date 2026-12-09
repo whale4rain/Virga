@@ -16,6 +16,9 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   and secret, shown once.
  * - `PUT /api/desk/policy`: replace the Desk's Policy (`{ policy, expectedVersion? }`);
  *   a stale `expectedVersion` is a 409, so two editors do not undo each other.
+ *   A rule that would start Work by itself without enough reviewed forecasts is a 400.
+ * - `POST /api/desk/policy/replay` (`{ policy, since? }`): what a draft Policy's Gate
+ *   would have answered differently on the recorded Signals; nothing is saved.
  * - `GET /api/desk/works`: the Desk's Works with their stages.
  * - `GET /api/desk/works/<id>`: one Work, the request it came from, its Topics.
  * - `POST /api/desk/works/<id>/messages` (`{ text }`): tell the Work something;
@@ -197,6 +200,21 @@ export const deskRoutes = {
       if (!record) throw new HttpError(404, 'no Desk for this account')
       const saved = await desk.savePolicy(deskId, policy, { by: record.owner, ...(expected !== undefined ? { expectedVersion: expected } : {}) })
       sendJson(res, 200, { policy: saved })
+    })
+    handle('POST', '/api/desk/policy/replay', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      const body = await readJsonBody(req)
+      const since = body.since
+      if (since !== undefined && !(typeof since === 'number' && Number.isFinite(since) && since >= 0)) {
+        throw new HttpError(400, 'since must be a time in milliseconds')
+      }
+      let policy
+      try {
+        policy = normalizePolicy(body.policy)
+      } catch (error) {
+        throw new HttpError(400, errorMessage(error))
+      }
+      sendJson(res, 200, { replay: await desk.replayPolicy(deskId, policy, since !== undefined ? { since } : {}) })
     })
     handle('GET', '/api/desk/works', 'exact', async (req, res) => {
       const deskId = await signedIn(req)

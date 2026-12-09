@@ -55,6 +55,8 @@ export interface DeskTx {
   insertSignal(signal: Signal): Promise<boolean>
   signal(id: string): Promise<Signal | undefined>
   signalByExternal(sourceId: string, externalId: string): Promise<Signal | undefined>
+  /** Signals that arrived since `since`, newest first. */
+  signals(options: { since: number; limit: number }): Promise<Signal[]>
 
   topic(id: string): Promise<Topic | undefined>
   topicByKey(sourceId: string, externalKey: string): Promise<Topic | undefined>
