@@ -23,13 +23,18 @@ export function DeskRelays({ data }: { data: DeskData }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
+  const [loadError, setLoadError] = useState<string | undefined>()
 
   useEffect(() => {
     let live = true
-    api.deskRelays().then(result => { if (live) setRelays(result.relays) }, () => undefined)
+    api.deskRelays().then(
+      result => { if (live) { setRelays(result.relays); setLoadError(undefined) } },
+      (caught: unknown) => { if (live) setLoadError(caught instanceof Error ? caught.message : String(caught)) },
+    )
     return () => { live = false }
   }, [data.now])
 
+  if (loadError && relays.length === 0) return <div className="desk-notice err" role="alert"><div className="grow"><span>Could not read messages for you: {loadError}</span></div></div>
   if (relays.length === 0) return null
 
   const answer = async (relay: DeskRelay, action: 'do' | 'reply' | 'ignore') => {
@@ -69,9 +74,9 @@ export function DeskRelays({ data }: { data: DeskData }) {
             )
             : (
               <div className="desk-actions">
-                <button type="button" className="desk-btn primary" disabled={busy} onClick={() => void answer(relay, 'do')}>Do it and reply</button>
-                <button type="button" className="desk-btn" disabled={busy} onClick={() => { setReplying(relay.signalId); setText('') }}>Just reply</button>
-                <button type="button" className="desk-btn quiet" disabled={busy} onClick={() => void answer(relay, 'ignore')}>Ignore</button>
+                <button type="button" className="desk-btn primary" disabled={busy} aria-label={`Do it and reply: ${relayFrom(relay)}`} onClick={() => void answer(relay, 'do')}>Do it and reply</button>
+                <button type="button" className="desk-btn" disabled={busy} aria-label={`Just reply: ${relayFrom(relay)}`} onClick={() => { setReplying(relay.signalId); setText('') }}>Just reply</button>
+                <button type="button" className="desk-btn quiet" disabled={busy} aria-label={`Ignore: ${relayFrom(relay)}`} onClick={() => void answer(relay, 'ignore')}>Ignore</button>
                 {relay.url && <a className="desk-btn quiet" href={relay.url} target="_blank" rel="noreferrer">Open</a>}
               </div>
             )}

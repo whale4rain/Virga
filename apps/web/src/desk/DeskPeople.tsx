@@ -91,7 +91,7 @@ export function DeskPeople({ data }: { data: DeskData }) {
               </select>
               <input className="desk-field" aria-label="Account (login or user id)" placeholder="login, U…, ou_…" value={account.actorId}
                 onChange={event => setDraft({ ...draft, accounts: draft.accounts.map((other, at) => at === index ? { ...other, actorId: event.target.value } : other) })} />
-              <button type="button" className="desk-btn quiet small" onClick={() => setDraft({ ...draft, accounts: draft.accounts.filter((_, at) => at !== index) })}>Remove</button>
+              <button type="button" className="desk-btn quiet small" aria-label={`Remove account ${account.actorId || index + 1}`} onClick={() => setDraft({ ...draft, accounts: draft.accounts.filter((_, at) => at !== index) })}>Remove</button>
             </div>
           ))}
           <div><button type="button" className="desk-btn quiet small" onClick={() => setDraft({ ...draft, accounts: [...draft.accounts, { sourceId: sources[0]?.id ?? '', actorId: '' }] })}>Add an account</button></div>
@@ -109,8 +109,8 @@ export function DeskPeople({ data }: { data: DeskData }) {
             <div><strong>{contact.name}</strong></div>
             <div className="meta">{contact.accounts.map(account => `${sourceLabel(sources, account.sourceId)}: ${account.actorId}`).join(' · ') || 'No accounts'}</div>
             <div className="desk-actions">
-              <button type="button" className="desk-btn" disabled={busy} onClick={() => setDraft({ id: contact.id, name: contact.name, accounts: contact.accounts.map(account => ({ ...account })) })}>Edit</button>
-              <button type="button" className="desk-btn quiet" disabled={busy} onClick={() => void (async () => {
+              <button type="button" className="desk-btn" disabled={busy} aria-label={`Edit ${contact.name}`} onClick={() => setDraft({ id: contact.id, name: contact.name, accounts: contact.accounts.map(account => ({ ...account })) })}>Edit</button>
+              <button type="button" className="desk-btn quiet" disabled={busy} aria-label={`Forget ${contact.name}`} onClick={() => void (async () => {
                 if (await confirmDialog({ title: `Forget ${contact.name}?`, message: 'Their accounts show under their own names again.', confirmLabel: 'Forget', danger: true })) await run(async () => { await api.deskDeleteContact(contact.id) })
               })()}>Forget</button>
             </div>

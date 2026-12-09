@@ -1101,24 +1101,26 @@ class DeskEngine extends DeskService {
   }
 
   async reassess(deskId: string, signalId: string, by: string): Promise<Disposition> {
-    const disposition = await this.store.atomic(deskId, async tx => {
-      const signal = await tx.signal(signalId)
-      if (!signal) throw new DeskError(`no Signal ${signalId}`, 'DESK_NOT_FOUND')
-      const current = await tx.disposition(signalId)
-      const settled = current?.kind === 'filtered'
-        || (current?.kind === 'decided' && (current.outcome === 'ignore' || current.outcome === 'unavailable' || current.outcome === 'forecast'))
-      if (!settled) throw new DeskError(`signal ${signalId} is not set aside: it is ${current?.kind ?? 'unknown'}`, 'DESK_INVALID')
-      const primary = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
-      if (!primary) throw new DeskError(`signal ${signalId} has no Topic`, 'DESK_INVALID')
-      // The person asked: an explicit request, whoever wrote it.
-      primary.queued.push({ signalId, strength: 'explicit', expiries: 0 })
-      await tx.putTopic(primary)
-      const next: Disposition = { kind: 'queued', strength: 'explicit', reassessedBy: by }
-      await tx.putDisposition(signalId, next)
-      return next
-    })
+    const disposition = await this.store.atomic(deskId, tx => this.reassessIn(tx, signalId, by))
     this.kick()
     return disposition
+  }
+
+  private async reassessIn(tx: DeskTx, signalId: string, by: string): Promise<Disposition> {
+    const signal = await tx.signal(signalId)
+    if (!signal) throw new DeskError(`no Signal ${signalId}`, 'DESK_NOT_FOUND')
+    const current = await tx.disposition(signalId)
+    const settled = current?.kind === 'filtered'
+      || (current?.kind === 'decided' && (current.outcome === 'ignore' || current.outcome === 'unavailable' || current.outcome === 'forecast'))
+    if (!settled) throw new DeskError(`signal ${signalId} is not set aside: it is ${current?.kind ?? 'unknown'}`, 'DESK_INVALID')
+    const primary = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
+    if (!primary) throw new DeskError(`signal ${signalId} has no Topic`, 'DESK_INVALID')
+    // The person asked: an explicit request, whoever wrote it.
+    primary.queued.push({ signalId, strength: 'explicit', expiries: 0 })
+    await tx.putTopic(primary)
+    const next: Disposition = { kind: 'queued', strength: 'explicit', reassessedBy: by }
+    await tx.putDisposition(signalId, next)
+    return next
   }
 
   async relays(deskId: string, options: { since?: number } = {}): Promise<RelayView[]> {
@@ -1126,7 +1128,7 @@ class DeskEngine extends DeskService {
     return await this.store.atomic(deskId, async tx => {
       const desk = await this.requireDesk(tx)
       const out: RelayView[] = []
-      for (const signal of await tx.signals({ since, limit: 500 })) {
+      for (const signal of await tx.relaySignals({ since, limit: 200 })) {
         if (!relayable(signal, await tx.disposition(signal.id))) continue
         const topic = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
         out.push(relayView(signal, topic, await tx.source(signal.sourceId), desk.contacts))
@@ -1140,8 +1142,10 @@ class DeskEngine extends DeskService {
       const signal = await tx.signal(signalId)
       if (!signal) throw new DeskError(`no Signal ${signalId}`, 'DESK_NOT_FOUND')
       const disposition = await tx.disposition(signalId)
+      if (disposition?.kind === 'filtered' && disposition.relay) throw new DeskError(`signal ${signalId} was already answered`, 'DESK_CONFLICT')
       if (!relayable(signal, disposition) || disposition?.kind !== 'filtered') throw new DeskError(`signal ${signalId} is not a message waiting for you`, 'DESK_INVALID')
-      if (input.action === 'do') return undefined
+      // Do it and reply: the owner's own request, through the coordinator, in this same transaction.
+      if (input.action === 'do') return await this.reassessIn(tx, signalId, input.by)
       if (input.action === 'reply') {
         const text = input.text?.trim()
         if (!text) throw new DeskError('a reply needs text', 'DESK_INVALID')
@@ -1152,8 +1156,6 @@ class DeskEngine extends DeskService {
       await tx.putDisposition(signalId, next)
       return next
     })
-    // Do it and reply: the owner's own request, through the coordinator.
-    if (!checked) return await this.reassess(deskId, signalId, input.by)
     this.kick()
     return checked
   }
@@ -1179,6 +1181,7 @@ class DeskEngine extends DeskService {
   async deleteContact(deskId: string, contactId: string): Promise<void> {
     await this.store.atomic(deskId, async tx => {
       const desk = await this.requireDesk(tx)
+      if (!(desk.contacts ?? []).some(entry => entry.id === contactId)) throw new DeskError(`no Contact ${contactId}`, 'DESK_NOT_FOUND')
       await tx.putDesk({ ...desk, contacts: (desk.contacts ?? []).filter(entry => entry.id !== contactId) })
     })
   }
