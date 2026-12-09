@@ -1043,13 +1043,35 @@ it('remembers how Works and forecasts went, and shows it with the next request',
   expect((await engine.candidates('desk-1'))[0]?.signals[0]?.memory).toEqual(['Alice prefers small PRs', expect.stringContaining('"Footer" stopped (not needed)')])
   // Bad subjects, and forgetting.
   await expect(engine.remember('desk-1', { subject: 'everyone', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
+  await expect(engine.remember('desk-1', { subject: 'rule:not-a-rule', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
+  await expect(engine.remember('desk-1', { subject: 'contact:nobody', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
+  await expect(engine.remember('desk-1', { subject: 'account:nope:alice', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
   await engine.forget('desk-1', notes[0]?.id ?? '')
   expect(await engine.memory('desk-1', person)).toHaveLength(1)
   await expect(engine.forget('desk-1', 'nope')).rejects.toThrow(/no note/)
+
+  // Linked to a Contact later: the account's notes still reach the coordinator, with the Contact's.
+  const contact = await engine.saveContact('desk-1', { name: 'Alice', accounts: [{ sourceId: source.id, actorId: 'alice' }] })
+  clock += 1_000
+  await engine.remember('desk-1', { subject: `contact:${contact.id}`, text: 'Works from Lisbon', by: 'owner' })
+  expect((await engine.candidates('desk-1'))[0]?.signals[0]?.memory).toEqual(['Works from Lisbon', expect.stringContaining('"Footer" stopped (not needed)')])
+  // Forgetting the Contact forgets its own notes; the account's stay.
+  await engine.deleteContact('desk-1', contact.id)
+  expect(await engine.memory('desk-1', `contact:${contact.id}`)).toEqual([])
+  expect(await engine.memory('desk-1', person)).toHaveLength(1)
+})
+
+it('never fails a review over the note it keeps for a rule', async () => {
+  const { engine, earn } = await desk()
+  // A rule id the subject pattern of owner notes would refuse.
+  const rule = { id: 'odd rule.id', text: 'Fix a failing nightly build', enabled: true }
+  await earn(rule, 1)
+  expect((await engine.memory('desk-1', `rule:${rule.id}`)).map(note => note.text)).toEqual([expect.stringContaining('the owner said right')])
 })
 
 it('keeps only the newest notes of a subject', async () => {
-  const { engine } = await desk()
+  const { engine, source } = await desk()
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [{ id: 'r', text: 'Renew certificates', enabled: true }], sources: { [source.id]: { allowed: ['alice'], bots: [] } } }, { by: 'acct-alice' })
   for (let i = 0; i < 35; i += 1) {
     clock += 1
     await engine.remember('desk-1', { subject: 'rule:r', text: `note ${i}`, by: 'owner' })

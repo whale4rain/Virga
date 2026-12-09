@@ -19,6 +19,7 @@ import {
   type MemoryNote,
   MEMORY_LIMITS,
   personSubject,
+  personSubjects,
   ruleSubject,
   type Decision,
   type DeskRecord,
@@ -519,7 +520,7 @@ class DeskEngine extends DeskService {
         handedBack = { workId: disposition.handedBack.workId, workTitle: from?.title ?? disposition.handedBack.workId, reason: disposition.handedBack.reason }
       }
       const contact = contactName(contacts, signal.sourceId, signal.actor.id)
-      const memory = (await tx.memory({ subjects: [personSubject(contacts, signal.sourceId, signal.actor.id)], limit: MEMORY_LIMITS.shown })).map(note => note.text)
+      const memory = (await tx.memory({ subjects: personSubjects(contacts, signal.sourceId, signal.actor.id), limit: MEMORY_LIMITS.shown })).map(note => note.text)
       signals.push({
         ...(memory.length ? { memory } : {}),
         signalId, strength: disposition.strength, actor: signal.actor, at: signal.at, text: signal.body.text,
@@ -548,7 +549,7 @@ class DeskEngine extends DeskService {
     const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
     const rules: NonNullable<Candidate['rules']> = []
     for (const rule of policy.rules.filter(entry => entry.enabled)) {
-      const memory = (await tx.memory({ subjects: [ruleSubject(rule.id)], limit: 3 })).map(note => note.text)
+      const memory = (await tx.memory({ subjects: [ruleSubject(rule.id)], limit: MEMORY_LIMITS.shown })).map(note => note.text)
       rules.push({ id: rule.id, text: rule.text, ...(memory.length ? { memory } : {}) })
     }
     return { rules, acceptMode: policy.acceptMode }
@@ -999,11 +1000,14 @@ class DeskEngine extends DeskService {
 
   private async end(tx: DeskTx, work: Work, input: { by: string; outcome: NonNullable<Work['ended']>['outcome']; reason?: string }): Promise<void> {
     work.ended = { at: this.now(), by: input.by, outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}) }
-    // What the Desk keeps of it: for the person who asked, and for each rule it was taken on under.
-    const line = `${new Date(this.now()).toISOString().slice(0, 10)}: "${work.title}" ${input.outcome}${input.reason ? ` (${input.reason})` : ''}${work.latestReport?.kind === 'ready' ? `. Its report: ${work.latestReport.text}` : ''}`
+    // What the Desk keeps of it: for the person who asked, with the report, and for each rule it
+    // was taken on under, without it: a rule's notes are only the date, title and outcome, so text
+    // from outside or from a thread cannot widen what the rule covers.
+    const day = new Date(this.now()).toISOString().slice(0, 10)
+    const outcome = `${day}: "${work.title}" ${input.outcome}${input.reason ? ` (${input.reason})` : ''}`
     const contacts = (await tx.desk())?.contacts
-    const subjects = [personSubject(contacts, work.mandate.askedBy.sourceId, work.mandate.askedBy.actor.id), ...work.mandate.rules.map(ruleSubject)]
-    for (const subject of subjects) await this.rememberIn(tx, { subject, text: line, by: 'desk', workId: work.id })
+    await this.noteIn(tx, { subject: personSubject(contacts, work.mandate.askedBy.sourceId, work.mandate.askedBy.actor.id), text: `${outcome}${work.latestReport?.kind === 'ready' ? `. Its report: ${work.latestReport.text}` : ''}`, by: 'desk', workId: work.id })
+    for (const ruleId of work.mandate.rules) await this.noteIn(tx, { subject: ruleSubject(ruleId), text: `${day}: "${work.title}" ${input.outcome}`, by: 'desk', workId: work.id })
     delete work.ask
     await tx.putWork(work)
     for (const assignment of await tx.assignmentsOf(work.id)) {
@@ -1199,6 +1203,8 @@ class DeskEngine extends DeskService {
       const desk = await this.requireDesk(tx)
       if (!(desk.contacts ?? []).some(entry => entry.id === contactId)) throw new DeskError(`no Contact ${contactId}`, 'DESK_NOT_FOUND')
       await tx.putDesk({ ...desk, contacts: (desk.contacts ?? []).filter(entry => entry.id !== contactId) })
+      // Notes kept under the Contact go with it; notes on each account stay with the account.
+      await tx.trimMemory(`contact:${contactId}`, 0)
     })
   }
 
@@ -1215,6 +1221,16 @@ class DeskEngine extends DeskService {
         if (!signal) throw new DeskError(`no Signal ${input.subject.slice('signal:'.length)}`, 'DESK_NOT_FOUND')
         return await this.rememberIn(tx, { ...input, subject: personSubject(desk.contacts, signal.sourceId, signal.actor.id) })
       }
+      // Otherwise a subject that exists: a Contact, an account on a Source, or a written rule.
+      const colon = input.subject.indexOf(':')
+      const kind = input.subject.slice(0, colon)
+      const id = input.subject.slice(colon + 1)
+      const known = colon > 0 && input.subject.length <= 200 && (
+        kind === 'contact' ? (desk.contacts ?? []).some(entry => entry.id === id)
+          : kind === 'rule' ? ((await tx.policy())?.body ?? DEFAULT_POLICY).rules.some(rule => rule.id === id)
+            : kind === 'account' ? /^[^:\s]+:\S+$/u.test(id) && (await tx.sources()).some(source => source.id === id.slice(0, id.indexOf(':')))
+              : false)
+      if (!known) throw new DeskError(`no such subject: ${input.subject}`, 'DESK_INVALID')
       return await this.rememberIn(tx, input)
     })
   }
@@ -1226,10 +1242,16 @@ class DeskEngine extends DeskService {
   }
 
   private async rememberIn(tx: DeskTx, input: { subject: string; text: string; by: MemoryNote['by']; workId?: string }): Promise<MemoryNote> {
-    if (!/^(contact:[\w-]+|account:[^:\s]+:\S+|rule:\S+)$/u.test(input.subject) || input.subject.length > 200) throw new DeskError(`no such subject: ${input.subject}`, 'DESK_INVALID')
+    const note = await this.noteIn(tx, input)
+    if (!note) throw new DeskError('a note needs text', 'DESK_INVALID')
+    return note
+  }
+
+  /** Keeps a note. It never throws on what it holds, so the Desk's own notes cannot undo what they record. */
+  private async noteIn(tx: DeskTx, input: { subject: string; text: string; by: MemoryNote['by']; workId?: string }): Promise<MemoryNote | undefined> {
     // One line, so a note cannot pose as another part of what the coordinator reads.
     const text = input.text.replace(/\s+/gu, ' ').trim().slice(0, MEMORY_LIMITS.text)
-    if (!text) throw new DeskError('a note needs text', 'DESK_INVALID')
+    if (!text) return undefined
     const note: MemoryNote = { id: randomUUID(), subject: input.subject, text, by: input.by, at: this.now(), ...(input.workId ? { workId: input.workId } : {}) }
     await tx.putMemory(note)
     await tx.trimMemory(input.subject, MEMORY_LIMITS.perSubject)
@@ -1331,7 +1353,7 @@ class DeskEngine extends DeskService {
       // How the rule did: the next judgement under it reads this.
       const line = `${new Date(this.now()).toISOString().slice(0, 10)}: would have taken on "${decision.would?.title ?? decision.reason}"; the owner said ${input.right ? 'right' : 'wrong'}${note ? `: ${note}` : ''}`
       for (const judgement of decision.judgements ?? []) {
-        if (judgement.applies) await this.rememberIn(tx, { subject: ruleSubject(judgement.ruleId), text: line, by: 'desk' })
+        if (judgement.applies) await this.noteIn(tx, { subject: ruleSubject(judgement.ruleId), text: line, by: 'desk' })
       }
       return decision
     })
