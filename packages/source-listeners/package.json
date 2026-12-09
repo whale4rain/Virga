@@ -1,0 +1,22 @@
+{
+  "name": "@virga/source-listeners",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/leases": "workspace:*",
+    "@virga/desk": "workspace:*",
+    "@virga/sources": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/effects-pg": "workspace:*",
+    "@tnega/leases-memory": "workspace:*",
+    "@virga/desk-engine": "workspace:*",
+    "@virga/desk-store-pg": "workspace:*"
+  }
+}

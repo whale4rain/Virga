@@ -1,9 +1,9 @@
 import { createHmac } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@tnega/core'
 import type { SourceRecord } from '@virga/desk'
-import { sources } from '@virga/sources'
+import { sources, type SocketConnect } from '@virga/sources'
 import { slackApiBase, slackConfig, slackSignals, slackTopicRef, sourceSlack, validSlackSignature } from '../src/index.js'
 
 const SECRET = 'signing-secret'
@@ -176,5 +176,76 @@ describe('slack kind', () => {
     const { ctx, fiber } = await mount()
     await fiber.dispose()
     expect(ctx.get('sources').kind('slack')).toBeUndefined()
+  })
+})
+
+describe('slack socket mode', () => {
+  const socketSource: SourceRecord = { ...source, config: { teamId: 'T0001', botUserId: 'U0BOT', connection: 'socket' } }
+
+  it('says which Sources listen, and keeps the setting', () => {
+    expect(slackConfig({ teamId: 'T0001', botUserId: 'U0BOT', connection: 'socket' })).toMatchObject({ connection: 'socket' })
+    expect(slackConfig({ teamId: 'T0001', botUserId: 'U0BOT', connection: 'webhook' })).not.toHaveProperty('connection')
+    expect(() => slackConfig({ teamId: 'T0001', botUserId: 'U0BOT', connection: 'carrier pigeon' })).toThrow(/connection/)
+  })
+
+  it('opens a connection with the app token, stores each event, then acknowledges it', async () => {
+    const opened: Array<{ auth: string | null; url: string }> = []
+    const fetcher: typeof fetch = async (url, init) => {
+      opened.push({ auth: new Headers(init?.headers).get('authorization'), url: String(url) })
+      return new Response(JSON.stringify({ ok: true, url: 'wss://wss.slack.test/link' }), { headers: { 'content-type': 'application/json' } })
+    }
+    const sent: string[] = []
+    let deliver: ((data: string) => void) | undefined
+    let closeSocket: ((reason: string) => void) | undefined
+    const connect: SocketConnect = async (url, handlers) => {
+      expect(url).toBe('wss://wss.slack.test/link')
+      deliver = data => handlers.message(data)
+      closeSocket = reason => handlers.close(reason)
+      return { send: data => { if (typeof data === 'string') sent.push(data) }, close: () => handlers.close('closed here') }
+    }
+    const ctx = new Context()
+    await ctx.plugin(sources)
+    await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', appToken: async () => 'xapp-test', fetch: fetcher, connect, now: () => NOW })
+    const kind = ctx.get('sources').kind('slack')
+    expect(kind?.listens?.(socketSource.config)).toBe(true)
+    expect(kind?.listens?.(source.config)).toBe(false)
+    const heard: string[] = []
+    const abort = new AbortController()
+    const listening = kind?.listen?.(socketSource, async signals => { heard.push(...signals.map(signal => signal.body.text)) }, abort.signal)
+    await vi.waitFor(() => expect(deliver).toBeDefined())
+    expect(opened).toEqual([{ auth: 'Bearer xapp-test', url: 'https://slack.com/api/apps.connections.open' }])
+    deliver?.(JSON.stringify({ type: 'hello' }))
+    deliver?.(JSON.stringify({ type: 'events_api', envelope_id: 'env-1', payload: message({}) }))
+    await vi.waitFor(() => expect(sent).toEqual([JSON.stringify({ envelope_id: 'env-1' })]))
+    expect(heard).toEqual(['can someone renew the staging cert?'])
+    // Slack rotates the connection: the listen ends, for the caller to open a new one.
+    deliver?.(JSON.stringify({ type: 'disconnect', reason: 'refresh_requested' }))
+    await listening
+    expect(closeSocket).toBeDefined()
+  })
+
+  it('does not acknowledge an event it could not store', async () => {
+    const sent: string[] = []
+    let deliver: ((data: string) => void) | undefined
+    const connect: SocketConnect = async (_url, handlers) => {
+      deliver = data => handlers.message(data)
+      return { send: data => { if (typeof data === 'string') sent.push(data) }, close: () => handlers.close('closed here') }
+    }
+    const fetcher: typeof fetch = async () => new Response(JSON.stringify({ ok: true, url: 'wss://x.test/' }))
+    const ctx = new Context()
+    await ctx.plugin(sources)
+    await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', appToken: async () => 'xapp-test', fetch: fetcher, connect })
+    const listening = ctx.get('sources').kind('slack')?.listen?.(socketSource, async () => { throw new Error('database down') }, new AbortController().signal)
+    await vi.waitFor(() => expect(deliver).toBeDefined())
+    deliver?.(JSON.stringify({ type: 'events_api', envelope_id: 'env-2', payload: message({}) }))
+    await listening
+    expect(sent).toEqual([])
+  })
+
+  it('needs the app token to listen', async () => {
+    const ctx = new Context()
+    await ctx.plugin(sources)
+    await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test' })
+    await expect(ctx.get('sources').kind('slack')?.listen?.(socketSource, async () => undefined, new AbortController().signal)).rejects.toThrow(/SLACK_APP_TOKEN/)
   })
 })

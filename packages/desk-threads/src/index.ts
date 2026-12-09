@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
-import { agentAddress, type BoxService } from '@tnega/box'
+import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
+import type { EffectService } from '@tnega/effects'
 import { DESK_EFFECTS, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
+import { sessionTotals } from '@tnega/project-host'
+import type { SessionEvent } from '@tnega/session'
 import type { ThreadService } from '@tnega/thread'
 import { renderCandidate } from '@virga/tool-desk-route'
 
@@ -18,6 +21,11 @@ import { renderCandidate } from '@virga/tool-desk-route'
  *   Work that resumes, sends the new Inputs to the thread it already has.
  * - `desk.deliver` hands a running Work's new Inputs to its thread.
  * - `desk.halt` stops the thread of a Work that was stopped.
+ * - `desk.notify` tells the Desk's owner something in the Desk's conversation.
+ *
+ * While an Assignment runs, a `desk.meter` schedule reads what its thread
+ * used since it started and hands that to `desk.spend` every minute; the
+ * schedule ends with the Assignment.
  *
  * Every envelope id is derived from what it carries, so a retried effect is
  * absorbed by the Box. A launch finds its thread again by the Work id written
@@ -29,8 +37,8 @@ export const DESK_SENDER = 'desk'
 /** The part of a mounted project this adapter uses (a Project host's `OpenProject`). */
 export interface DeskProject {
   record: ProjectRecord
-  box: BoxService
-  threads: ThreadService
+  box: Pick<BoxService, 'send' | 'delivery'>
+  threads: Pick<ThreadService, 'list' | 'spawn'>
 }
 
 /** The part of a Project host this adapter uses. */
@@ -39,11 +47,41 @@ export interface DeskProjectHost {
   mount(projectId: string): Promise<DeskProject>
   /** Stop what a thread is running now. */
   stopThread(projectId: string, threadId: string): Promise<boolean>
+  /** A thread's Session events, to meter what it used. */
+  thread(projectId: string, threadId: string): Promise<{ events: readonly SessionEvent[] }>
+}
+
+/** The schedule kind and effect that meter a running Assignment. */
+export const DESK_METER = 'desk.meter'
+/** How often a running Assignment is metered. */
+export const DESK_METER_MS = 60_000
+
+/**
+ * What a thread used since `since`: tokens from the usage its responses
+ * reported, minutes of turns it ran (a turn still running counts up to `now`).
+ */
+export function usedSince(events: readonly SessionEvent[], since: number, now: number): { tokens: number; minutes: number } {
+  // Tokens from responses since then; a turn that started just before (the dispatch lands
+  // before the Assignment is marked started) counts from `since` on.
+  const totals = sessionTotals(events.filter(event => event.ts >= since))
+  let activeMs = 0
+  let open: number | undefined
+  for (const event of events) {
+    if (event.type === 'turn/start') open = event.ts
+    else if (event.type === 'turn/end' && open !== undefined) {
+      activeMs += Math.max(0, event.ts - Math.max(open, since))
+      open = undefined
+    }
+  }
+  if (open !== undefined) activeMs += Math.max(0, now - Math.max(open, since))
+  return { tokens: totals.promptTokens + totals.completionTokens, minutes: activeMs / 60_000 }
 }
 
 export interface DeskThreadsConfig {
   /** The Project host of a Desk's workspace: the same one the HTTP routes use. */
   host(workspace: string): Promise<DeskProjectHost>
+  /** The clock; tests move it. */
+  now?(): number
 }
 
 function messageId(...parts: readonly string[]): string {
@@ -85,7 +123,42 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs']): s
 }
 
 class DeskThreads {
-  constructor(private readonly ctx: Context, private readonly config: DeskThreadsConfig) {}
+  constructor(private readonly ctx: Context, private readonly config: DeskThreadsConfig, private readonly effects: EffectService, private readonly now: () => number) {}
+
+  /** Meters a started Assignment every minute until it is no longer the Work's running one. */
+  private async meterFrom(deskId: string, workId: string, assignmentId: string): Promise<void> {
+    await this.effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId, workId, assignmentId }, nextRunAt: this.now() + DESK_METER_MS })
+  }
+
+  async meter(deskId: string, workId: string, assignmentId: string): Promise<void> {
+    const desk = this.ctx.get('desk')
+    const view = await desk.work(deskId, workId)
+    const assignment = view?.assignment
+    if (!view || view.work.ended || assignment?.id !== assignmentId || assignment.status !== 'running' || !assignment.threadId) {
+      await this.effects.unschedule(DESK_METER, assignmentId)
+      return
+    }
+    const record = await desk.desk(deskId)
+    if (!record) return await this.effects.unschedule(DESK_METER, assignmentId)
+    const host = await this.config.host(record.workspace)
+    const { events } = await host.thread(deskId, assignment.threadId)
+    const used = usedSince(events, assignment.startedAt ?? assignment.createdAt, this.now())
+    if (await desk.spend(deskId, workId, assignmentId, used)) await this.effects.unschedule(DESK_METER, assignmentId)
+  }
+
+  async notify(deskId: string, key: string, text: string): Promise<void> {
+    const project = await this.project(deskId)
+    if (!project) return
+    const coordinator = agentAddress(project.record.coordinatorId)
+    await project.box.send({
+      messageId: messageId('notify', key),
+      sender: coordinator,
+      recipients: [USER_ADDRESS],
+      placement: { kind: 'main' },
+      kind: 'agent-reply',
+      text,
+    })
+  }
 
   private async project(deskId: string): Promise<DeskProject | undefined> {
     const desk = await this.ctx.get('desk').desk(deskId)
@@ -116,7 +189,10 @@ class DeskThreads {
   async launch(deskId: string, workId: string, assignmentId: string, replaces?: string): Promise<void> {
     const desk = this.ctx.get('desk')
     const view = await desk.work(deskId, workId)
-    if (!view || view.assignment?.id !== assignmentId || view.assignment.status !== 'pending') return
+    if (!view || view.assignment?.id !== assignmentId) return
+    // Started already (a retried launch after a crash): only make sure it is metered.
+    if (view.assignment.status === 'running') return await this.meterFrom(deskId, workId, assignmentId)
+    if (view.assignment.status !== 'pending') return
     const project = await this.project(deskId)
     if (!project) throw new Error(`the Desk's project ${deskId} is gone`)
     // It replaced a running turn (a retry): that turn stops before this one starts on the thread.
@@ -140,6 +216,7 @@ class DeskThreads {
         threadId: existing.id,
       })
       await desk.assignmentStarted(deskId, assignmentId, existing.id)
+      await this.meterFrom(deskId, workId, assignmentId)
       await desk.inputsDelivered(deskId, workId, view.work.inputs.map(input => input.id))
       return
     }
@@ -147,6 +224,7 @@ class DeskThreads {
       // A Work that resumes keeps its thread: the new Inputs are its next message.
       if (waiting.length) await this.sendInputs(project, existing.id, waiting)
       await desk.assignmentStarted(deskId, assignmentId, existing.id)
+      await this.meterFrom(deskId, workId, assignmentId)
       await desk.inputsDelivered(deskId, workId, waiting.map(input => input.id))
       return
     }
@@ -162,6 +240,7 @@ class DeskThreads {
       threadId: thread.id,
     })
     await desk.assignmentStarted(deskId, assignmentId, thread.id)
+    await this.meterFrom(deskId, workId, assignmentId)
     await desk.inputsDelivered(deskId, workId, view.work.inputs.map(input => input.id))
   }
 
@@ -183,6 +262,18 @@ class DeskThreads {
       throw error
     }
     await desk.inputsDelivered(deskId, workId, waiting.map(input => input.id))
+  }
+
+  /**
+   * A queued halt: skipped once a newer run of the Work launched (its latest
+   * Assignment is pending or running), so a late halt never stops that run.
+   */
+  async haltUnlessRunning(deskId: string, workId: string | undefined, threadId: string): Promise<void> {
+    if (workId) {
+      const status = (await this.ctx.get('desk').work(deskId, workId))?.assignment?.status
+      if (status === 'pending' || status === 'running') return
+    }
+    await this.halt(deskId, threadId)
   }
 
   async halt(deskId: string, threadId: string): Promise<void> {
@@ -226,9 +317,19 @@ export const deskThreads = {
   name: 'desk-threads',
   inject: ['desk', 'effects'],
   apply(ctx: Context, config: DeskThreadsConfig): void {
-    const adapter = new DeskThreads(ctx, config)
     const effects = ctx.get('effects')
+    const adapter = new DeskThreads(ctx, config, effects, config.now ?? Date.now)
     const stops = [
+      effects.scheduleKind(DESK_METER, {
+        effect: DESK_METER,
+        next: (_spec, after) => after + DESK_METER_MS,
+      }),
+      effects.handle(DESK_METER, async effect => {
+        await adapter.meter(text(effect.payload, 'deskId'), text(effect.payload, 'workId'), text(effect.payload, 'assignmentId'))
+      }),
+      effects.handle(DESK_EFFECTS.notify, async effect => {
+        await adapter.notify(text(effect.payload, 'deskId'), effect.key, text(effect.payload, 'text'))
+      }),
       effects.handle(DESK_EFFECTS.candidate, async effect => {
         await adapter.candidate(text(effect.payload, 'deskId'), text(effect.payload, 'assessmentId'))
       }),
@@ -240,7 +341,8 @@ export const deskThreads = {
         await adapter.deliver(text(effect.payload, 'deskId'), text(effect.payload, 'workId'))
       }),
       effects.handle(DESK_EFFECTS.halt, async effect => {
-        await adapter.halt(text(effect.payload, 'deskId'), text(effect.payload, 'threadId'))
+        const workId = effect.payload.workId
+        await adapter.haltUnlessRunning(text(effect.payload, 'deskId'), typeof workId === 'string' ? workId : undefined, text(effect.payload, 'threadId'))
       }),
     ]
     ctx.fiber.effect(() => () => { for (const stop of stops.reverse()) stop() }, 'desk-threads')

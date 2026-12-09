@@ -1,10 +1,13 @@
 import type {
+  Contact,
+  MemoryNote,
   Assessment,
   Assignment,
   AssignmentStatus,
   Decision,
   DecisionOutcome,
   DeskRecord,
+  DeskLimits,
   Disposition,
   Follow,
   InputKind,
@@ -109,7 +112,17 @@ const ADDRESSED: readonly SignalAddressed[] = ['mention', 'direct']
 
 export function desk(value: unknown): DeskRecord {
   const o = obj(value, 'desk')
-  return { id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt') }
+  const contacts = Array.isArray(o.contacts) ? o.contacts.map(contact) : undefined
+  return { id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'), ...(contacts ? { contacts } : {}) }
+}
+
+function contact(value: unknown): Contact {
+  const o = obj(value, 'contact')
+  const accounts = Array.isArray(o.accounts) ? o.accounts.map(entry => {
+    const account = obj(entry, 'account')
+    return { sourceId: str(account, 'sourceId'), actorId: str(account, 'actorId') }
+  }) : []
+  return { id: str(o, 'id'), name: str(o, 'name'), accounts }
 }
 
 export function source(value: unknown): SourceRecord {
@@ -194,6 +207,18 @@ function sourcePolicy(value: unknown): SourcePolicy {
   return { allowed: strings(o, 'allowed'), bots: strings(o, 'bots'), ...(rows.length ? { admission: rows } : {}) }
 }
 
+function limits(value: unknown): Partial<DeskLimits> {
+  const o = obj(value, 'limits')
+  const slots = optNum(o, 'slots')
+  const dailyWorks = optNum(o, 'dailyWorks')
+  const budget = o.budget ? obj(o.budget, 'budget') : undefined
+  return {
+    ...(slots !== undefined ? { slots } : {}),
+    ...(dailyWorks !== undefined ? { dailyWorks } : {}),
+    ...(budget ? { budget: { tokens: num(budget, 'tokens'), minutes: num(budget, 'minutes') } } : {}),
+  }
+}
+
 export function policyBody(value: unknown): PolicyBody {
   const o = obj(value, 'policy body')
   const sources: Record<string, SourcePolicy> = {}
@@ -202,9 +227,10 @@ export function policyBody(value: unknown): PolicyBody {
     acceptMode: oneOf(o, 'acceptMode', ['off', 'observe', 'act']),
     rules: list(o, 'rules', entry => {
       const rule = obj(entry, 'rule')
-      return { id: str(rule, 'id'), text: str(rule, 'text'), enabled: bool(rule, 'enabled') }
+      return { id: str(rule, 'id'), text: str(rule, 'text'), enabled: bool(rule, 'enabled'), ...(rule.act === true ? { act: true } : {}) }
     }),
     sources,
+    ...(o.limits ? { limits: limits(o.limits) } : {}),
   }
 }
 
@@ -221,7 +247,10 @@ const OUTCOMES: readonly DecisionOutcome[] = ['accept', 'ignore', 'stop', 'unava
 export function disposition(value: unknown): Disposition {
   const o = obj(value, 'disposition')
   const kind = oneOf(o, 'kind', ['filtered', 'queued', 'fanned-out', 'decided', 'topic-state'])
-  if (kind === 'filtered') return { kind, reason: str(o, 'reason') }
+  if (kind === 'filtered') {
+    const relay = o.relay ? obj(o.relay, 'relay') : undefined
+    return { kind, reason: str(o, 'reason'), ...(relay ? { relay: { action: oneOf(relay, 'action', ['reply', 'ignore']), by: str(relay, 'by'), at: num(relay, 'at') } } : {}) }
+  }
   if (kind === 'queued') {
     const back = o.handedBack ? obj(o.handedBack, 'handedBack') : undefined
     const reassessedBy = optStr(o, 'reassessedBy')
@@ -299,6 +328,7 @@ export function work(value: unknown): Work {
   const delivery = o.delivery ? obj(o.delivery, 'delivery') : undefined
   const ended = o.ended ? obj(o.ended, 'ended') : undefined
   const reason = ended ? optStr(ended, 'reason') : undefined
+  const spent = o.spent ? obj(o.spent, 'spent') : undefined
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), title: str(o, 'title'), mandate: mandate(o.mandate),
     origin: { signalId: str(origin, 'signalId'), signalIds: strings(origin, 'signalIds'), topicId: str(origin, 'topicId') },
@@ -308,6 +338,7 @@ export function work(value: unknown): Work {
     ...(delivery ? { delivery: { error: str(delivery, 'error'), at: num(delivery, 'at') } } : {}),
     ...(o.handedBack ? { handedBack: strings(o, 'handedBack') } : {}),
     ...(ended ? { ended: { at: num(ended, 'at'), by: str(ended, 'by'), outcome: oneOf(ended, 'outcome', END_OUTCOMES), ...(reason !== undefined ? { reason } : {}) } } : {}),
+    ...(spent ? { spent: { tokens: num(spent, 'tokens'), minutes: num(spent, 'minutes'), at: num(spent, 'at') } } : {}),
     createdAt: num(o, 'createdAt'),
   }
 }
@@ -320,7 +351,7 @@ export function follow(value: unknown): Follow {
   }
 }
 
-const ASSIGNMENT_STATUS: readonly AssignmentStatus[] = ['pending', 'running', 'ended']
+const ASSIGNMENT_STATUS: readonly AssignmentStatus[] = ['waiting', 'pending', 'running', 'ended']
 
 export function assignment(value: unknown): Assignment {
   const o = obj(value, 'assignment')
@@ -328,11 +359,12 @@ export function assignment(value: unknown): Assignment {
   const startedAt = optNum(o, 'startedAt')
   const endedAt = optNum(o, 'endedAt')
   const endReason = optStr(o, 'endReason')
+  const replaces = optStr(o, 'replaces')
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), workId: str(o, 'workId'),
     ...(threadId !== undefined ? { threadId } : {}), status: oneOf(o, 'status', ASSIGNMENT_STATUS), createdAt: num(o, 'createdAt'),
     ...(startedAt !== undefined ? { startedAt } : {}), ...(endedAt !== undefined ? { endedAt } : {}),
-    ...(endReason !== undefined ? { endReason } : {}),
+    ...(endReason !== undefined ? { endReason } : {}), ...(replaces !== undefined ? { replaces } : {}),
   }
 }
 
@@ -354,4 +386,12 @@ export function outbox(value: unknown): OutboxMessage {
     ...(dropped ? { dropped: { at: num(dropped, 'at'), reason: str(dropped, 'reason') } } : {}),
     queuedAt: num(o, 'queuedAt'), ...(sendingUntil !== undefined ? { sendingUntil } : {}),
   }
+}
+
+const MEMORY_BY: ReadonlyArray<MemoryNote['by']> = ['desk', 'coordinator', 'owner']
+
+export function memoryNote(value: unknown): MemoryNote {
+  const o = obj(value, 'memory note')
+  const workId = optStr(o, 'workId')
+  return { id: str(o, 'id'), subject: str(o, 'subject'), text: str(o, 'text'), by: oneOf(o, 'by', MEMORY_BY), at: num(o, 'at'), ...(workId !== undefined ? { workId } : {}) }
 }

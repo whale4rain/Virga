@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Mandate, PolicyBody } from '@virga/desk'
-import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash, topicMatches } from '../src/index.js'
+import { DEFAULT_POLICY, acceptsInferred, actNotReady, actingRules, gate, newlyActing, mandateHolds, normalizePolicy, policyEffects, policyHash, topicMatches } from '../src/index.js'
 
 const policy = (acceptMode: PolicyBody['acceptMode']): PolicyBody => ({
   acceptMode,
@@ -51,6 +51,10 @@ describe('policy bodies', () => {
     [{ rules: [{ id: 'a', text: 'x' }, { id: 'a', text: 'y' }] }, /unique/],
     [{ sources: { gh: { allowed: [''] } } }, /gh.allowed/],
     [[], /policy must be an object/],
+    [{ limits: { slots: 0 } }, /limits.slots/],
+    [{ limits: { dailyWorks: 1.5 } }, /limits.dailyWorks/],
+    [{ limits: { budget: { tokens: 50_000 } } }, /needs tokens and minutes/],
+    [{ rules: [{ id: 'a', text: 'x', act: 'yes' }] }, /act/],
   ])('refuses %j', (input, message) => {
     expect(() => normalizePolicy(input)).toThrow(message)
   })
@@ -123,5 +127,43 @@ describe('policy changes and Mandates', () => {
     expect(mandateHolds(inferred, { ...base, acceptMode: 'observe' }, base)).toBe(false)
     expect(mandateHolds(inferred, { ...base, rules: [{ id: 'ci', text: 'changed', enabled: true }] }, base)).toBe(false)
     expect(mandateHolds({ ...explicit, askedBy: { sourceId: 'gh', actor: { id: 'dana', bot: false } }, grantedBy: 'acct' }, base)).toBe(true)
+  })
+})
+
+describe('rules that act on their own', () => {
+  const body: PolicyBody = {
+    acceptMode: 'act',
+    rules: [{ id: 'ci', text: 'Fix red CI', enabled: true, act: true }, { id: 'docs', text: 'Tidy docs', enabled: true }, { id: 'old', text: 'x', enabled: false, act: true }],
+    sources: {},
+  }
+
+  it('keeps act and limits through normalizing', () => {
+    expect(normalizePolicy({ rules: [{ id: 'ci', text: 'Fix', act: true }], limits: { slots: 2, budget: { tokens: 50_000, minutes: 10 } } })).toEqual({
+      acceptMode: 'observe', rules: [{ id: 'ci', text: 'Fix', enabled: true, act: true }], sources: {}, limits: { slots: 2, budget: { tokens: 50_000, minutes: 10 } },
+    })
+  })
+
+  it('lets only rules that are on and allowed to act start work, and only in Act mode', () => {
+    expect(actingRules(body, ['ci', 'docs', 'old'])).toEqual(['ci'])
+    expect(actingRules({ ...body, acceptMode: 'observe' }, ['ci'])).toEqual([])
+    expect(newlyActing({ ...body, rules: [] }, body)).toEqual(['ci', 'old'])
+    expect(newlyActing(body, body)).toEqual([])
+    // New words need new evidence.
+    expect(newlyActing(body, { ...body, rules: [{ id: 'ci', text: 'Fix anything red', enabled: true, act: true }] })).toEqual(['ci'])
+  })
+
+  it('asks for reviewed forecasts, mostly right, before a rule may act', () => {
+    expect(actNotReady({ right: 2, wrong: 0 })).toMatch(/only 2 of its forecasts were reviewed/)
+    expect(actNotReady({ right: 3, wrong: 1 })).toMatch(/3 of 4 reviewed forecasts were right/)
+    expect(actNotReady({ right: 4, wrong: 1 })).toBeUndefined()
+  })
+
+  it('stops holding an inferred Mandate when its rule may no longer act', () => {
+    const inferred: Mandate = { askedBy: { sourceId: 'gh', actor: { id: 'bot', bot: true } }, topicId: 't', strength: 'inferred', scope: 's', rules: ['ci'], policyVersion: 1, budget: { tokens: 1, minutes: 1 } }
+    expect(mandateHolds(inferred, body, body)).toBe(true)
+    expect(mandateHolds(inferred, { ...body, rules: [{ id: 'ci', text: 'Fix red CI', enabled: true }] }, body)).toBe(false)
+    // Granted before rules could act on their own: it keeps holding while the rule is on.
+    const legacy: PolicyBody = { ...body, rules: [{ id: 'ci', text: 'Fix red CI', enabled: true }] }
+    expect(mandateHolds(inferred, legacy, legacy)).toBe(true)
   })
 })

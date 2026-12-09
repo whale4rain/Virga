@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { deskEngine } from '../src/index.js'
 import { commentWebhook, eventWebhook, mockGithub } from './mock-github.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'effect', 'schedule']
 const REPO = 'acme/widgets'
 
 let db: PGlite
@@ -62,7 +62,7 @@ async function desk() {
   const asked: Effect[] = []
   // The executor adapter's part: a launch puts the Work on thread `thread-<n>`.
   let threads = 0
-  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt]) {
+  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify]) {
     effects.handle(kind, async effect => {
       asked.push(effect)
       const { deskId, workId, assignmentId, assessmentId } = effect.payload
@@ -102,7 +102,20 @@ async function desk() {
     if (!routed?.ok || !routed.workId) throw new Error('not accepted')
     return routed.workId
   }
-  return { engine, effects, github, slack, source, hook, event, accepted, asked, settle }
+  /** A rule's forecasts, reviewed: `right` of them right, the rest wrong (issues from `first` on). */
+  const earn = async (rule: { id: string; text: string; enabled: boolean }, right: number, wrong = 0, first = 100): Promise<void> => {
+    await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [{ id: rule.id, text: rule.text, enabled: rule.enabled }], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } } }, { by: 'acct-alice' })
+    for (let i = 0; i < right + wrong; i += 1) {
+      await hook({ repo: REPO, number: first + i, login: 'ci[bot]', bot: true, body: `@tnega-bot nightly ${i} failed` })
+      await settle()
+      const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+      await engine.route('desk-1', [{ signalId, outcome: 'accept', title: `Nightly ${i}`, scope: 'Fix it.', judgements: [{ ruleId: rule.id, applies: true, why: 'it failed' }] }])
+    }
+    await settle()
+    const fresh = (await engine.forecasts('desk-1')).forecasts.filter(entry => !entry.decision.review)
+    for (const [index, entry] of fresh.entries()) await engine.reviewForecast('desk-1', entry.decision.id, { right: index >= wrong, by: 'acct-alice' })
+  }
+  return { engine, effects, github, slack, source, hook, event, accepted, asked, settle, earn }
 }
 
 const ofKind = (asked: Effect[], kind: string) => asked.filter(effect => effect.kind === kind)
@@ -291,9 +304,10 @@ it('records an inferred request outside act mode as a forecast under a written r
 })
 
 it('acts on an inferred request in act mode under its rule, and tells the Work once when that rule changes', async () => {
-  const { engine, hook, source, settle } = await desk()
-  const rule = { id: 'nightly', text: 'Fix a failing nightly build', enabled: true }
+  const { engine, hook, source, settle, earn } = await desk()
+  const rule = { id: 'nightly', text: 'Fix a failing nightly build', enabled: true, act: true }
   const policy = (acceptMode: 'observe' | 'act', rules = [rule], allowed = ['alice']) => ({ acceptMode, rules, sources: { [source.id]: { allowed, bots: ['ci[bot]'] } } })
+  await earn(rule, 3)
   await engine.savePolicy('desk-1', policy('act'), { by: 'acct-alice' })
   await hook({ repo: REPO, number: 7, login: 'ci[bot]', bot: true, body: '@tnega-bot the nightly build failed' })
   await settle()
@@ -311,7 +325,7 @@ it('acts on an inferred request in act mode under its rule, and tells the Work o
 
   const notices = async (id: string) => (await engine.work('desk-1', id))?.work.inputs.filter(input => input.kind === 'notice') ?? []
   // A change that bears on neither Work: no notice.
-  await engine.savePolicy('desk-1', { ...policy('act'), rules: [rule, { id: 'docs', text: 'Keep docs tidy', enabled: true }] }, { by: 'acct-alice' })
+  await engine.savePolicy('desk-1', { ...policy('act'), rules: [rule, { id: 'docs', text: 'Keep docs tidy', enabled: true, act: false }] }, { by: 'acct-alice' })
   expect(await notices(workId)).toEqual([])
   // The rule the inferred Work relies on now says something else: one notice, to that Work only.
   await engine.savePolicy('desk-1', policy('act', [{ ...rule, text: 'Fix a failing nightly build, but never touch release branches' }]), { by: 'acct-alice' })
@@ -825,4 +839,244 @@ it('hears a request in a Slack channel and answers in its thread', async () => {
     ['https://slack.com/api/chat.postMessage', 'Bearer xoxb-test', { channel: 'C0OPS', thread_ts: '1764842400.000100', text: 'On it.', unfurl_links: false }],
     ['https://slack.com/api/chat.postMessage', 'Bearer xoxb-test', { channel: 'C0OPS', thread_ts: '1764842400.000100', text: 'Renewed; it is good until March.', unfurl_links: false }],
   ])
+})
+
+it('lets a rule start work by itself only after its forecasts were reviewed right', async () => {
+  const { engine, source, earn } = await desk()
+  const rule = { id: 'nightly', text: 'Fix a failing nightly build', enabled: true }
+  const acting = { acceptMode: 'act' as const, rules: [{ ...rule, act: true }], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } } }
+  await expect(engine.savePolicy('desk-1', acting, { by: 'acct-alice' })).rejects.toThrow(/not yet: rule nightly: only 0 of its forecasts were reviewed/)
+  // Two right, one wrong: reviewed enough, but not right often enough.
+  await earn(rule, 2, 1)
+  expect((await engine.replayPolicy('desk-1', acting)).notReady).toEqual([{ ruleId: 'nightly', reason: expect.stringMatching(/2 of 3 reviewed forecasts were right/) }])
+  await expect(engine.savePolicy('desk-1', acting, { by: 'acct-alice' })).rejects.toThrow(/2 of 3/)
+  expect((await engine.forecasts('desk-1')).summary.rules[0]).toMatchObject({ right: 2, wrong: 1 })
+  // Two more right: 4 of 5 is enough.
+  await earn(rule, 2, 0, 200)
+  expect((await engine.replayPolicy('desk-1', acting)).notReady).toEqual([])
+  expect((await engine.savePolicy('desk-1', acting, { by: 'acct-alice' })).body.rules[0]).toMatchObject({ act: true })
+})
+
+it('starts rule work by itself, tells the owner once, and stops at the daily limit', async () => {
+  const { engine, hook, source, settle, earn, asked } = await desk()
+  const rule = { id: 'nightly', text: 'Fix a failing nightly build', enabled: true }
+  await earn(rule, 3)
+  await engine.savePolicy('desk-1', { acceptMode: 'act', rules: [{ ...rule, act: true }], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { dailyWorks: 1 } }, { by: 'acct-alice' })
+  const inferred = async (number: number) => {
+    await hook({ repo: REPO, number, login: 'ci[bot]', bot: true, body: `@tnega-bot nightly ${number} failed` })
+    await settle()
+    const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+    const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title: `Nightly ${number}`, scope: 'Fix it.', judgements: [{ ruleId: 'nightly', applies: true, why: 'it failed' }] }])
+    await settle()
+    return routed
+  }
+  const first = await inferred(300)
+  expect(first?.ok && first.workId).toBeTruthy()
+  expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text)).toEqual(['Started by itself: "Nightly 300", under your rule: Fix a failing nightly build.'])
+  // The second in the same day is only a forecast, with the reason.
+  const second = await inferred(301)
+  expect(second?.ok && second.workId).toBeFalsy()
+  const { forecasts } = await engine.forecasts('desk-1')
+  expect(forecasts.find(entry => entry.decision.would?.title === 'Nightly 301')?.decision.reason).toMatch(/not started: rules already started 1 Works in the last day/)
+  expect(ofKind(asked, DESK_EFFECTS.notify)).toHaveLength(1)
+  // A day later there is room again.
+  clock += 24 * 60 * 60_000 + 1
+  const third = await inferred(302)
+  expect(third?.ok && third.workId).toBeTruthy()
+})
+
+it('keeps Works waiting for a free slot, with one more kept for people', async () => {
+  const { engine, source, accepted, asked, settle } = await desk()
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { slots: 1 } }, { by: 'acct-alice' })
+  const one = await accepted(400, '@tnega-bot one', 'One')
+  const two = await accepted(401, '@tnega-bot two', 'Two')
+  const three = await accepted(402, '@tnega-bot three', 'Three')
+  expect(ofKind(asked, DESK_EFFECTS.launch).map(effect => effect.payload.workId)).toEqual([one, two])
+  expect((await engine.work('desk-1', three))?.assignment?.status).toBe('waiting')
+  expect((await engine.work('desk-1', three))?.stage).toBe('tnega.queued')
+  // A slot frees up: the waiting Work launches on the next pass.
+  await engine.stop('desk-1', one, 'acct-alice')
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.launch).map(effect => effect.payload.workId)).toEqual([one, two, three])
+  expect((await engine.work('desk-1', three))?.assignment?.status).toBe('running')
+})
+
+it('stops a Work past its budget and asks; running it again starts a fresh budget', async () => {
+  const { engine, source, accepted, asked, settle } = await desk()
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { budget: { tokens: 10_000, minutes: 5 } } }, { by: 'acct-alice' })
+  const workId = await accepted(500, '@tnega-bot big job', 'Big job')
+  expect((await engine.work('desk-1', workId))?.work.mandate.budget).toEqual({ tokens: 10_000, minutes: 5 })
+  const assignmentId = (await engine.work('desk-1', workId))?.assignment?.id ?? ''
+  expect(await engine.spend('desk-1', workId, 'some-other-run', { tokens: 99_000, minutes: 1 })).toBe(false)
+  expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 4_000, minutes: 1 })).toBe(false)
+  expect((await engine.work('desk-1', workId))?.work.spent).toMatchObject({ tokens: 4_000, minutes: 1 })
+  expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 12_000, minutes: 2 })).toBe(true)
+  await settle()
+  const stopped = await engine.work('desk-1', workId)
+  expect(stopped?.work.latestReport).toMatchObject({ kind: 'blocked', text: expect.stringMatching(/12,000 tokens of its 10,000/) })
+  expect(stopped?.assignment).toMatchObject({ status: 'ended' })
+  expect(ofKind(asked, DESK_EFFECTS.halt)).toHaveLength(1)
+  // Spending on an ended Assignment does nothing.
+  expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 99_000, minutes: 2 })).toBe(false)
+  await engine.retry('desk-1', workId, 'acct-alice')
+  await settle()
+  const again = await engine.work('desk-1', workId)
+  expect(again?.assignment?.status).toBe('running')
+  expect(again?.work.spent).toBeUndefined()
+  // The old run's meter reading does not land on the new run.
+  expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 99_000, minutes: 2 })).toBe(false)
+  expect((await engine.work('desk-1', workId))?.assignment?.status).toBe('running')
+})
+
+it('counts a Work waiting for an answer against the slots, and lets earlier waiting Works go first', async () => {
+  const { engine, source, accepted, asked } = await desk()
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { slots: 1 } }, { by: 'acct-alice' })
+  const one = await accepted(700, '@tnega-bot one', 'One')
+  await engine.report('desk-1', 'thread-1', { kind: 'waiting', text: 'Which branch?', question: 'Which branch?' })
+  await accepted(701, '@tnega-bot two', 'Two')
+  const three = await accepted(702, '@tnega-bot three', 'Three')
+  // One waits for alice's answer but still holds its slot; Two takes the person's extra one.
+  expect((await engine.work('desk-1', one))?.stage).toBe('you.answer')
+  expect(ofKind(asked, DESK_EFFECTS.launch)).toHaveLength(2)
+  expect((await engine.work('desk-1', three))?.assignment?.status).toBe('waiting')
+})
+
+it('replays recorded messages against a draft Policy without changing anything', async () => {
+  const { engine, hook, source, settle } = await desk()
+  await hook({ repo: REPO, number: 600, login: 'bob', body: '@tnega-bot please look' })
+  await hook({ repo: REPO, number: 601, login: 'alice', body: '@tnega-bot and this' })
+  await settle()
+  const saved = await engine.policy('desk-1')
+  const draft = { acceptMode: 'observe' as const, rules: [], sources: { [source.id]: { allowed: ['bob'], bots: ['ci[bot]'] } } }
+  const result = await engine.replayPolicy('desk-1', draft)
+  expect(result).toMatchObject({ signals: 2, admitted: 1, dropped: 1, restrengthened: 0 })
+  expect(result.changes.map(change => [change.actor.id, change.before.admitted, change.after.admitted]).sort()).toEqual([['alice', true, false], ['bob', false, true]])
+  expect((await engine.policy('desk-1')).version).toBe(saved.version)
+})
+
+it('adds a Slack Source on Socket Mode without a signing secret, but not one on webhooks', async () => {
+  const { engine } = await desk()
+  await expect(engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT' } })).rejects.toThrow(/signing secret/)
+  const source = await engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT', connection: 'socket' } })
+  expect(source.config).toMatchObject({ connection: 'socket' })
+  expect((await engine.allSources()).map(entry => entry.kind).sort()).toEqual(['github', 'slack'])
+})
+
+it('relays a message from someone who may not ask, and the owner answers it three ways', async () => {
+  const { engine, hook, settle, github } = await desk()
+  await hook({ repo: REPO, number: 800, login: 'dana', body: '@tnega-bot can someone renew the staging cert?' })
+  await hook({ repo: REPO, number: 801, login: 'erin', body: '@tnega-bot what is the release date?' })
+  await hook({ repo: REPO, number: 802, login: 'fred', body: '@tnega-bot spam' })
+  // Not addressed, or from a bot: not relayed.
+  await hook({ repo: REPO, number: 803, login: 'gina', body: 'just chatting' })
+  await settle()
+  const relays = await engine.relays('desk-1')
+  expect(relays.map(relay => relay.actor.id).sort()).toEqual(['dana', 'erin', 'fred'])
+  const of = (login: string) => relays.find(relay => relay.actor.id === login)?.signalId ?? ''
+
+  // Do it and reply: in front of the coordinator, as the owner's request.
+  expect(await engine.answerRelay('desk-1', of('dana'), { action: 'do', by: 'acct-alice' })).toMatchObject({ kind: 'queued', strength: 'explicit', reassessedBy: 'acct-alice' })
+  await settle()
+  expect((await engine.candidates('desk-1')).flatMap(candidate => candidate.signals.map(signal => signal.actor.id))).toEqual(['dana'])
+  // Just reply: posted where it was asked, no Work.
+  await expect(engine.answerRelay('desk-1', of('erin'), { action: 'reply', by: 'acct-alice' })).rejects.toThrow(/needs text/)
+  await engine.answerRelay('desk-1', of('erin'), { action: 'reply', by: 'acct-alice', text: 'Friday.' })
+  await settle()
+  expect(github.comments.map(comment => comment.body)).toContain('Friday.')
+  // Ignore: gone from the list, and cannot be answered twice.
+  await engine.answerRelay('desk-1', of('fred'), { action: 'ignore', by: 'acct-alice' })
+  expect(await engine.relays('desk-1')).toEqual([])
+  await expect(engine.answerRelay('desk-1', of('fred'), { action: 'reply', by: 'acct-alice', text: 'x' })).rejects.toThrow(/already answered/)
+  await expect(engine.deleteContact('desk-1', 'nope')).rejects.toThrow(/no Contact/)
+  expect(await engine.works('desk-1')).toEqual([])
+})
+
+it('keeps Contacts as names only, suggests ones that look alike, and shows them to the coordinator', async () => {
+  const { engine, hook, settle, source } = await desk()
+  const slack = await engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT' }, secret: 'signing' })
+  await engine.receive('desk-1', slack.id, { externalId: 'm1', at: clock, actor: { id: 'U0DANA', name: 'Dana', bot: false }, body: { text: 'hi' }, topics: [{ externalKey: 'thread/C1/1' }] })
+  await engine.receive('desk-1', source.id, { externalId: 'g1', at: clock, actor: { id: 'dana-gh', name: 'dana', bot: false }, body: { text: 'hello' }, topics: [{ externalKey: 'issue/900' }] })
+  const { suggestions } = await engine.contacts('desk-1')
+  expect(suggestions).toEqual([{ name: 'Dana', accounts: expect.arrayContaining([expect.objectContaining({ sourceId: slack.id, actorId: 'U0DANA' }), expect.objectContaining({ sourceId: source.id, actorId: 'dana-gh' })]) }])
+
+  const dana = await engine.saveContact('desk-1', { name: ' Dana Lee ', accounts: [{ sourceId: slack.id, actorId: 'U0DANA' }, { sourceId: source.id, actorId: 'dana-gh' }] })
+  expect(dana).toMatchObject({ name: 'Dana Lee', accounts: [{ sourceId: slack.id, actorId: 'U0DANA' }, { sourceId: source.id, actorId: 'dana-gh' }] })
+  expect((await engine.contacts('desk-1')).suggestions).toEqual([])
+  await expect(engine.saveContact('desk-1', { name: 'X', accounts: [{ sourceId: 'nope', actorId: 'a' }] })).rejects.toThrow(/no Source nope/)
+  // An account moves to the Contact it was saved with last.
+  await engine.saveContact('desk-1', { name: 'Someone else', accounts: [{ sourceId: source.id, actorId: 'dana-gh' }] })
+  expect((await engine.contacts('desk-1')).contacts.find(contact => contact.id === dana.id)?.accounts).toEqual([{ sourceId: slack.id, actorId: 'U0DANA' }])
+
+  // A Contact gives no permission: Dana's mention is still only a relay, shown under her name.
+  await hook({ repo: REPO, number: 901, login: 'dana-gh', body: '@tnega-bot please' })
+  await settle()
+  expect(await engine.candidates('desk-1')).toEqual([])
+  expect((await engine.relays('desk-1')).find(relay => relay.actor.id === 'dana-gh')?.contact).toBe('Someone else')
+  const relayed = (await engine.relays('desk-1')).find(relay => relay.actor.id === 'dana-gh')?.signalId ?? ''
+  await engine.answerRelay('desk-1', relayed, { action: 'do', by: 'acct-alice' })
+  await settle()
+  expect((await engine.candidates('desk-1'))[0]?.signals[0]).toMatchObject({ actor: { id: 'dana-gh' }, contact: 'Someone else' })
+  await engine.deleteContact('desk-1', dana.id)
+  expect((await engine.contacts('desk-1')).contacts.map(contact => contact.name)).toEqual(['Someone else'])
+})
+
+it('remembers how Works and forecasts went, and shows it with the next request', async () => {
+  const { engine, hook, settle, accepted, earn, source } = await desk()
+  // A forecast reviewed wrong: the rule's notes say so.
+  const rule = { id: 'nightly', text: 'Fix a failing nightly build', enabled: true }
+  await earn(rule, 0, 1, 950)
+  expect((await engine.memory('desk-1', 'rule:nightly')).map(note => note.text)).toEqual([expect.stringContaining('would have taken on "Nightly 0"; the owner said wrong')])
+  // A Work that ends: a note for the person who asked.
+  const workId = await accepted(960, '@tnega-bot fix the footer', 'Footer')
+  await engine.stop('desk-1', workId, 'acct-alice', 'not needed')
+  const person = `account:${source.id}:alice`
+  expect((await engine.memory('desk-1', person)).map(note => [note.by, note.workId])).toEqual([['desk', workId]])
+  // The coordinator keeps one too, by the signal's writer; then alice asks again and the candidate carries both.
+  await hook({ repo: REPO, number: 961, login: 'alice', body: '@tnega-bot and the header' })
+  await settle()
+  const [candidate] = await engine.candidates('desk-1')
+  const signalId = candidate?.signals[0]?.signalId ?? ''
+  clock += 1_000
+  await engine.remember('desk-1', { subject: `signal:${signalId}`, text: 'Alice\nprefers small PRs', by: 'coordinator' })
+  const notes = await engine.memory('desk-1', person)
+  expect(notes[0]).toMatchObject({ text: 'Alice prefers small PRs', by: 'coordinator' })
+  expect((await engine.candidates('desk-1'))[0]?.signals[0]?.memory).toEqual(['Alice prefers small PRs', expect.stringContaining('"Footer" stopped (not needed)')])
+  // Bad subjects, and forgetting.
+  await expect(engine.remember('desk-1', { subject: 'everyone', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
+  await expect(engine.remember('desk-1', { subject: 'rule:not-a-rule', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
+  await expect(engine.remember('desk-1', { subject: 'contact:nobody', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
+  await expect(engine.remember('desk-1', { subject: 'account:nope:alice', text: 'x', by: 'owner' })).rejects.toThrow(/no such subject/)
+  await engine.forget('desk-1', notes[0]?.id ?? '')
+  expect(await engine.memory('desk-1', person)).toHaveLength(1)
+  await expect(engine.forget('desk-1', 'nope')).rejects.toThrow(/no note/)
+
+  // Linked to a Contact later: the account's notes still reach the coordinator, with the Contact's.
+  const contact = await engine.saveContact('desk-1', { name: 'Alice', accounts: [{ sourceId: source.id, actorId: 'alice' }] })
+  clock += 1_000
+  await engine.remember('desk-1', { subject: `contact:${contact.id}`, text: 'Works from Lisbon', by: 'owner' })
+  expect((await engine.candidates('desk-1'))[0]?.signals[0]?.memory).toEqual(['Works from Lisbon', expect.stringContaining('"Footer" stopped (not needed)')])
+  // Forgetting the Contact forgets its own notes; the account's stay.
+  await engine.deleteContact('desk-1', contact.id)
+  expect(await engine.memory('desk-1', `contact:${contact.id}`)).toEqual([])
+  expect(await engine.memory('desk-1', person)).toHaveLength(1)
+})
+
+it('never fails a review over the note it keeps for a rule', async () => {
+  const { engine, earn } = await desk()
+  // A rule id the subject pattern of owner notes would refuse.
+  const rule = { id: 'odd rule.id', text: 'Fix a failing nightly build', enabled: true }
+  await earn(rule, 1)
+  expect((await engine.memory('desk-1', `rule:${rule.id}`)).map(note => note.text)).toEqual([expect.stringContaining('the owner said right')])
+})
+
+it('keeps only the newest notes of a subject', async () => {
+  const { engine, source } = await desk()
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [{ id: 'r', text: 'Renew certificates', enabled: true }], sources: { [source.id]: { allowed: ['alice'], bots: [] } } }, { by: 'acct-alice' })
+  for (let i = 0; i < 35; i += 1) {
+    clock += 1
+    await engine.remember('desk-1', { subject: 'rule:r', text: `note ${i}`, by: 'owner' })
+  }
+  const notes = await engine.memory('desk-1', 'rule:r')
+  expect(notes).toHaveLength(30)
+  expect(notes[0]?.text).toBe('note 34')
 })

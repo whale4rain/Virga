@@ -9,9 +9,20 @@
   "dependencies": {
     "@tnega/box": "workspace:*",
     "@tnega/core": "workspace:*",
-    "@virga/desk": "workspace:*",
+    "@tnega/effects": "workspace:*",
     "@tnega/project": "workspace:*",
+    "@tnega/project-host": "workspace:*",
+    "@tnega/session": "workspace:*",
     "@tnega/thread": "workspace:*",
+    "@virga/desk": "workspace:*",
     "@virga/tool-desk-route": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/effects-pg": "workspace:*",
+    "@virga/desk-engine": "workspace:*",
+    "@virga/desk-store": "workspace:*",
+    "@virga/desk-store-pg": "workspace:*",
+    "@virga/sources": "workspace:*"
   }
 }

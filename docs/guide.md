@@ -44,6 +44,30 @@ lists the last week's forecasts with a count per rule, and
 or wrong. Saving a Policy tells each open Work, once, when a rule it relies on
 or the person who asked for it changed.
 
+### Acting by itself, slots and budgets
+
+In `act` mode only rules marked `"act": true` start work by themselves; the
+others stay forecasts. A rule can be marked only once at least 3 of its
+forecasts from the last 30 days were reviewed and at least 80% of those were
+right; otherwise saving answers 400 and says which rule is not ready. Each
+Work a rule starts by itself is announced once in the Desk's conversation.
+
+A Policy's optional `limits` sets how much runs at once:
+`{"slots": 4, "dailyWorks": 10, "budget": {"tokens": 400000, "minutes": 60}}`
+(the defaults). Past `slots`, an accepted Work waits for a slot; work a person
+asked for may use one more. Past `dailyWorks` Works started by rules in 24
+hours, a rule's accept is recorded as a forecast with that reason. Each new
+Mandate gets the budget; every minute the server reads what the Work's thread
+used since its run started (tokens and minutes of running turns), and past
+the budget the thread stops and the Work asks whether to run it again with a
+fresh budget.
+
+`POST /api/desk/policy/replay` with `{"policy": …, "since"?: ms}` runs a draft
+Policy's Gate over the recorded messages (default: the last week) next to the
+saved one's and lists what would change, and which rules are not ready to
+act. Nothing is saved. The Rules page offers it as "Check against recent
+messages".
+
 ### Slack and Feishu (preview)
 
 GitHub is always there. Slack and Feishu are off until the server lists them
@@ -54,8 +78,12 @@ API), then a restart:
 VIRGA_SOURCES=slack,feishu   # the old TNEGA_DESK_SOURCES is still read
 ```
 
-The Desk's Sources screen then offers them. Both use webhooks, so the server
-needs a public URL (`TNEGA_PUBLIC_URL`).
+The Desk's Sources screen then offers them. On webhooks the server needs a
+public URL (`TNEGA_PUBLIC_URL`); a server without one can hold a connection
+instead (Slack's Socket Mode, Feishu's long connection, chosen when the Source
+is added). Each connected Source is held once in the cluster, under the lease
+`source:<id>`, and opened again when it drops; a Source that cannot connect is
+logged as `[virga] <kind> Source <name>: <why>` and tried again, waiting longer each time up to a minute.
 
 - **Slack.** Make a Slack app with a bot user. Add the Source with the
   workspace id (`T…`), the bot's user id (`U…`) and the app's signing secret.
@@ -63,11 +91,35 @@ needs a public URL (`TNEGA_PUBLIC_URL`).
   subscribe the bot to `app_mention`, `message.channels`, `message.groups` and
   `message.im`. Save the bot token (`xoxb-…`) as `SLACK_BOT_TOKEN` in the
   person's folder secrets; replies go into the thread the request came from.
+  On Socket Mode no signing secret or hook URL is needed: turn Socket Mode on in
+  the app, subscribe the same events, and save an app-level token (`xapp-…`,
+  scope `connections:write`) as `SLACK_APP_TOKEN`.
 - **Feishu / Lark.** Make a custom app with a bot and set an Encrypt Key (events
   without one are refused). Add the Source with the app id (`cli_…`), the bot's
   open id (`ou_…`), the Verification Token and the Encrypt Key. Set the hook URL
   as the Request URL under Events and callbacks and add `im.message.receive_v1`.
   Save the App Secret as `FEISHU_APP_SECRET` in the person's folder secrets.
+  On the long connection ("Receive events through persistent connection") no
+  Encrypt Key, Verification Token or hook URL is needed; the App Secret opens it.
+
+A mention or direct message from someone who may not ask is not dropped
+silently: it shows on Today under "Messages for you", where you can have
+tnega do it and reply (it becomes your own request), reply yourself without
+any work, or ignore it. On the People page you can give people one name
+across Sources (it suggests accounts with the same name); a name only changes
+how messages are shown, never who may ask.
+
+The Desk keeps short notes, for months, about each person (by their Contact
+when you linked one) and each written rule: how each Work they asked for or a
+rule started ended, how each reviewed forecast went, and what the coordinator
+chose to keep about a person (`desk_remember`). A rule's notes hold only the
+date, title and outcome and your reviews, so outside text cannot widen what the
+rule covers. The coordinator sees the newest ones with each request, marked as
+context, never permission. A person's notes include those kept on each account
+before you linked it. You see them on the People page (notes on accounts not
+linked to anyone are listed at the bottom), can add your own and forget any
+(`/api/desk/memory`); forgetting a person forgets the notes kept on them as a
+person, not those on their accounts.
 
 Who may ask lists Slack user ids or Feishu open ids. Neither kind has been
 tried against a real workspace yet.

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@virga/desk'
-import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
+import { runSocket, webSocketConnect, type OutgoingMessage, type SendResult, type SignalSink, type SocketConnect, type SocketSession, type SourceKind, type WebhookRequest, type WebhookResult } from '@virga/sources'
 
 /**
  * The Slack Source kind. One Source is one Slack app installed in one
@@ -10,8 +10,10 @@ import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookRe
  * messages become Signals on their thread (the Topic), and replies go back
  * into that thread with `chat.postMessage` and the app's bot token.
  *
- * Webhooks only. Socket Mode (for servers with no public URL) needs a
- * listener that holds a websocket under `ctx.leases`, and comes later.
+ * A Source with `connection: 'socket'` uses Socket Mode instead, for a
+ * server with no public URL: it holds one websocket opened with the app-level
+ * token (`xapp-…`), acknowledges each event once it is stored, and needs no
+ * signing secret.
  */
 
 export type SlackSourceConfig = {
@@ -21,11 +23,17 @@ export type SlackSourceConfig = {
   botUserId: string
   /** A name to list the Source under; the team id when left out. */
   label?: string
+  /** `socket`: hear Slack through Socket Mode, not the Events API's webhooks. */
+  connection?: 'socket'
 }
 
 export interface SourceSlackOptions {
   /** The bot token (`xoxb-…`) replies are written with; the composition layer reads it from the secret store. */
   token(source: SourceRecord): Promise<string | undefined>
+  /** The app-level token (`xapp-…`, scope `connections:write`) Socket Mode connects with. */
+  appToken?(source: SourceRecord): Promise<string | undefined>
+  /** Opens Socket Mode's websocket; tests pass their own. */
+  connect?: SocketConnect
   /**
    * Where Slack's Web API is: `https://slack.com/api` by default. It is the
    * server's setting, never a Source's. Plain `http` only for a loopback
@@ -41,6 +49,8 @@ export const SLACK_KIND = 'slack'
 export const SLACK_API = 'https://slack.com/api'
 /** Slack's own advice: refuse a request signed more than five minutes ago, so a captured one cannot be replayed. */
 export const SLACK_MAX_SKEW_MS = 5 * 60_000
+/** A Socket Mode connection that heard nothing for this long is opened again. */
+export const SLACK_SILENCE_MS = 10 * 60_000
 
 type Obj = Record<string, unknown>
 
@@ -77,8 +87,10 @@ export function slackConfig(value: unknown): SlackSourceConfig {
   if (!botUserId || !/^[UW][A-Z0-9]{2,}$/.test(botUserId)) throw new TypeError('botUserId must be the app\'s bot user id (U…)')
   const label = str(input, 'label')?.trim()
   if (label !== undefined && label.length > 80) throw new TypeError('label is at most 80 characters')
+  const connection = input?.connection
+  if (connection !== undefined && connection !== 'socket' && connection !== 'webhook') throw new TypeError('connection must be socket or webhook')
   // Anything else (an API address, a token) is dropped: the server decides where tokens go.
-  return { teamId, botUserId, ...(label ? { label } : {}) }
+  return { teamId, botUserId, ...(label ? { label } : {}), ...(connection === 'socket' ? { connection } : {}) }
 }
 
 /**
@@ -174,6 +186,39 @@ export function slackTopicRef(source: SourceRecord, ref: string): TopicRef | und
   return threadTopic(source, channel, root, channel.startsWith('D'))
 }
 
+/**
+ * One Socket Mode connection: each `events_api` envelope's Signals go to
+ * `sink`, and the envelope is acknowledged only once they are stored, so
+ * Slack sends it again if the server stops first. Envelopes are taken in
+ * order. A `disconnect` (Slack rotates connections) ends it; the caller
+ * opens a new one.
+ */
+export function slackSocketSession(source: SourceRecord, sink: SignalSink, socket: { send(data: string): void }, end: (reason: string) => void): SocketSession {
+  let queue = Promise.resolve()
+  return { message: data => {
+    const message = obj(parseJson(typeof data === 'string' ? data : Buffer.from(data).toString('utf8')))
+    const type = str(message, 'type')
+    if (type === 'disconnect') return end(`Slack asked to reconnect (${str(message, 'reason') ?? 'no reason'})`)
+    const envelopeId = str(message, 'envelope_id')
+    if (!envelopeId) return
+    queue = queue.then(async () => {
+      if (type === 'events_api') await sink(slackSignals(source, message?.payload))
+      socket.send(JSON.stringify({ envelope_id: envelopeId }))
+    }).catch((error: unknown) => {
+      // Not acknowledged: Slack sends it again on the next connection.
+      end(`an event could not be stored: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  } }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
 /** Slack answers 200 with `ok: false` for most failures; these mean the conversation can never take a message. */
 const GONE = new Set(['channel_not_found', 'is_archived', 'not_in_channel', 'thread_not_found', 'message_not_found', 'cannot_reply_to_message', 'account_inactive'])
 
@@ -192,6 +237,23 @@ function slackKind(options: SourceSlackOptions): SourceKind {
       return config.label ?? config.teamId
     },
     topicRef: slackTopicRef,
+    listens: config => slackConfig(config).connection === 'socket',
+    async listen(source: SourceRecord, sink: SignalSink, signal: AbortSignal): Promise<void> {
+      const token = await options.appToken?.(source)
+      if (!token) throw new Error('no Slack app-level token is saved for this Desk (SLACK_APP_TOKEN)')
+      const response = await fetcher(`${apiBase}/apps.connections.open`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: `Bearer ${token}` },
+        redirect: 'error',
+        signal,
+      })
+      if (!response.ok) throw new Error(`Slack answered ${response.status} to apps.connections.open`)
+      const answer = obj(await response.json())
+      const url = str(answer, 'url')
+      if (answer?.ok !== true || !url) throw new Error(`Slack refused a Socket Mode connection: ${str(answer, 'error') ?? 'no url'}`)
+      // Slack's own pings are not seen here; a connection quiet this long is opened again, which is cheap.
+      await runSocket(options.connect ?? webSocketConnect, url, signal, (socket, end) => slackSocketSession(source, sink, socket, end), { silenceMs: SLACK_SILENCE_MS })
+    },
     async webhook(source: SourceRecord, request: WebhookRequest): Promise<WebhookResult> {
       if (!source.hookSecret || !validSlackSignature(source.hookSecret, request.body, request.headers, now())) {
         return { kind: 'reject', status: 401, reason: 'bad signature' }

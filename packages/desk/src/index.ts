@@ -42,6 +42,100 @@ export interface DeskRecord {
   /** The account that owns it. */
   owner: string
   createdAt: number
+  /** People the owner knows across Sources: names to show, never permission. */
+  contacts?: Contact[]
+}
+
+/** One account of a person on one Source: a Slack user id, a GitHub login. */
+export interface ContactAccount {
+  sourceId: string
+  actorId: string
+}
+
+/**
+ * A person the Desk's owner knows by name across Sources. Display and prompt
+ * text only: who may ask is still decided per Source by the Policy, never by
+ * a Contact.
+ */
+export interface Contact {
+  id: string
+  name: string
+  accounts: ContactAccount[]
+}
+
+/** Accounts on different Sources with the same display name, not yet linked: maybe one person. */
+export interface ContactSuggestion {
+  name: string
+  accounts: Array<ContactAccount & { actorName?: string; sourceKind: string; sourceName: string }>
+}
+
+/**
+ * What the Desk remembers, by subject: a person (`contact:<id>` when the
+ * owner linked them, else `account:<sourceId>:<actorId>`) or a written rule
+ * (`rule:<id>`). Notes are written when a Work ends or a forecast is
+ * reviewed (the Desk's own "dreaming"), by the coordinator, or by the owner;
+ * the coordinator reads them with each request. Context, never permission.
+ */
+export interface MemoryNote {
+  id: string
+  subject: string
+  text: string
+  by: 'desk' | 'coordinator' | 'owner'
+  at: number
+  workId?: string
+}
+
+/** How many notes a subject keeps (the oldest go), and how long one may be. */
+export const MEMORY_LIMITS = { perSubject: 30, text: 500, shown: 5 } as const
+
+/** The subject a person's notes are kept under. */
+export function personSubject(contacts: readonly Contact[] | undefined, sourceId: string, actorId: string): string {
+  const contact = contacts?.find(entry => entry.accounts.some(account => account.sourceId === sourceId && account.actorId === actorId))
+  return contact ? `contact:${contact.id}` : `account:${sourceId}:${actorId}`
+}
+
+/**
+ * Every subject a person's notes may be under: their Contact's, and each linked account's
+ * (notes written before the accounts were linked stay with the person).
+ */
+export function personSubjects(contacts: readonly Contact[] | undefined, sourceId: string, actorId: string): string[] {
+  const contact = contacts?.find(entry => entry.accounts.some(account => account.sourceId === sourceId && account.actorId === actorId))
+  if (!contact) return [`account:${sourceId}:${actorId}`]
+  return [`contact:${contact.id}`, ...contact.accounts.map(account => `account:${account.sourceId}:${account.actorId}`)]
+}
+
+export function ruleSubject(ruleId: string): string {
+  return `rule:${ruleId}`
+}
+
+/** At most this many Contacts per Desk, and accounts per Contact. */
+export const CONTACT_LIMITS = { contacts: 200, accounts: 10, id: 64 } as const
+
+/**
+ * A message for the Desk's owner: someone who may not ask addressed tnega
+ * (a mention or a direct message). The owner chooses: do it and reply (the
+ * coordinator takes it as the owner's own request), just reply, or ignore.
+ */
+export interface RelayView {
+  signalId: string
+  at: number
+  actor: SignalActor
+  /** The owner's name for this person, from Contacts. */
+  contact?: string
+  text: string
+  url?: string
+  topic?: { title?: string; url?: string; externalKey: string }
+  sourceKind: string
+  sourceName: string
+}
+
+export type RelayAction = 'do' | 'reply' | 'ignore'
+
+/** How the owner answered a relayed message. */
+export interface RelayAnswer {
+  action: 'reply' | 'ignore'
+  by: string
+  at: number
 }
 
 // Sources and Signals ---------------------------------------------------------
@@ -176,6 +270,25 @@ export interface PolicyRule {
   /** The rule in plain words, for the coordinator's assessment. */
   text: string
   enabled: boolean
+  /**
+   * In Act mode, work this rule grants starts by itself; otherwise it is only
+   * a forecast. Turned on only after its forecasts were reviewed right
+   * ({@link ACT_EVIDENCE}).
+   */
+  act?: boolean
+}
+
+/** How many forecasts of a rule must be reviewed, and how many of them right, before it may act. */
+export const ACT_EVIDENCE = { reviewed: 3, rightShare: 0.8 } as const
+
+/** How much the Desk takes on at once and per day. */
+export interface DeskLimits {
+  /** Works running at once; one more is kept for work a person asked for. */
+  slots: number
+  /** Works rules may start by themselves in 24 hours; past it they are forecasts. */
+  dailyWorks: number
+  /** Each new Mandate's budget. */
+  budget: Budget
 }
 
 /**
@@ -207,6 +320,8 @@ export interface PolicyBody {
   acceptMode: AcceptMode
   rules: PolicyRule[]
   sources: Readonly<Record<string, SourcePolicy>>
+  /** Absent parts are {@link DEFAULT_LIMITS}. */
+  limits?: Partial<DeskLimits>
 }
 
 export interface PolicyRecord {
@@ -264,7 +379,8 @@ export interface ForecastSummary {
 
 /** Where one Signal went. */
 export type Disposition =
-  | { kind: 'filtered'; reason: string }
+  /** `relay`: a message relayed to the owner, and how they answered it. */
+  | { kind: 'filtered'; reason: string; relay?: RelayAnswer }
   | { kind: 'queued'; strength: Strength; handedBack?: { workId: string; reason: string }; reassessedBy?: string }
   | { kind: 'fanned-out'; workIds: string[] }
   | { kind: 'decided'; decisionId: string; outcome: DecisionOutcome }
@@ -280,6 +396,20 @@ export interface Budget {
 
 export const DEFAULT_BUDGET: Budget = { tokens: 400_000, minutes: 60 }
 
+export const DEFAULT_LIMITS: DeskLimits = { slots: 4, dailyWorks: 10, budget: DEFAULT_BUDGET }
+
+/** A Policy's limits with the defaults filled in. */
+export function limitsOf(policy: Pick<PolicyBody, 'limits'>): DeskLimits {
+  return { ...DEFAULT_LIMITS, ...policy.limits, budget: { ...DEFAULT_BUDGET, ...policy.limits?.budget } }
+}
+
+/** What a Work's current Assignment has used, against its Mandate's budget. */
+export interface Spent {
+  tokens: number
+  minutes: number
+  /** When it was last read from the thread. */
+  at: number
+}
 /** What an accept grants. Immutable: a wider scope is a new Work. */
 export interface Mandate {
   askedBy: { sourceId: string; actor: SignalActor }
@@ -334,10 +464,13 @@ export interface Work {
   /** Signals its thread handed back as beyond its Mandate; each goes to the Gate once. */
   handedBack?: string[]
   ended?: { at: number; by: string; outcome: WorkEndOutcome; reason?: string }
+  /** What its current Assignment used; reset by a new Assignment (a retry gets a fresh budget). */
+  spent?: Spent
   createdAt: number
 }
 
-export type AssignmentStatus = 'pending' | 'running' | 'ended'
+/** `waiting`: accepted, waiting for a Work slot before it launches. */
+export type AssignmentStatus = 'waiting' | 'pending' | 'running' | 'ended'
 
 /** A Work bound to one Project Thread. */
 export interface Assignment {
@@ -350,6 +483,8 @@ export interface Assignment {
   startedAt?: number
   endedAt?: number
   endReason?: string
+  /** A waiting Assignment's previous thread, whose turn its launch stops first. */
+  replaces?: string
 }
 
 /** A Work following a Topic: the only thing that routes. */
@@ -423,7 +558,7 @@ export function workStage(work: Work, latest: Assignment | undefined): WorkStage
   if ((report?.kind === 'blocked' || report?.kind === 'failed') && !messageSince(work, report.at)) {
     return report.kind === 'blocked' ? 'you.blocked' : 'you.failed'
   }
-  if (!latest || latest.status === 'pending') return 'tnega.queued'
+  if (!latest || latest.status === 'pending' || latest.status === 'waiting') return 'tnega.queued'
   if (report?.kind === 'waiting' && !messageSince(work, report.at)) return 'others'
   if (latest.status === 'ended') return 'others'
   return 'tnega.working'
@@ -451,6 +586,10 @@ export interface CandidateSignal {
   at: number
   text: string
   url?: string
+  /** The owner's name for this person, from Contacts: a name only, never permission. */
+  contact?: string
+  /** The newest notes the Desk keeps about this person. */
+  memory?: string[]
   /** A Work's thread said it is beyond that Work's Mandate. */
   handedBack?: { workId: string; workTitle: string; reason: string }
   /** The person asked for it to be looked at again after the Desk set it aside. */
@@ -464,8 +603,8 @@ export interface Candidate {
   signals: CandidateSignal[]
   /** Works on this Topic, including ended ones, so the coordinator does not start a duplicate. */
   works: Array<{ id: string; title: string; stage: WorkStage }>
-  /** The Policy's written rules that are on, when a Signal is inferred: each is judged. */
-  rules?: Array<{ id: string; text: string }>
+  /** The Policy's written rules that are on, when a Signal is inferred: each is judged, with the newest notes on how it went. */
+  rules?: Array<{ id: string; text: string; memory?: string[] }>
   acceptMode?: AcceptMode
 }
 
@@ -549,7 +688,35 @@ export const DESK_EFFECTS = {
   reply: 'desk.reply',
   /** Stop the thread of a Work that was stopped. Payload: `deskId`, `workId`, `threadId`. */
   halt: 'desk.halt',
+  /** Tell the Desk's owner something in the Desk's own conversation, once. Payload: `deskId`, `text`. */
+  notify: 'desk.notify',
 } as const
+
+/** A Signal whose Gate answer a changed Policy would change. */
+export interface ReplayChange {
+  signalId: string
+  at: number
+  actor: SignalActor
+  text: string
+  topic?: { title?: string; url?: string; externalKey: string }
+  /** What the saved Policy's Gate says, and what the draft's would. */
+  before: { admitted: boolean; strength?: Strength; reason: string }
+  after: { admitted: boolean; strength?: Strength; reason: string }
+}
+
+/** Recorded Signals run through a draft Policy's Gate next to the saved one's. */
+export interface PolicyReplay {
+  since: number
+  /** Signals looked at (most recent first, up to the limit). */
+  signals: number
+  /** Gate answers that change: newly admitted, no longer admitted, or a different strength. */
+  admitted: number
+  dropped: number
+  restrengthened: number
+  changes: ReplayChange[]
+  /** Rules the draft lets act that have not earned it yet ({@link ACT_EVIDENCE}), with why. */
+  notReady: Array<{ ruleId: string; reason: string }>
+}
 
 /** The key every Desk effect uses: starts with the Desk, so two Desks never share one. */
 export function deskEffectKey(deskId: string, ...parts: readonly string[]): string {
@@ -571,6 +738,8 @@ export abstract class DeskService extends Service {
   abstract desk(deskId: string): Promise<DeskRecord | undefined>
   abstract addSource(deskId: string, input: SourceInput): Promise<SourceRecord>
   abstract sources(deskId: string): Promise<SourceRecord[]>
+  /** Every Desk's Sources, for listeners that run once in the cluster. */
+  abstract allSources(): Promise<SourceRecord[]>
   abstract policy(deskId: string): Promise<PolicyRecord>
   abstract savePolicy(deskId: string, body: PolicyBody, input: { by: string; expectedVersion?: number }): Promise<PolicyRecord>
 
@@ -622,6 +791,36 @@ export abstract class DeskService extends Service {
   abstract works(deskId: string): Promise<WorkView[]>
   abstract work(deskId: string, workId: string): Promise<WorkView | undefined>
   abstract outbox(deskId: string, workId?: string): Promise<OutboxMessage[]>
+
+  /** Runs a draft Policy's Gate over recorded Signals (default: the last week) next to the saved one's; nothing changes. */
+  abstract replayPolicy(deskId: string, body: PolicyBody, options?: { since?: number; limit?: number }): Promise<PolicyReplay>
+  /**
+   * What a Work's thread used since its Assignment started. Over its
+   * Mandate's budget, the Work reports `blocked`, asks the person, and its
+   * thread stops. Answers whether it went over just now; usage for an
+   * Assignment that is no longer the Work's running one is ignored.
+   */
+  abstract spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean>
+
+  /** Messages relayed to the owner and not answered yet, newest first (default: the last week). */
+  abstract relays(deskId: string, options?: { since?: number }): Promise<RelayView[]>
+  /**
+   * The owner answers a relayed message: `do` puts it in front of the
+   * coordinator as the owner's own request (as reassess does), `reply` posts
+   * `text` where it was asked with no Work, `ignore` sets it aside.
+   */
+  abstract answerRelay(deskId: string, signalId: string, input: { action: RelayAction; by: string; text?: string }): Promise<Disposition>
+  /** The owner's Contacts, and suggestions from recent messages. */
+  abstract contacts(deskId: string): Promise<{ contacts: Contact[]; suggestions: ContactSuggestion[] }>
+  /** Adds or replaces a Contact; an account belongs to one Contact at most. */
+  abstract saveContact(deskId: string, input: { id?: string; name: string; accounts: readonly ContactAccount[] }): Promise<Contact>
+  abstract deleteContact(deskId: string, contactId: string): Promise<void>
+
+  /** Notes, newest first: one subject's, or every subject's (up to 500). */
+  abstract memory(deskId: string, subject?: string): Promise<MemoryNote[]>
+  /** Keeps a note; past {@link MEMORY_LIMITS.perSubject} the subject's oldest goes. `signal:<id>` names the person who wrote it. */
+  abstract remember(deskId: string, input: { subject: string; text: string; by: MemoryNote['by']; workId?: string }): Promise<MemoryNote>
+  abstract forget(deskId: string, noteId: string): Promise<void>
 
   /** One pass: start Assessments, expire deadlines. */
   abstract due(): Promise<void>

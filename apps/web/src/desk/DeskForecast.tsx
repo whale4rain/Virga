@@ -10,7 +10,7 @@ type AcceptMode = DeskPolicy['body']['acceptMode']
 const MODES: ReadonlyArray<{ mode: AcceptMode; label: string; hint: string }> = [
   { mode: 'off', label: 'Off', hint: 'Only what people you allow ask for. Nothing by rule.' },
   { mode: 'observe', label: 'Watch', hint: 'Rules only record what tnega would have taken on. You review it here.' },
-  { mode: 'act', label: 'Act', hint: 'Rules may start work by themselves. Merging stays yours.' },
+  { mode: 'act', label: 'Act', hint: 'Rules you let act start work by themselves. Merging stays yours.' },
 ]
 
 /** Save a new accept mode on top of the current Policy. */
@@ -95,8 +95,8 @@ export function DeskForecast({ data }: { data: DeskData }) {
                 <span style={{ fontWeight: 500 }}>{rule.id}</span>
                 <span className="desk-row-line">{rule.text}</span>
               </div>
-              <span className={`desk-pill${!rule.enabled ? '' : policy.body.acceptMode === 'act' ? ' ok' : ' warn'}`}>
-                {!rule.enabled ? 'Off' : policy.body.acceptMode === 'act' ? 'Acts on its own' : policy.body.acceptMode === 'observe' ? 'Watching' : 'Paused'}
+              <span className={`desk-pill${!rule.enabled ? '' : policy.body.acceptMode === 'act' && rule.act ? ' ok' : ' warn'}`}>
+                {!rule.enabled ? 'Off' : policy.body.acceptMode === 'act' && rule.act ? 'Acts on its own' : policy.body.acceptMode === 'off' ? 'Paused' : 'Watching'}
               </span>
               <div className="meta" style={{ gridColumn: '1 / -1' }}>
                 {total > 0 && <span className="desk-bar" aria-hidden>{cells.map((cell, index) => <span key={index} className={cell} />)}</span>}

@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.spyOn(api, 'desk').mockResolvedValue(snapshot)
   vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [asking] })
   vi.spyOn(api, 'deskForecast').mockResolvedValue(forecast)
+  vi.spyOn(api, 'deskRelays').mockResolvedValue({ relays: [] })
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -92,6 +93,51 @@ it('saves who may ask as a new version of the rules', async () => {
   }, 4))
 })
 
+it('lets a rule start work by itself, sets limits, and checks the change against recent messages first', async () => {
+  const replay = vi.spyOn(api, 'deskReplayPolicy').mockResolvedValue({ replay: {
+    since: 0, signals: 12, admitted: 0, dropped: 0, restrengthened: 0, changes: [],
+    notReady: [{ ruleId: 'flaky', reason: 'only 1 of its forecasts were reviewed; 3 are needed' }],
+  } })
+  const save = vi.spyOn(api, 'deskSavePolicy').mockRejectedValue(new ApiError(400, 'not yet: rule flaky: only 1 of its forecasts were reviewed; 3 are needed'))
+  show({ page: 'rules' })
+  fireEvent.click(await screen.findByLabelText('Starts work by itself'))
+  fireEvent.change(screen.getByLabelText('Works running at once'), { target: { value: '2' } })
+  expect(screen.getByText(/2 changes\. Saving makes version 5/)).toBeTruthy()
+  const body = {
+    acceptMode: 'observe', rules: [{ id: 'flaky', text: 'Fix flaky tests', enabled: true, act: true }], sources: { 'src-1': { allowed: ['alice'], bots: [] } }, limits: { slots: 2 },
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Check against recent messages' }))
+  await waitFor(() => expect(replay).toHaveBeenCalledWith(body))
+  expect(await screen.findByText('Of 12 recent messages, none would be handled differently.')).toBeTruthy()
+  expect(screen.getByText(/Rule flaky cannot start work by itself yet: only 1 of its forecasts were reviewed/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Save as version 5' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith(body, 4))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+})
+
+it('shows a message for you on Today, and answers it with a reply', async () => {
+  vi.spyOn(api, 'deskRelays').mockResolvedValue({ relays: [{ signalId: 'sig-9', at: Date.now(), actor: { id: 'U0DANA', name: 'dana', bot: false }, contact: 'Dana Lee', text: 'can someone renew the staging cert?', sourceKind: 'slack', sourceName: 'acme', topic: { externalKey: 'thread/C1/1', title: 'Thread in C1' } }] })
+  const answer = vi.spyOn(api, 'deskAnswerRelay').mockResolvedValue({ ok: true, disposition: { kind: 'filtered', reason: 'not_allowed' } })
+  show({ page: 'today' })
+  expect(await screen.findByText('Dana Lee · Slack, Thread in C1')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Do it and reply: Dana Lee · Slack, Thread in C1' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Just reply: Dana Lee · Slack, Thread in C1' }))
+  fireEvent.change(screen.getByLabelText('Your reply'), { target: { value: 'On it tomorrow.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+  await waitFor(() => expect(answer).toHaveBeenCalledWith('sig-9', 'reply', 'On it tomorrow.'))
+  await waitFor(() => expect(screen.queryByText('Messages for you')).toBeNull())
+})
+
+it('links a suggested person, and says names give no permission', async () => {
+  vi.spyOn(api, 'deskContacts').mockResolvedValue({ contacts: [], suggestions: [{ name: 'Dana', accounts: [{ sourceId: 'src-1', actorId: 'dana', sourceKind: 'github', sourceName: 'acme/app' }, { sourceId: 'src-2', actorId: 'U0DANA', sourceKind: 'slack', sourceName: 'acme' }] }] })
+  vi.spyOn(api, 'deskMemory').mockResolvedValue({ notes: [] })
+  const save = vi.spyOn(api, 'deskSaveContact').mockResolvedValue({ contact: { id: 'c1', name: 'Dana', accounts: [] } })
+  show({ page: 'people' })
+  expect(await screen.findByText(/who may ask is set in Rules/)).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'Link as Dana' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ name: 'Dana', accounts: [{ sourceId: 'src-1', actorId: 'dana' }, { sourceId: 'src-2', actorId: 'U0DANA' }] }))
+})
+
 it('says so on a host without a Desk, and never asks for one', () => {
   show({ page: 'today' }, { signIn: false, desk: false })
   expect(screen.getByRole('heading', { name: 'The Desk is not on here' })).toBeTruthy()
@@ -111,6 +157,23 @@ it('adds a Slack Source with its signing secret, and says how to point Slack at 
   fireEvent.click(screen.getByRole('button', { name: 'Add' }))
   await waitFor(() => expect(add).toHaveBeenCalledWith('slack', { teamId: 'T0001', botUserId: 'U0BOT', label: 'acme' }, 's3cret'))
   expect(await screen.findByText(/Set it as the Request URL under Event Subscriptions/)).toBeTruthy()
+  expect(screen.queryByText(/It is shown once/)).toBeNull()
+})
+
+it('adds a Feishu Source on a long connection, with no webhook secrets', async () => {
+  vi.spyOn(api, 'desk').mockResolvedValue({ ...snapshot, kinds: [{ kind: 'github', title: 'GitHub', hookSecret: 'generated' }, { kind: 'feishu', title: 'Feishu', hookSecret: 'given' }] })
+  const add = vi.spyOn(api, 'deskAddSource').mockResolvedValue({ source: { id: 'src-3', kind: 'feishu', name: 'cli_a1', config: { appId: 'cli_a1', botOpenId: 'ou_bot', connection: 'long' }, enabled: true, createdAt: 2, hookPath: '/hooks/ghi' }, hookSecret: 'unused' })
+  show({ page: 'sources' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a source' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Feishu' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Long connection' }))
+  expect(screen.queryByLabelText('Encrypt Key')).toBeNull()
+  expect(screen.queryByLabelText('Verification Token')).toBeNull()
+  fireEvent.change(screen.getByLabelText('App id'), { target: { value: 'cli_a1' } })
+  fireEvent.change(screen.getByLabelText("The bot's open id"), { target: { value: 'ou_bot' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(add).toHaveBeenCalledWith('feishu', { appId: 'cli_a1', botOpenId: 'ou_bot', connection: 'long' }, undefined))
+  expect(await screen.findByText(/It connects within a minute/)).toBeTruthy()
   expect(screen.queryByText(/It is shown once/)).toBeNull()
 })
 

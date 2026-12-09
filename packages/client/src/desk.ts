@@ -57,6 +57,7 @@ export interface DeskWork {
     policyVersion: number
     /** The Desk's owner had it taken up after it was set aside. */
     grantedBy?: string
+    budget?: { tokens: number; minutes: number }
   }
   origin: { signalId: string; topicId: string }
   inputs: DeskInput[]
@@ -64,6 +65,8 @@ export interface DeskWork {
   latestReport?: DeskReport
   delivery?: { error: string; at: number }
   ended?: { at: number; by: string; outcome: 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'; reason?: string }
+  /** What its current run used, against the Mandate's budget. */
+  spent?: { tokens: number; minutes: number; at: number }
   createdAt: number
 }
 
@@ -78,7 +81,8 @@ export interface DeskFollow {
 export interface DeskAssignment {
   id: string
   threadId?: string
-  status: 'pending' | 'running' | 'ended'
+  /** `waiting`: accepted, for a free slot. */
+  status: 'pending' | 'waiting' | 'running' | 'ended'
 }
 
 export interface DeskWorkView {
@@ -123,16 +127,88 @@ export interface DeskPolicy {
   hash: string
   body: {
     acceptMode: 'off' | 'observe' | 'act'
-    rules: Array<{ id: string; text: string; enabled: boolean }>
+    /** `act`: in Act mode, work the rule grants starts by itself (needs reviewed forecasts first). */
+    rules: Array<{ id: string; text: string; enabled: boolean; act?: boolean }>
     sources: Readonly<Record<string, { allowed: string[]; bots: string[]; admission?: DeskAdmissionRule[] }>>
+    /** Older servers leave it out; the defaults are {@link DESK_DEFAULT_LIMITS}. */
+    limits?: Partial<DeskLimits>
   }
   savedBy: string
   savedAt: number
 }
 
+/** How much the Desk takes on at once, per day, and per Work. */
+export interface DeskLimits {
+  /** Works running at once; one more is kept for work a person asked for. */
+  slots: number
+  /** Works rules may start by themselves in 24 hours. */
+  dailyWorks: number
+  budget: { tokens: number; minutes: number }
+}
+
+export const DESK_DEFAULT_LIMITS: DeskLimits = { slots: 4, dailyWorks: 10, budget: { tokens: 400_000, minutes: 60 } }
+
+/** How many forecasts of a rule must be reviewed, and how many right, before it may act. */
+export const DESK_ACT_EVIDENCE = { reviewed: 3, rightShare: 0.8 } as const
+
+/** `POST /api/desk/policy/replay`: how a draft Policy's Gate would have answered recorded messages. */
+export interface DeskPolicyReplay {
+  since: number
+  signals: number
+  admitted: number
+  dropped: number
+  restrengthened: number
+  changes: Array<{
+    signalId: string
+    at: number
+    actor: DeskActor
+    text: string
+    topic?: { title?: string; url?: string; externalKey: string }
+    before: { admitted: boolean; strength?: 'explicit' | 'inferred'; reason: string }
+    after: { admitted: boolean; strength?: 'explicit' | 'inferred'; reason: string }
+  }>
+  notReady: Array<{ ruleId: string; reason: string }>
+}
+
+/** `GET /api/desk/relays`: someone who may not ask addressed tnega; the owner decides. */
+export interface DeskRelay {
+  signalId: string
+  at: number
+  actor: DeskActor
+  /** The owner's name for this person, from Contacts. */
+  contact?: string
+  text: string
+  url?: string
+  topic?: { title?: string; url?: string; externalKey: string }
+  sourceKind: string
+  sourceName: string
+}
+
+/** A note the Desk keeps about a person (`contact:<id>`, `account:<source>:<id>`) or a rule (`rule:<id>`). */
+export interface DeskMemoryNote {
+  id: string
+  subject: string
+  text: string
+  by: 'desk' | 'coordinator' | 'owner'
+  at: number
+  workId?: string
+}
+
+/** A person the owner knows across Sources: a name to show, never permission. */
+export interface DeskContact {
+  id: string
+  name: string
+  accounts: Array<{ sourceId: string; actorId: string }>
+}
+
+export interface DeskContactSuggestion {
+  name: string
+  accounts: Array<{ sourceId: string; actorId: string; actorName?: string; sourceKind: string; sourceName: string }>
+}
+
 /** Where a Signal went (`POST /api/desk/signals/:id/reassess` answers the new one). */
 export type DeskDisposition =
-  | { kind: 'filtered'; reason: string }
+  | { kind: 'filtered'; reason: string; relay?: { action: 'reply' | 'ignore'; by: string; at: number } }
   | { kind: 'queued'; strength: 'explicit' | 'inferred'; handedBack?: { workId: string; reason: string }; reassessedBy?: string }
   | { kind: 'fanned-out'; workIds: string[] }
   | { kind: 'decided'; decisionId: string; outcome: 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast' }

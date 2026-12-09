@@ -30,6 +30,20 @@ interface Field {
   optional?: boolean
   /** A credential: typed hidden, like the signing secret. */
   secret?: boolean
+  /** Only asked for when the Source takes webhooks. */
+  webhookOnly?: boolean
+}
+
+/** A kind that can also hold a connection instead of taking webhooks: what the choice is called and needs. */
+const CONNECTIONS: Record<string, { value: string; label: string; note: string }> = {
+  slack: { value: 'socket', label: 'Socket Mode', note: 'For a server with no public address. Turn on Socket Mode in the Slack app, and save an app-level token (xapp-…, scope connections:write) in this folder\'s secrets as SLACK_APP_TOKEN.' },
+  feishu: { value: 'long', label: 'Long connection', note: 'For a server with no public address. Choose "Receive events through persistent connection" in the app\'s Events and callbacks; the App Secret in this folder\'s secrets (FEISHU_APP_SECRET) opens it.' },
+}
+
+/** The connection a Source holds, when it holds one. */
+export function connectionOf(source: DeskSource): string | undefined {
+  const connection = source.config.connection
+  return typeof connection === 'string' ? CONNECTIONS[source.kind]?.label : undefined
 }
 
 /** What each kind asks for when it is added; `secret` is the platform's own signing secret, never shown again. */
@@ -54,7 +68,7 @@ const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> 
     fields: [
       { key: 'appId', label: 'App id', placeholder: 'cli_a1b2c3', pattern: 'cli_[A-Za-z0-9]+' },
       { key: 'botOpenId', label: "The bot's open id", placeholder: 'ou_…', pattern: 'ou_[A-Za-z0-9]+' },
-      { key: 'verificationToken', label: 'Verification Token', placeholder: 'from Events and callbacks', secret: true },
+      { key: 'verificationToken', label: 'Verification Token', placeholder: 'from Events and callbacks', secret: true, webhookOnly: true },
       { key: 'label', label: 'Name', placeholder: 'acme', optional: true },
     ],
     secret: 'Encrypt Key',
@@ -63,7 +77,8 @@ const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> 
 }
 
 /** What to do on the platform once a Source is added. */
-function setupSteps(kind: string): string {
+function setupSteps(kind: string, connected: boolean): string {
+  if (connected) return `It connects within a minute; the Source's card says so. Then say who may ask in Rules (${kind === 'slack' ? 'Slack user ids, U…' : 'Feishu open ids, ou_…'}).`
   if (kind === 'slack') return 'Set it as the Request URL under Event Subscriptions, and subscribe the bot to app_mention, message.channels, message.groups and message.im. Then say who may ask in Rules (Slack user ids, U…).'
   if (kind === 'feishu') return 'Set it as the Request URL under Events and callbacks, and add the event im.message.receive_v1. Then say who may ask in Rules (Feishu open ids, ou_…).'
   return 'Send issue comments, issues, pull requests, reviews and review comments, check runs and check suites. Then say who may ask in Rules.'
@@ -79,6 +94,7 @@ export function DeskSources({ data }: { data: DeskData }) {
   const [adding, setAdding] = useState<string | undefined>()
   const [values, setValues] = useState<Record<string, string>>({})
   const [secret, setSecret] = useState('')
+  const [connected, setConnected] = useState(false)
   const [added, setAdded] = useState<{ source: DeskSource; secret?: string } | undefined>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
@@ -102,15 +118,20 @@ export function DeskSources({ data }: { data: DeskData }) {
     setAdding(kind)
     setValues({})
     setSecret('')
+    setConnected(false)
   }
 
+  const holding = connected && adding !== undefined && CONNECTIONS[adding] !== undefined
   const add = (kind: string) => run(async () => {
     const config: Record<string, string> = {}
     for (const field of FORMS[kind]?.fields ?? []) {
+      if (holding && field.webhookOnly) continue
       const value = (values[field.key] ?? '').trim()
       if (value) config[field.key] = field.key === 'account' ? value.replace(/^@/, '') : value
     }
-    const result = await api.deskAddSource(kind, config, FORMS[kind]?.secret ? secret.trim() : undefined)
+    const connection = holding ? CONNECTIONS[kind]?.value : undefined
+    if (connection) config.connection = connection
+    const result = await api.deskAddSource(kind, config, FORMS[kind]?.secret && !holding ? secret.trim() : undefined)
     setAdded({ source: result.source, ...(result.hookSecret ? { secret: result.hookSecret } : {}) })
     open(undefined)
   })
@@ -130,9 +151,9 @@ export function DeskSources({ data }: { data: DeskData }) {
         <div className="desk-notice ok" role="status">
           <div className="grow">
             <strong>Added {added.source.name}. Point {KIND_TITLE[added.source.kind] ?? added.source.kind} here:</strong>
-            {added.source.hookPath && <span className="desk-secret">{origin}{added.source.hookPath}</span>}
-            {added.secret && <><span>with this secret. It is shown once:</span><span className="desk-secret">{added.secret}</span></>}
-            <span className="meta">{setupSteps(added.source.kind)}</span>
+            {added.source.hookPath && !connectionOf(added.source) && <span className="desk-secret">{origin}{added.source.hookPath}</span>}
+            {added.secret && !connectionOf(added.source) && <><span>with this secret. It is shown once:</span><span className="desk-secret">{added.secret}</span></>}
+            <span className="meta">{setupSteps(added.source.kind, connectionOf(added.source) !== undefined)}</span>
           </div>
           <button type="button" className="desk-btn small" onClick={() => setAdded(undefined)}>Done</button>
         </div>
@@ -150,8 +171,14 @@ export function DeskSources({ data }: { data: DeskData }) {
               </div>
             )}
           </div>
+          {CONNECTIONS[adding] && (
+            <div className="desk-seg" role="radiogroup" aria-label="How it hears">
+              <button type="button" role="radio" aria-checked={!connected} onClick={() => setConnected(false)}>Webhooks</button>
+              <button type="button" role="radio" aria-checked={connected} onClick={() => setConnected(true)}>{CONNECTIONS[adding].label}</button>
+            </div>
+          )}
           <div className="desk-form-grid">
-            {form.fields.map(field => (
+            {form.fields.filter(field => !(holding && field.webhookOnly)).map(field => (
               <label key={field.key}>{field.label}{field.optional ? ' (optional)' : ''}
                 <input className="desk-field" value={values[field.key] ?? ''} placeholder={field.placeholder} required={!field.optional}
                   {...(field.secret ? { type: 'password', autoComplete: 'off' } : {})}
@@ -159,13 +186,13 @@ export function DeskSources({ data }: { data: DeskData }) {
                   onChange={event => { const value = event.target.value; setValues(current => ({ ...current, [field.key]: value })) }} />
               </label>
             ))}
-            {form.secret && (
+            {form.secret && !holding && (
               <label>{form.secret}
                 <input className="desk-field" type="password" autoComplete="off" value={secret} required onChange={event => setSecret(event.target.value)} />
               </label>
             )}
           </div>
-          <p className="meta">{form.note}</p>
+          <p className="meta">{holding ? CONNECTIONS[adding]?.note : form.note}</p>
           <div className="desk-actions">
             <button type="submit" className="desk-btn primary" disabled={busy}>Add</button>
             <button type="button" className="desk-btn quiet" onClick={() => open(undefined)}>Cancel</button>
@@ -187,7 +214,9 @@ export function DeskSources({ data }: { data: DeskData }) {
               </div>
               <div className="desk-listen">{listensTo(source).map(entry => <span key={entry}>{entry}</span>)}</div>
               <div className="meta">{allowed.length === 0 ? 'Nobody may ask yet: add people in Rules.' : `Who can ask: ${allowed.join(', ')}`}{part?.bots.length ? ` · bots: ${part.bots.join(', ')}` : ''}</div>
-              {source.hookPath && <div className="meta">Webhook <span className="mono desk-wrap">{origin}{source.hookPath}</span></div>}
+              {connectionOf(source)
+                ? <div className="meta">Over {connectionOf(source)}</div>
+                : source.hookPath && <div className="meta">Webhook <span className="mono desk-wrap">{origin}{source.hookPath}</span></div>}
               <div className="desk-actions">
                 <a className="desk-btn" href="#desk/rules">Who can ask</a>
                 <button type="button" className="desk-btn quiet" disabled={busy} onClick={() => void run(async () => { await api.deskSetSource(source.id, { enabled: !source.enabled }) })}>

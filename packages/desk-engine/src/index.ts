@@ -1,15 +1,26 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import {
-  DEFAULT_BUDGET,
+  limitsOf,
   DESK_EFFECTS,
   DeskError,
   DeskService,
   deskEffectKey,
   stageGroup,
   workStage,
+  type Assignment,
   type Candidate,
   type CandidateSignal,
+  type Contact,
+  type ContactAccount,
+  type ContactSuggestion,
+  type RelayAction,
+  type RelayView,
+  type MemoryNote,
+  MEMORY_LIMITS,
+  personSubject,
+  personSubjects,
+  ruleSubject,
   type Decision,
   type DeskRecord,
   type Disposition,
@@ -26,6 +37,7 @@ import {
   type OutboxPurpose,
   type PolicyBody,
   type PolicyRecord,
+  type PolicyReplay,
   type ReceiveResult,
   type Report,
   type RouteDecision,
@@ -41,7 +53,9 @@ import {
   type WebhookAnswer,
   type WorkView,
 } from '@virga/desk'
-import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
+import { DEFAULT_POLICY, acceptsInferred, actingRules, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
+import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules } from './act.js'
+import { contactName, contactSuggestions, relayable, relayView, withContact } from './relay.js'
 import type { DeskTx } from '@virga/desk-store'
 import type { EffectService } from '@tnega/effects'
 import type { SourcesService } from '@virga/sources'
@@ -80,6 +94,8 @@ const REPLY_FAILURES_BEFORE_SKIP = 3
 const SEND_LEASE_MS = 2 * 60_000
 /** The Forecast page shows the last week by default: what a week of Observe would have done. */
 const FORECAST_WINDOW_MS = 7 * 24 * 60 * 60_000
+/** How far back messages suggest Contacts. */
+const CONTACT_SUGGESTION_WINDOW_MS = 30 * 24 * 60 * 60_000
 /** The most forecasts one summary counts: far above a week of a busy repository. */
 const FORECAST_SUMMARY_MAX = 5_000
 
@@ -182,7 +198,9 @@ class DeskEngine extends DeskService {
     const name = kind.name(config)
     const given = kind.webhooks && kind.hookSecret === 'given'
     const secret = input.secret?.trim()
-    if (given && !secret) throw new DeskError(`a ${kind.title} Source needs the platform's signing secret`, 'DESK_INVALID')
+    // A Source that holds a connection (Socket Mode) gets no webhooks, so needs no signing secret.
+    const listening = kind.listens?.(config) === true
+    if (given && !secret && !listening) throw new DeskError(`a ${kind.title} Source needs the platform's signing secret`, 'DESK_INVALID')
     if (!given && input.secret !== undefined) throw new DeskError(`a ${kind.title} Source makes its own secret`, 'DESK_INVALID')
     return await this.store.atomic(deskId, async tx => {
       await this.requireDesk(tx)
@@ -199,6 +217,10 @@ class DeskEngine extends DeskService {
 
   async sources(deskId: string): Promise<SourceRecord[]> {
     return await this.store.atomic(deskId, tx => tx.sources(), { lock: false })
+  }
+
+  async allSources(): Promise<SourceRecord[]> {
+    return await this.store.allSources()
   }
 
   async policy(deskId: string): Promise<PolicyRecord> {
@@ -221,6 +243,9 @@ class DeskEngine extends DeskService {
       if (input.expectedVersion !== undefined && input.expectedVersion !== version) {
         throw new DeskError(`the Policy is at version ${version}, not ${input.expectedVersion}`, 'DESK_CONFLICT')
       }
+      // A rule starts work by itself only after its forecasts were reviewed right.
+      const notReady = await rulesNotReady(tx, current?.body, normal, this.now(), FORECAST_SUMMARY_MAX)
+      if (notReady.length) throw new DeskError(`not yet: ${notReady.map(entry => `rule ${entry.ruleId}: ${entry.reason}`).join('; ')}`, 'DESK_INVALID')
       const record: PolicyRecord = { deskId, version: version + 1, hash: policyHash(normal), body: normal, savedBy: input.by, savedAt: this.now() }
       await tx.putPolicy(record)
       // Saving the same Policy again is a new version, but nothing changed for Works or waiting requests.
@@ -483,6 +508,7 @@ class DeskEngine extends DeskService {
     const assessment = topic.assessment
     if (!assessment) return undefined
     const source = await tx.source(topic.sourceId)
+    const contacts = (await tx.desk())?.contacts
     const signals: CandidateSignal[] = []
     for (const signalId of assessment.signalIds) {
       const signal = await tx.signal(signalId)
@@ -493,8 +519,12 @@ class DeskEngine extends DeskService {
         const from = await tx.work(disposition.handedBack.workId)
         handedBack = { workId: disposition.handedBack.workId, workTitle: from?.title ?? disposition.handedBack.workId, reason: disposition.handedBack.reason }
       }
+      const contact = contactName(contacts, signal.sourceId, signal.actor.id)
+      const memory = (await tx.memory({ subjects: personSubjects(contacts, signal.sourceId, signal.actor.id), limit: MEMORY_LIMITS.shown })).map(note => note.text)
       signals.push({
+        ...(memory.length ? { memory } : {}),
         signalId, strength: disposition.strength, actor: signal.actor, at: signal.at, text: signal.body.text,
+        ...(contact ? { contact } : {}),
         ...(handedBack ? { handedBack } : {}),
         ...(disposition.reassessedBy ? { reassessed: true } : {}),
         ...(signal.addressed ? { addressed: signal.addressed } : {}),
@@ -517,7 +547,12 @@ class DeskEngine extends DeskService {
 
   private async rulesFor(tx: DeskTx): Promise<Pick<Candidate, 'rules' | 'acceptMode'>> {
     const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
-    return { rules: policy.rules.filter(rule => rule.enabled).map(rule => ({ id: rule.id, text: rule.text })), acceptMode: policy.acceptMode }
+    const rules: NonNullable<Candidate['rules']> = []
+    for (const rule of policy.rules.filter(entry => entry.enabled)) {
+      const memory = (await tx.memory({ subjects: [ruleSubject(rule.id)], limit: MEMORY_LIMITS.shown })).map(note => note.text)
+      rules.push({ id: rule.id, text: rule.text, ...(memory.length ? { memory } : {}) })
+    }
+    return { rules, acceptMode: policy.acceptMode }
   }
 
   async candidateDelivered(deskId: string, assessmentId: string): Promise<void> {
@@ -572,14 +607,27 @@ class DeskEngine extends DeskService {
       if (disposition.strength === 'inferred' && rules.length === 0) {
         throw new DeskError('an inferred request is accepted only under a written rule: judge the rules and name one that applies', 'DESK_INVALID')
       }
-      if (disposition.strength === 'inferred' && !acceptsInferred(policy.body.acceptMode)) {
-        // Outside Act mode, proactive work is only recorded as what it would have done.
+      // Proactive work starts only under a rule allowed to act, in Act mode, within the daily limit;
+      // otherwise it is recorded as what it would have done. One the owner had looked at again
+      // (reassess) needs Act mode and an applying rule, as before rules could act on their own.
+      const inferred = disposition.strength === 'inferred'
+      const byOwner = disposition.reassessedBy !== undefined
+      const acting = !inferred ? [] : byOwner ? (acceptsInferred(policy.body.acceptMode) ? rules : []) : actingRules(policy.body, rules)
+      const limits = limitsOf(policy.body)
+      const capped = inferred && !byOwner && acting.length > 0 && await startedByRules(tx, this.now()) >= limits.dailyWorks
+      if (inferred && (acting.length === 0 || capped)) {
         decision.outcome = 'forecast'
         decision.would = { title: input.title.trim(), scope: input.scope.trim() }
+        if (capped) decision.reason = `${decision.reason} (not started: rules already started ${limits.dailyWorks} Works in the last day)`
       } else {
-        const work = await this.accept(tx, policy, signal, topic, disposition.strength, input, disposition.reassessedBy, disposition.strength === 'inferred' ? rules : [])
+        const work = await this.accept(tx, policy, signal, topic, disposition.strength, input, disposition.reassessedBy, acting)
         workId = work.id
         decision.workId = work.id
+        if (inferred && !byOwner) {
+          // Started by itself: the owner hears it once, in the Desk's conversation.
+          const named = acting.map(id => policy.body.rules.find(rule => rule.id === id)?.text ?? id).join('; ')
+          await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', work.id), payload: { deskId: tx.deskId, text: `Started by itself: "${work.title}", under your rule: ${named}.` } })
+        }
       }
     } else if (input.outcome === 'stop') {
       const follows = await tx.follows([topic.id])
@@ -605,7 +653,7 @@ class DeskEngine extends DeskService {
       id: randomUUID(), deskId: tx.deskId, title: input.title.trim(),
       mandate: {
         askedBy: { sourceId: signal.sourceId, actor: signal.actor }, topicId: topic.id, strength, scope: input.scope.trim(),
-        rules, policyVersion: policy.version, budget: DEFAULT_BUDGET, ...(grantedBy ? { grantedBy } : {}),
+        rules, policyVersion: policy.version, budget: limitsOf(policy.body).budget, ...(grantedBy ? { grantedBy } : {}),
       },
       origin: { signalId: signal.id, signalIds: [signal.id], topicId: topic.id },
       replyPaths: [...topic.replyPaths],
@@ -632,11 +680,35 @@ class DeskEngine extends DeskService {
       previous.endReason = 'replaced'
       await tx.putAssignment(previous)
     }
-    const assignment = { id: randomUUID(), deskId: tx.deskId, workId: work.id, status: 'pending' as const, createdAt: this.now() }
+    const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
+    const free = await slotFree(tx, limits, work)
+    // A waiting one keeps the turn it replaces, so its own launch stops that turn first (see above).
+    const assignment: Assignment = { id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now(), ...(!free && replaces ? { replaces } : {}) }
     delete work.delivery
+    // A new Assignment gets a fresh budget.
+    delete work.spent
     await tx.putWork(work)
     await tx.putAssignment(assignment)
-    await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id, ...(replaces ? { replaces } : {}) } })
+    if (free) {
+      await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id, ...(replaces ? { replaces } : {}) } })
+    } else if (replaces) {
+      // It waits for a slot: the turn it replaces stops now instead of running on. The halt
+      // skips the thread once a newer run of this Work launched (desk-threads), so it cannot
+      // stop that run if a slot frees first.
+      await tx.enqueue({ kind: DESK_EFFECTS.halt, key: deskEffectKey(tx.deskId, 'halt', assignment.id), payload: { deskId: tx.deskId, workId: work.id, threadId: replaces } })
+    }
+  }
+
+  /** Launches Assignments that waited for a slot, as slots free up. */
+  private async fillSlots(tx: DeskTx): Promise<void> {
+    const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
+    for (const { work, assignment } of await launchable(tx, limits)) {
+      const replaces = assignment.replaces
+      assignment.status = 'pending'
+      delete assignment.replaces
+      await tx.putAssignment(assignment)
+      await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id, ...(replaces ? { replaces } : {}) } })
+    }
   }
 
   private async addInput(tx: DeskTx, work: Work, input: { kind: 'signal' | 'note' | 'notice'; signalId?: string; text: string }): Promise<void> {
@@ -928,6 +1000,14 @@ class DeskEngine extends DeskService {
 
   private async end(tx: DeskTx, work: Work, input: { by: string; outcome: NonNullable<Work['ended']>['outcome']; reason?: string }): Promise<void> {
     work.ended = { at: this.now(), by: input.by, outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}) }
+    // What the Desk keeps of it: for the person who asked, with the report, and for each rule it
+    // was taken on under, without it: a rule's notes are only the date, title and outcome, so text
+    // from outside or from a thread cannot widen what the rule covers.
+    const day = new Date(this.now()).toISOString().slice(0, 10)
+    const outcome = `${day}: "${work.title}" ${input.outcome}${input.reason ? ` (${input.reason})` : ''}`
+    const contacts = (await tx.desk())?.contacts
+    await this.noteIn(tx, { subject: personSubject(contacts, work.mandate.askedBy.sourceId, work.mandate.askedBy.actor.id), text: `${outcome}${work.latestReport?.kind === 'ready' ? `. Its report: ${work.latestReport.text}` : ''}`, by: 'desk', workId: work.id })
+    for (const ruleId of work.mandate.rules) await this.noteIn(tx, { subject: ruleSubject(ruleId), text: `${day}: "${work.title}" ${input.outcome}`, by: 'desk', workId: work.id })
     delete work.ask
     await tx.putWork(work)
     for (const assignment of await tx.assignmentsOf(work.id)) {
@@ -1018,6 +1098,12 @@ class DeskEngine extends DeskService {
       // The person's message answers the Work's open question.
       if (input.from === 'person') delete work.ask
       if (!work.ended) {
+        // Stopped over its budget: the person's answer runs it again with a fresh one.
+        const latest = (await tx.assignmentsOf(work.id)).at(-1)
+        if (input.from === 'person' && latest?.status === 'ended' && latest.endReason === 'budget') {
+          delete work.latestReport
+          await this.startAssignment(tx, work)
+        }
         await this.addInput(tx, work, { kind: 'note', text: body })
         return await this.view(tx, work)
       }
@@ -1035,24 +1121,141 @@ class DeskEngine extends DeskService {
   }
 
   async reassess(deskId: string, signalId: string, by: string): Promise<Disposition> {
-    const disposition = await this.store.atomic(deskId, async tx => {
+    const disposition = await this.store.atomic(deskId, tx => this.reassessIn(tx, signalId, by))
+    this.kick()
+    return disposition
+  }
+
+  private async reassessIn(tx: DeskTx, signalId: string, by: string): Promise<Disposition> {
+    const signal = await tx.signal(signalId)
+    if (!signal) throw new DeskError(`no Signal ${signalId}`, 'DESK_NOT_FOUND')
+    const current = await tx.disposition(signalId)
+    const settled = current?.kind === 'filtered'
+      || (current?.kind === 'decided' && (current.outcome === 'ignore' || current.outcome === 'unavailable' || current.outcome === 'forecast'))
+    if (!settled) throw new DeskError(`signal ${signalId} is not set aside: it is ${current?.kind ?? 'unknown'}`, 'DESK_INVALID')
+    const primary = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
+    if (!primary) throw new DeskError(`signal ${signalId} has no Topic`, 'DESK_INVALID')
+    // The person asked: an explicit request, whoever wrote it.
+    primary.queued.push({ signalId, strength: 'explicit', expiries: 0 })
+    await tx.putTopic(primary)
+    const next: Disposition = { kind: 'queued', strength: 'explicit', reassessedBy: by }
+    await tx.putDisposition(signalId, next)
+    return next
+  }
+
+  async relays(deskId: string, options: { since?: number } = {}): Promise<RelayView[]> {
+    const since = options.since ?? this.now() - FORECAST_WINDOW_MS
+    return await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      const out: RelayView[] = []
+      for (const signal of await tx.relaySignals({ since, limit: 200 })) {
+        if (!relayable(signal, await tx.disposition(signal.id))) continue
+        const topic = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
+        out.push(relayView(signal, topic, await tx.source(signal.sourceId), desk.contacts))
+      }
+      return out
+    }, { lock: false })
+  }
+
+  async answerRelay(deskId: string, signalId: string, input: { action: RelayAction; by: string; text?: string }): Promise<Disposition> {
+    const checked = await this.store.atomic(deskId, async tx => {
       const signal = await tx.signal(signalId)
       if (!signal) throw new DeskError(`no Signal ${signalId}`, 'DESK_NOT_FOUND')
-      const current = await tx.disposition(signalId)
-      const settled = current?.kind === 'filtered'
-        || (current?.kind === 'decided' && (current.outcome === 'ignore' || current.outcome === 'unavailable' || current.outcome === 'forecast'))
-      if (!settled) throw new DeskError(`signal ${signalId} is not set aside: it is ${current?.kind ?? 'unknown'}`, 'DESK_INVALID')
-      const primary = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
-      if (!primary) throw new DeskError(`signal ${signalId} has no Topic`, 'DESK_INVALID')
-      // The person asked: an explicit request, whoever wrote it.
-      primary.queued.push({ signalId, strength: 'explicit', expiries: 0 })
-      await tx.putTopic(primary)
-      const next: Disposition = { kind: 'queued', strength: 'explicit', reassessedBy: by }
+      const disposition = await tx.disposition(signalId)
+      if (disposition?.kind === 'filtered' && disposition.relay) throw new DeskError(`signal ${signalId} was already answered`, 'DESK_CONFLICT')
+      if (!relayable(signal, disposition) || disposition?.kind !== 'filtered') throw new DeskError(`signal ${signalId} is not a message waiting for you`, 'DESK_INVALID')
+      // Do it and reply: the owner's own request, through the coordinator, in this same transaction.
+      if (input.action === 'do') return await this.reassessIn(tx, signalId, input.by)
+      if (input.action === 'reply') {
+        const text = input.text?.trim()
+        if (!text) throw new DeskError('a reply needs text', 'DESK_INVALID')
+        const topic = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
+        if (!topic || !await this.queueReply(tx, undefined, topic, 'answer', text)) throw new DeskError('there is nowhere to reply to this message', 'DESK_INVALID')
+      }
+      const next: Disposition = { kind: 'filtered', reason: disposition.reason, relay: { action: input.action, by: input.by, at: this.now() } }
       await tx.putDisposition(signalId, next)
       return next
     })
     this.kick()
-    return disposition
+    return checked
+  }
+
+  async contacts(deskId: string): Promise<{ contacts: Contact[]; suggestions: ContactSuggestion[] }> {
+    return await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      const signals = await tx.signals({ since: this.now() - CONTACT_SUGGESTION_WINDOW_MS, limit: 1_000 })
+      return { contacts: desk.contacts ?? [], suggestions: contactSuggestions(desk.contacts, signals, await tx.sources()) }
+    }, { lock: false })
+  }
+
+  async saveContact(deskId: string, input: { id?: string; name: string; accounts: readonly ContactAccount[] }): Promise<Contact> {
+    return await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      if (input.id && !(desk.contacts ?? []).some(entry => entry.id === input.id)) throw new DeskError(`no Contact ${input.id}`, 'DESK_NOT_FOUND')
+      const { contacts, contact } = withContact(desk, await tx.sources(), { ...input, id: input.id ?? randomUUID() })
+      await tx.putDesk({ ...desk, contacts })
+      return contact
+    })
+  }
+
+  async deleteContact(deskId: string, contactId: string): Promise<void> {
+    await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      if (!(desk.contacts ?? []).some(entry => entry.id === contactId)) throw new DeskError(`no Contact ${contactId}`, 'DESK_NOT_FOUND')
+      await tx.putDesk({ ...desk, contacts: (desk.contacts ?? []).filter(entry => entry.id !== contactId) })
+      // Notes kept under the Contact go with it; notes on each account stay with the account.
+      await tx.trimMemory(`contact:${contactId}`, 0)
+    })
+  }
+
+  async memory(deskId: string, subject?: string): Promise<MemoryNote[]> {
+    return await this.store.atomic(deskId, tx => tx.memory({ ...(subject ? { subjects: [subject] } : {}), limit: subject ? MEMORY_LIMITS.perSubject : 500 }), { lock: false })
+  }
+
+  async remember(deskId: string, input: { subject: string; text: string; by: MemoryNote['by']; workId?: string }): Promise<MemoryNote> {
+    return await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      // `signal:<id>`: the person who wrote that message.
+      if (input.subject.startsWith('signal:')) {
+        const signal = await tx.signal(input.subject.slice('signal:'.length))
+        if (!signal) throw new DeskError(`no Signal ${input.subject.slice('signal:'.length)}`, 'DESK_NOT_FOUND')
+        return await this.rememberIn(tx, { ...input, subject: personSubject(desk.contacts, signal.sourceId, signal.actor.id) })
+      }
+      // Otherwise a subject that exists: a Contact, an account on a Source, or a written rule.
+      const colon = input.subject.indexOf(':')
+      const kind = input.subject.slice(0, colon)
+      const id = input.subject.slice(colon + 1)
+      const known = colon > 0 && input.subject.length <= 200 && (
+        kind === 'contact' ? (desk.contacts ?? []).some(entry => entry.id === id)
+          : kind === 'rule' ? ((await tx.policy())?.body ?? DEFAULT_POLICY).rules.some(rule => rule.id === id)
+            : kind === 'account' ? /^[^:\s]+:\S+$/u.test(id) && (await tx.sources()).some(source => source.id === id.slice(0, id.indexOf(':')))
+              : false)
+      if (!known) throw new DeskError(`no such subject: ${input.subject}`, 'DESK_INVALID')
+      return await this.rememberIn(tx, input)
+    })
+  }
+
+  async forget(deskId: string, noteId: string): Promise<void> {
+    await this.store.atomic(deskId, async tx => {
+      if (!await tx.deleteMemory(noteId)) throw new DeskError(`no note ${noteId}`, 'DESK_NOT_FOUND')
+    })
+  }
+
+  private async rememberIn(tx: DeskTx, input: { subject: string; text: string; by: MemoryNote['by']; workId?: string }): Promise<MemoryNote> {
+    const note = await this.noteIn(tx, input)
+    if (!note) throw new DeskError('a note needs text', 'DESK_INVALID')
+    return note
+  }
+
+  /** Keeps a note. It never throws on what it holds, so the Desk's own notes cannot undo what they record. */
+  private async noteIn(tx: DeskTx, input: { subject: string; text: string; by: MemoryNote['by']; workId?: string }): Promise<MemoryNote | undefined> {
+    // One line, so a note cannot pose as another part of what the coordinator reads.
+    const text = input.text.replace(/\s+/gu, ' ').trim().slice(0, MEMORY_LIMITS.text)
+    if (!text) return undefined
+    const note: MemoryNote = { id: randomUUID(), subject: input.subject, text, by: input.by, at: this.now(), ...(input.workId ? { workId: input.workId } : {}) }
+    await tx.putMemory(note)
+    await tx.trimMemory(input.subject, MEMORY_LIMITS.perSubject)
+    return note
   }
 
   async forecasts(deskId: string, options: { since?: number; limit?: number } = {}): Promise<{ forecasts: ForecastView[]; summary: ForecastSummary }> {
@@ -1094,6 +1297,51 @@ class DeskEngine extends DeskService {
     }, { lock: false })
   }
 
+  async replayPolicy(deskId: string, body: PolicyBody, options: { since?: number; limit?: number } = {}): Promise<PolicyReplay> {
+    let draft: PolicyBody
+    try {
+      draft = normalizePolicy(body)
+    } catch (error) {
+      throw new DeskError(error instanceof Error ? error.message : String(error), 'DESK_INVALID', { cause: error })
+    }
+    const now = this.now()
+    const since = options.since ?? now - FORECAST_WINDOW_MS
+    const limit = Math.min(Math.max(options.limit ?? 2_000, 1), 10_000)
+    return await this.store.atomic(deskId, async tx => {
+      await this.requireDesk(tx)
+      return await replay(tx, (await tx.policy())?.body ?? DEFAULT_POLICY, draft, { since, limit, now, max: FORECAST_SUMMARY_MAX })
+    }, { lock: false })
+  }
+
+  async spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean> {
+    const over = await this.store.atomic(deskId, async tx => {
+      const work = await tx.work(workId)
+      if (!work || work.ended) return false
+      const latest = (await tx.assignmentsOf(work.id)).at(-1)
+      // A meter reading for an earlier run never lands on a fresh one.
+      if (latest?.status !== 'running' || latest.id !== assignmentId) return false
+      const at = this.now()
+      work.spent = { tokens: Math.max(0, Math.round(used.tokens)), minutes: Math.max(0, used.minutes), at }
+      const why = overBudget(work, work.spent)
+      if (!why) {
+        await tx.putWork(work)
+        return false
+      }
+      // Over budget: it stops and asks; running it again (retry) starts a fresh budget.
+      work.latestReport = { kind: 'blocked', text: `Stopped: ${why}.`, question: 'Run it again with a fresh budget, or stop it?', at }
+      work.ask = { question: 'Run it again with a fresh budget, or stop it?', at }
+      await tx.putWork(work)
+      if (latest.threadId) await tx.enqueue({ kind: DESK_EFFECTS.halt, key: deskEffectKey(tx.deskId, 'halt', latest.id), payload: { deskId: tx.deskId, workId: work.id, threadId: latest.threadId } })
+      latest.status = 'ended'
+      latest.endedAt = at
+      latest.endReason = 'budget'
+      await tx.putAssignment(latest)
+      return true
+    })
+    if (over) this.kick()
+    return over
+  }
+
   async reviewForecast(deskId: string, decisionId: string, input: { right: boolean; by: string; note?: string }): Promise<Decision> {
     return await this.store.atomic(deskId, async tx => {
       const decision = await tx.decision(decisionId)
@@ -1102,6 +1350,11 @@ class DeskEngine extends DeskService {
       const note = input.note?.trim()
       decision.review = { right: input.right, by: input.by, at: this.now(), ...(note ? { note } : {}) }
       await tx.putDecision(decision)
+      // How the rule did: the next judgement under it reads this.
+      const line = `${new Date(this.now()).toISOString().slice(0, 10)}: would have taken on "${decision.would?.title ?? decision.reason}"; the owner said ${input.right ? 'right' : 'wrong'}${note ? `: ${note}` : ''}`
+      for (const judgement of decision.judgements ?? []) {
+        if (judgement.applies) await this.noteIn(tx, { subject: ruleSubject(judgement.ruleId), text: line, by: 'desk' })
+      }
       return decision
     })
   }
@@ -1213,6 +1466,7 @@ class DeskEngine extends DeskService {
 
   /** Starts an Assessment on each Topic with queued Signals, and expires those past their deadline. */
   private async assess(tx: DeskTx): Promise<void> {
+    await this.fillSlots(tx)
     const now = this.now()
     for (const topic of await tx.activeTopics()) {
       const current = topic.assessment

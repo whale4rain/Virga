@@ -21,6 +21,7 @@
     "@virga/desk-threads": "workspace:*",
     "@virga/source-feishu": "workspace:*",
     "@virga/source-github": "workspace:*",
+    "@virga/source-listeners": "workspace:*",
     "@virga/source-slack": "workspace:*",
     "@virga/sources": "workspace:*",
     "@virga/tool-desk-route": "workspace:*",
