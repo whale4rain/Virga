@@ -207,9 +207,7 @@ class DeskEngine extends DeskService {
   }
 
   async allSources(): Promise<SourceRecord[]> {
-    const out: SourceRecord[] = []
-    for (const desk of await this.store.desks()) out.push(...await this.sources(desk.id))
-    return out
+    return await this.store.allSources()
   }
 
   async policy(deskId: string): Promise<PolicyRecord> {

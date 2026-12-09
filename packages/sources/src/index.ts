@@ -63,12 +63,18 @@ export const webSocketConnect: SocketConnect = (url, handlers) => {
     socket.binaryType = 'arraybuffer'
     let open = false
     let closed = false
+    // A handshake that hangs is given up, so the listener can try again.
+    const handshake = setTimeout(() => {
+      reject(new Error('the socket did not open within 30 s'))
+      socket.close()
+    }, 30_000)
     const end = (reason: string) => {
       if (closed) return
       closed = true
       handlers.close(reason)
     }
     socket.addEventListener('open', () => {
+      clearTimeout(handshake)
       open = true
       resolve({ send: data => socket.send(data), close: () => socket.close() })
     })
@@ -78,10 +84,12 @@ export const webSocketConnect: SocketConnect = (url, handlers) => {
       else if (data instanceof ArrayBuffer) handlers.message(new Uint8Array(data))
     })
     socket.addEventListener('close', event => {
+      clearTimeout(handshake)
       if (!open) reject(new Error(`the socket closed before it opened (${event.code})`))
       end(event.reason || `closed (${event.code})`)
     })
     socket.addEventListener('error', () => {
+      clearTimeout(handshake)
       if (!open) reject(new Error('the socket could not open'))
       end('socket error')
     })
@@ -97,26 +105,51 @@ export interface SocketSession {
 /**
  * Runs `session` on a socket until the connection ends or `signal` aborts
  * (then the socket is closed). `session` gets the socket and a way to end
- * it. Resolves with why the connection ended.
+ * it. With `silenceMs`, a connection that hears nothing for that long is
+ * taken for dead (a dropped NAT entry leaves it open on this side) and
+ * ended, so the caller opens a new one. Resolves with why it ended.
  */
-export async function runSocket(connect: SocketConnect, url: string, signal: AbortSignal, session: (socket: SourceSocket, end: (reason: string) => void) => SocketSession): Promise<string> {
+export async function runSocket(connect: SocketConnect, url: string, signal: AbortSignal, session: (socket: SourceSocket, end: (reason: string) => void) => SocketSession, options: { silenceMs?: number } = {}): Promise<string> {
   if (signal.aborted) return 'stopped'
   // Messages before the session is made (none in practice) are dropped.
-  const live: { session?: SocketSession } = {}
+  const live: { session?: SocketSession; heard: number } = { heard: Date.now() }
   let finish: (reason: string) => void = () => undefined
   const ended = new Promise<string>(resolve => { finish = resolve })
-  const socket = await connect(url, { message: data => live.session?.message(data), close: reason => finish(reason) })
+  const socket = await connect(url, {
+    message: data => {
+      live.heard = Date.now()
+      live.session?.message(data)
+    },
+    close: reason => finish(reason),
+  })
   const end = (reason: string) => {
-    socket.close()
     finish(reason)
+    socket.close()
   }
-  const current = session(socket, end)
+  // Stopped while the socket opened: it closes before it hears anything.
+  if (signal.aborted) {
+    end('stopped')
+    return 'stopped'
+  }
+  let current: SocketSession
+  try {
+    current = session(socket, end)
+  } catch (error) {
+    end('the session could not start')
+    throw error
+  }
   live.session = current
   const onAbort = () => end('stopped')
   signal.addEventListener('abort', onAbort, { once: true })
+  const silenceMs = options.silenceMs
+  const watchdog = silenceMs === undefined ? undefined : setInterval(() => {
+    if (Date.now() - live.heard > silenceMs) end(`heard nothing for ${Math.round(silenceMs / 1000)} s`)
+  }, Math.max(1, Math.min(silenceMs, 10_000)))
+  watchdog?.unref()
   try {
     return await ended
   } finally {
+    if (watchdog) clearInterval(watchdog)
     signal.removeEventListener('abort', onAbort)
     current.closed?.()
   }

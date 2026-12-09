@@ -344,6 +344,10 @@ class PgDeskStore extends DeskStore {
     return data((await this.sql.query('select data from desk order by id')).rows).map(decode.desk)
   }
 
+  async allSources(): Promise<SourceRecord[]> {
+    return data((await this.sql.query('select data from desk_source order by desk_id, name')).rows).map(decode.source)
+  }
+
   async sourceByHook(hookId: string): Promise<SourceRecord | undefined> {
     return first((await this.sql.query('select data from desk_source where hook_id = $1', [hookId])).rows, decode.source)
   }

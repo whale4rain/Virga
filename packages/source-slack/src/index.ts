@@ -49,6 +49,8 @@ export const SLACK_KIND = 'slack'
 export const SLACK_API = 'https://slack.com/api'
 /** Slack's own advice: refuse a request signed more than five minutes ago, so a captured one cannot be replayed. */
 export const SLACK_MAX_SKEW_MS = 5 * 60_000
+/** A Socket Mode connection that heard nothing for this long is opened again. */
+export const SLACK_SILENCE_MS = 10 * 60_000
 
 type Obj = Record<string, unknown>
 
@@ -249,7 +251,8 @@ function slackKind(options: SourceSlackOptions): SourceKind {
       const answer = obj(await response.json())
       const url = str(answer, 'url')
       if (answer?.ok !== true || !url) throw new Error(`Slack refused a Socket Mode connection: ${str(answer, 'error') ?? 'no url'}`)
-      await runSocket(options.connect ?? webSocketConnect, url, signal, (socket, end) => slackSocketSession(source, sink, socket, end))
+      // Slack's own pings are not seen here; a connection quiet this long is opened again, which is cheap.
+      await runSocket(options.connect ?? webSocketConnect, url, signal, (socket, end) => slackSocketSession(source, sink, socket, end), { silenceMs: SLACK_SILENCE_MS })
     },
     async webhook(source: SourceRecord, request: WebhookRequest): Promise<WebhookResult> {
       if (!source.hookSecret || !validSlackSignature(source.hookSecret, request.body, request.headers, now())) {

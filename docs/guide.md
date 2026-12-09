@@ -83,7 +83,7 @@ public URL (`TNEGA_PUBLIC_URL`); a server without one can hold a connection
 instead (Slack's Socket Mode, Feishu's long connection, chosen when the Source
 is added). Each connected Source is held once in the cluster, under the lease
 `source:<id>`, and opened again when it drops; a Source that cannot connect is
-logged as `[virga] … is not listening: <why>` and tried again.
+logged as `[virga] <kind> Source <name>: <why>` and tried again, waiting longer each time up to a minute.
 
 - **Slack.** Make a Slack app with a bot user. Add the Source with the
   workspace id (`T…`), the bot's user id (`U…`) and the app's signing secret.

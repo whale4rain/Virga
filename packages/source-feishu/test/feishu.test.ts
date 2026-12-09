@@ -5,7 +5,7 @@ import { Context } from '@tnega/core'
 import type { SourceRecord } from '@virga/desk'
 import { sources, type SocketConnect } from '@virga/sources'
 import { decodeFrame, encodeFrame, FRAME_DATA } from '../src/frame.js'
-import { feishuApiBase, feishuConfig, feishuDecrypt, feishuSignals, sourceFeishu, validFeishuSignature } from '../src/index.js'
+import { feishuApiBase, feishuConfig, feishuDecrypt, feishuSignals, feishuSocketSession, sourceFeishu, validFeishuSignature } from '../src/index.js'
 
 const KEY = 'encrypt-key'
 const TOKEN = 'verification-token'
@@ -259,4 +259,18 @@ describe('feishu long connection', () => {
     await listening
     expect(sent).toEqual([])
   })
+})
+
+it('drops parts that cannot belong to an event, unanswered', () => {
+  const longSource: SourceRecord = { ...source, config: { appId: 'cli_a1', botOpenId: 'ou_bot', connection: 'long' } }
+  const sent: Uint8Array[] = []
+  const heard: number[] = []
+  const session = feishuSocketSession(longSource, async signals => { heard.push(signals.length) }, { send: data => { if (typeof data !== 'string') sent.push(data) }, close: () => undefined }, () => undefined, { service: 1, pingMs: 60_000 })
+  const part = (headers: Record<string, string>) => encodeFrame({ seqId: 1n, logId: 1n, service: 1, method: FRAME_DATA, headers: Object.entries({ type: 'event', ...headers }).map(([key, value]) => ({ key, value })), payload: Buffer.from('{}') })
+  session.message(part({ message_id: 'm', sum: '2', seq: '2' }))
+  session.message(part({ message_id: 'm', sum: '500', seq: '0' }))
+  session.message(part({ sum: '2', seq: '0' }))
+  session.closed?.()
+  expect(sent).toEqual([])
+  expect(heard).toEqual([])
 })
