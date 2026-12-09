@@ -61,14 +61,19 @@ export const DESK_METER_MS = 60_000
  * reported, minutes of turns it ran (a turn still running counts up to `now`).
  */
 export function usedSince(events: readonly SessionEvent[], since: number, now: number): { tokens: number; minutes: number } {
-  const recent = events.filter(event => event.ts >= since)
-  const totals = sessionTotals(recent)
+  // Tokens from responses since then; a turn that started just before (the dispatch lands
+  // before the Assignment is marked started) counts from `since` on.
+  const totals = sessionTotals(events.filter(event => event.ts >= since))
+  let activeMs = 0
   let open: number | undefined
-  for (const event of recent) {
+  for (const event of events) {
     if (event.type === 'turn/start') open = event.ts
-    else if (event.type === 'turn/end') open = undefined
+    else if (event.type === 'turn/end' && open !== undefined) {
+      activeMs += Math.max(0, event.ts - Math.max(open, since))
+      open = undefined
+    }
   }
-  const activeMs = totals.activeMs + (open !== undefined ? Math.max(0, now - open) : 0)
+  if (open !== undefined) activeMs += Math.max(0, now - Math.max(open, since))
   return { tokens: totals.promptTokens + totals.completionTokens, minutes: activeMs / 60_000 }
 }
 
@@ -134,11 +139,11 @@ class DeskThreads {
       return
     }
     const record = await desk.desk(deskId)
-    if (!record) return
+    if (!record) return await this.effects.unschedule(DESK_METER, assignmentId)
     const host = await this.config.host(record.workspace)
     const { events } = await host.thread(deskId, assignment.threadId)
     const used = usedSince(events, assignment.startedAt ?? assignment.createdAt, this.now())
-    if (await desk.spend(deskId, workId, used)) await this.effects.unschedule(DESK_METER, assignmentId)
+    if (await desk.spend(deskId, workId, assignmentId, used)) await this.effects.unschedule(DESK_METER, assignmentId)
   }
 
   async notify(deskId: string, key: string, text: string): Promise<void> {
@@ -184,7 +189,10 @@ class DeskThreads {
   async launch(deskId: string, workId: string, assignmentId: string, replaces?: string): Promise<void> {
     const desk = this.ctx.get('desk')
     const view = await desk.work(deskId, workId)
-    if (!view || view.assignment?.id !== assignmentId || view.assignment.status !== 'pending') return
+    if (!view || view.assignment?.id !== assignmentId) return
+    // Started already (a retried launch after a crash): only make sure it is metered.
+    if (view.assignment.status === 'running') return await this.meterFrom(deskId, workId, assignmentId)
+    if (view.assignment.status !== 'pending') return
     const project = await this.project(deskId)
     if (!project) throw new Error(`the Desk's project ${deskId} is gone`)
     // It replaced a running turn (a retry): that turn stops before this one starts on the thread.
@@ -256,6 +264,18 @@ class DeskThreads {
     await desk.inputsDelivered(deskId, workId, waiting.map(input => input.id))
   }
 
+  /**
+   * A queued halt: skipped once a newer run of the Work launched (its latest
+   * Assignment is pending or running), so a late halt never stops that run.
+   */
+  async haltUnlessRunning(deskId: string, workId: string | undefined, threadId: string): Promise<void> {
+    if (workId) {
+      const status = (await this.ctx.get('desk').work(deskId, workId))?.assignment?.status
+      if (status === 'pending' || status === 'running') return
+    }
+    await this.halt(deskId, threadId)
+  }
+
   async halt(deskId: string, threadId: string): Promise<void> {
     const desk = await this.ctx.get('desk').desk(deskId)
     if (!desk) return
@@ -321,7 +341,8 @@ export const deskThreads = {
         await adapter.deliver(text(effect.payload, 'deskId'), text(effect.payload, 'workId'))
       }),
       effects.handle(DESK_EFFECTS.halt, async effect => {
-        await adapter.halt(text(effect.payload, 'deskId'), text(effect.payload, 'threadId'))
+        const workId = effect.payload.workId
+        await adapter.haltUnlessRunning(text(effect.payload, 'deskId'), typeof workId === 'string' ? workId : undefined, text(effect.payload, 'threadId'))
       }),
     ]
     ctx.fiber.effect(() => () => { for (const stop of stops.reverse()) stop() }, 'desk-threads')

@@ -388,6 +388,8 @@ export interface Assignment {
   startedAt?: number
   endedAt?: number
   endReason?: string
+  /** A waiting Assignment's previous thread, whose turn its launch stops first. */
+  replaces?: string
 }
 
 /** A Work following a Topic: the only thing that routes. */
@@ -694,9 +696,10 @@ export abstract class DeskService extends Service {
   /**
    * What a Work's thread used since its Assignment started. Over its
    * Mandate's budget, the Work reports `blocked`, asks the person, and its
-   * thread stops. Answers whether it went over just now.
+   * thread stops. Answers whether it went over just now; usage for an
+   * Assignment that is no longer the Work's running one is ignored.
    */
-  abstract spend(deskId: string, workId: string, used: { tokens: number; minutes: number }): Promise<boolean>
+  abstract spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean>
 
   /** One pass: start Assessments, expire deadlines. */
   abstract due(): Promise<void>

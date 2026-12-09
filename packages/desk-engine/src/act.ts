@@ -1,4 +1,4 @@
-import { workStage, type Assignment, type DeskLimits, type PolicyBody, type PolicyReplay, type ReplayChange, type Work } from '@virga/desk'
+import { type Assignment, type DeskLimits, type PolicyBody, type PolicyReplay, type ReplayChange, type Work } from '@virga/desk'
 import { actNotReady, gate, newlyActing } from '@virga/policy'
 import type { DeskTx } from '@virga/desk-store'
 
@@ -17,11 +17,13 @@ export function personWork(work: Work): boolean {
   return work.mandate.strength === 'explicit' || work.mandate.grantedBy !== undefined
 }
 
-/** Whether a Work's latest Assignment holds a slot: launching, or running a turn that is not handed to a person. */
+/**
+ * Whether a Work's latest Assignment holds a slot: launching or running, also
+ * while it waits for an answer, since an answer goes straight to its thread.
+ */
 function holdsSlot(work: Work, latest: Assignment | undefined): boolean {
   if (!latest || work.ended) return false
-  if (latest.status === 'pending') return true
-  return latest.status === 'running' && workStage(work, latest) === 'tnega.working'
+  return latest.status === 'pending' || latest.status === 'running'
 }
 
 /** Open Works with their latest Assignment. */
@@ -33,8 +35,11 @@ async function openWorks(tx: DeskTx): Promise<Array<{ work: Work; latest: Assign
 
 /** Whether a new Assignment for this Work may launch now, or waits for a slot. */
 export async function slotFree(tx: DeskTx, limits: DeskLimits, work: Work): Promise<boolean> {
-  const held = (await openWorks(tx)).filter(entry => entry.work.id !== work.id && holdsSlot(entry.work, entry.latest)).length
-  return held < limits.slots + (personWork(work) ? 1 : 0)
+  const others = (await openWorks(tx)).filter(entry => entry.work.id !== work.id)
+  const held = others.filter(entry => holdsSlot(entry.work, entry.latest)).length
+  // Works already waiting go first: people's for anyone, everyone's for a rule's.
+  const ahead = others.filter(entry => entry.latest?.status === 'waiting' && (personWork(entry.work) || !personWork(work))).length
+  return held + ahead < limits.slots + (personWork(work) ? 1 : 0)
 }
 
 /**
