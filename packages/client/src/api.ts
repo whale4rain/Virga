@@ -1,0 +1,65 @@
+import { ApiError, errorFrom } from '@tnega/client/api'
+import { TNEGA_PROTOCOL } from '@tnega/client/types'
+import type { DeskDecision, DeskDisposition, DeskForecast, DeskPolicy, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+
+export { ApiError }
+
+export interface DeskClientOptions {
+  /** Origin of the tnega server; empty for the page's own (the Desk screen is served there). */
+  baseUrl?: string
+  /** Defaults to the global `fetch`, looked up on every call so tests can stub it. */
+  fetch?: typeof fetch
+}
+
+interface CallInit {
+  method?: string
+  body?: unknown
+  signal?: AbortSignal | undefined
+}
+
+/** The Desk's HTTP API (`/api/desk*`) and the Project message call the Desk's own conversation uses. */
+export function createDeskClient(options: DeskClientOptions = {}) {
+  const base = (options.baseUrl ?? '').replace(/\/+$/u, '')
+  async function call<T>(path: string, init: CallInit = {}): Promise<T> {
+    const headers: Record<string, string> = { 'x-tnega-client': '1', 'x-tnega-protocol': String(TNEGA_PROTOCOL) }
+    if (init.body !== undefined) headers['content-type'] = 'application/json'
+    const response = await (options.fetch ?? globalThis.fetch)(`${base}${path}`, {
+      method: init.method ?? 'GET',
+      headers,
+      ...(init.signal ? { signal: init.signal } : {}),
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    })
+    if (!response.ok) throw await errorFrom(response)
+    return await response.json() as T
+  }
+  const desk = (path: string): string => `/api/desk${path}`
+  const id = encodeURIComponent
+  return {
+    /** The signed-in person's Desk: its Sources and Policy. */
+    desk: (signal?: AbortSignal) => call<DeskSnapshot>(desk(''), { signal }),
+    deskWorks: (signal?: AbortSignal) => call<{ works: DeskWorkView[] }>(desk('/works'), { signal }),
+    deskWork: (workId: string, signal?: AbortSignal) => call<{ work: DeskWorkDetail }>(desk(`/works/${id(workId)}`), { signal }),
+    /** Tell a Work's thread something; it reads it on its next turn. */
+    deskTellWork: (workId: string, text: string) => call<{ work: DeskWorkView }>(desk(`/works/${id(workId)}/messages`), { method: 'POST', body: { text } }),
+    deskStopWork: (workId: string, reason?: string) => call<{ work: DeskWorkView }>(desk(`/works/${id(workId)}/stop`), { method: 'POST', body: reason ? { reason } : {} }),
+    deskRetryWork: (workId: string) => call<{ work: DeskWorkView }>(desk(`/works/${id(workId)}/retry`), { method: 'POST', body: {} }),
+    /** Put a message the Desk filtered or set aside in front of the coordinator again. */
+    deskReassess: (signalId: string) => call<{ ok: true; disposition: DeskDisposition }>(desk(`/signals/${id(signalId)}/reassess`), { method: 'POST', body: {} }),
+    deskAddSource: (kind: string, config: Readonly<Record<string, unknown>>, secret?: string) =>
+      call<{ source: DeskSource; hookSecret?: string }>(desk('/sources'), { method: 'POST', body: { kind, config, ...(secret !== undefined ? { secret } : {}) } }),
+    deskSetSource: (sourceId: string, patch: { enabled: boolean }) =>
+      call<{ source: DeskSource }>(desk(`/sources/${id(sourceId)}`), { method: 'PUT', body: patch }),
+    /** What the Desk would have taken on since a time (default: the last week). */
+    deskForecast: (since?: number, signal?: AbortSignal) =>
+      call<DeskForecast>(since === undefined ? desk('/forecast') : `${desk('/forecast')}?${new URLSearchParams({ since: String(since) }).toString()}`, { signal }),
+    deskReviewForecast: (decisionId: string, right: boolean, note?: string) =>
+      call<{ decision: DeskDecision }>(desk(`/forecast/${id(decisionId)}/review`), { method: 'POST', body: { right, ...(note ? { note } : {}) } }),
+    deskSavePolicy: (policy: DeskPolicy['body'], expectedVersion: number) =>
+      call<{ policy: DeskPolicy }>(desk('/policy'), { method: 'PUT', body: { policy, expectedVersion } }),
+    /** Say something in the Desk's own conversation (its Project's main timeline). */
+    sendToDesk: (workspace: string, deskId: string, text: string) =>
+      call<{ messageId: string; createdAt: number }>(`/api/projects/${id(deskId)}/messages?${new URLSearchParams({ workspace }).toString()}`, { method: 'POST', body: { text } }),
+  }
+}
+
+export type DeskClient = ReturnType<typeof createDeskClient>

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { agentAddress, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
-import { DESK_EFFECTS, type WorkView } from '@tnega/desk'
+import { DESK_EFFECTS, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
 import type { ThreadService } from '@tnega/thread'
-import { renderCandidate } from '@tnega/tool-desk-route'
+import { renderCandidate } from '@virga/tool-desk-route'
 
 /**
  * The Desk's executor adapter (docs/plans/super-agent-backend.md §5): it runs
@@ -247,4 +247,4 @@ export const deskThreads = {
   },
 }
 
-export const name = '@tnega/desk-threads'
+export const name = '@virga/desk-threads'

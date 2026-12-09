@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import type { DeskAdmissionRule, DeskPolicy } from '@tnega/client/desk'
-import { api, ApiError } from '../../lib/api'
+import type { DeskAdmissionRule, DeskPolicy } from '@virga/client/desk'
+import { api, ApiError } from '../lib/api'
 import type { DeskData } from './DeskApp'
 import { loginList } from './model'
 

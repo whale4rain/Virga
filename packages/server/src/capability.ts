@@ -1,18 +1,18 @@
 import { mkdir } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import type { Context, Plugin } from '@tnega/core'
-import type { DeskService, SourceRecord } from '@tnega/desk'
-import { deskEngine } from '@tnega/desk-engine'
-import { deskRoutes } from '@tnega/desk-routes'
-import { sourceFeishu } from '@tnega/desk-source-feishu'
-import { sourceGithub } from '@tnega/desk-source-github'
-import { sourceSlack } from '@tnega/desk-source-slack'
-import { sources } from '@tnega/desk-sources'
-import { deskStorePg, type SqlClient } from '@tnega/desk-store-pg'
-import { deskThreads, type DeskProjectHost } from '@tnega/desk-threads'
+import type { DeskService, SourceRecord } from '@virga/desk'
+import { deskEngine } from '@virga/desk-engine'
+import { deskRoutes } from '@virga/desk-routes'
+import { sourceFeishu } from '@virga/source-feishu'
+import { sourceGithub } from '@virga/source-github'
+import { sourceSlack } from '@virga/source-slack'
+import { sources } from '@virga/sources'
+import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
+import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
-import { deskRouteTools } from '@tnega/tool-desk-route'
-import { workTools } from '@tnega/tool-work'
+import { deskRouteTools } from '@virga/tool-desk-route'
+import { workTools } from '@virga/tool-work'
 
 /** Source kinds besides GitHub a server may turn on; `lark` is Feishu's international API. */
 export type DeskExtraSource = 'slack' | 'feishu' | 'lark'
@@ -22,16 +22,16 @@ export const SLACK_BOT_TOKEN_SECRET = 'SLACK_BOT_TOKEN'
 export const FEISHU_APP_SECRET = 'FEISHU_APP_SECRET'
 const LARK_API = 'https://open.larksuite.com/open-apis'
 
-/** Reads `TNEGA_DESK_SOURCES` (`slack,feishu`); unknown names are a setup mistake and say so. */
+/** Reads `VIRGA_SOURCES` (`slack,feishu`); unknown names are a setup mistake and say so. */
 export function deskSourcesFrom(value: string | undefined): DeskExtraSource[] {
   const out: DeskExtraSource[] = []
   for (const raw of (value ?? '').split(',')) {
     const name = raw.trim().toLowerCase()
     if (!name || name === 'github') continue
-    if (name !== 'slack' && name !== 'feishu' && name !== 'lark') throw new TypeError(`TNEGA_DESK_SOURCES: ${name} is not a Source kind (slack, feishu, lark)`)
+    if (name !== 'slack' && name !== 'feishu' && name !== 'lark') throw new TypeError(`VIRGA_SOURCES: ${name} is not a Source kind (slack, feishu, lark)`)
     if (!out.includes(name)) out.push(name)
   }
-  if (out.includes('feishu') && out.includes('lark')) throw new TypeError('TNEGA_DESK_SOURCES: choose feishu or lark, not both')
+  if (out.includes('feishu') && out.includes('lark')) throw new TypeError('VIRGA_SOURCES: choose feishu or lark, not both')
   return out
 }
 
@@ -56,7 +56,7 @@ export interface DeskCapabilitySpec {
   owner(req: IncomingMessage): { accountId: string; workspace: string } | undefined
   /** The token replies on GitHub are written with, from the Desk folder's remembered secrets. */
   githubToken(workspace: string): Promise<string | undefined>
-  /** Source kinds besides GitHub, from `TNEGA_DESK_SOURCES`; none by default. */
+  /** Source kinds besides GitHub, from `VIRGA_SOURCES`; none by default. */
   extraSources?: readonly DeskExtraSource[]
   /** A secret remembered in a Desk folder: the Slack bot token, the Feishu App Secret. */
   secret?(workspace: string, name: string): Promise<string | undefined>

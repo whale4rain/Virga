@@ -1,4 +1,4 @@
-# @tnega/desk-source-feishu
+# @virga/source-feishu
 
 The Feishu (Lark) kind: encrypted, signed event callbacks in, thread replies out.
 

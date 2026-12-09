@@ -12,7 +12,7 @@ import type {
   SourceRecord,
   Topic,
   Work,
-} from '@tnega/desk'
+} from '@virga/desk'
 
 declare module '@tnega/core' {
   interface ServiceMap {
@@ -139,4 +139,4 @@ export abstract class DeskStore extends Service {
   abstract relayEffects(send: (effect: DeskEffectRow) => Promise<void>, limit?: number): Promise<number>
 }
 
-export const name = '@tnega/desk-store'
+export const name = '@virga/desk-store'

@@ -2,14 +2,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { DeskForecast, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@tnega/client/desk'
-import { api } from '../../lib/api'
-import { HostContext, type Host } from '../../lib/host'
-import { projectApi } from '../../lib/project-api'
+import type { DeskForecast, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
+import { api, ApiError } from '../lib/api'
+import { HostContext, type Host } from '../lib/host'
 import { DeskApp } from './DeskApp'
 import type { DeskRoute } from './model'
 
-const HOST: Host = { server: true, features: { signIn: true, desk: true } }
+const HOST: Host = { signIn: true, desk: true }
 
 const snapshot: DeskSnapshot = {
   desk: { id: 'desk-1', workspace: '/srv/members/mia', owner: 'acct-mia', createdAt: 1 },
@@ -44,7 +43,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const show = (route: DeskRoute, host: Host = HOST) => render(createElement(HostContext.Provider, { value: host }, createElement(DeskApp, { route })))
 
 it('shows what needs you on Today, and sends a request to the Desk', async () => {
-  const send = vi.spyOn(projectApi, 'send').mockResolvedValue({ messageId: 'm1', createdAt: 1 })
+  const send = vi.spyOn(api, 'sendToDesk').mockResolvedValue({ messageId: 'm1', createdAt: 1 })
   show({ page: 'today' })
   expect(await screen.findAllByRole('link', { name: 'Bump Playwright to 1.58' })).toHaveLength(2)
   expect(screen.getByText('Hold the bump, or pin the two tests?')).toBeTruthy()
@@ -94,7 +93,7 @@ it('saves who may ask as a new version of the rules', async () => {
 })
 
 it('says so on a host without a Desk, and never asks for one', () => {
-  show({ page: 'today' }, { server: false, features: {} })
+  show({ page: 'today' }, { signIn: false, desk: false })
   expect(screen.getByRole('heading', { name: 'The Desk is not on here' })).toBeTruthy()
   expect(api.desk).not.toHaveBeenCalled()
 })
@@ -138,4 +137,11 @@ it('gives every add-source field a pattern the browser can compile', async () =>
       expect(() => new RegExp(`^(?:${input.getAttribute('pattern') ?? ''})$`, 'v')).not.toThrow()
     }
   }
+})
+
+it('sends a signed-out person to sign in instead of trying again', async () => {
+  vi.spyOn(api, 'desk').mockRejectedValue(new ApiError(401, 'sign in first'))
+  show({ page: 'today' })
+  expect(await screen.findByText(/You are signed out/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/')
 })

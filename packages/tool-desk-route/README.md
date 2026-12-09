@@ -1,4 +1,4 @@
-# @tnega/tool-desk-route
+# @virga/tool-desk-route
 
 Coordinator tools `desk_read`, `work_route` (a project extension).
 

@@ -1,4 +1,4 @@
-# @tnega/desk-source-slack
+# @virga/source-slack
 
 The Slack kind: signed Events API webhooks in, thread replies out.
 

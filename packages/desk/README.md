@@ -1,4 +1,4 @@
-# @tnega/desk
+# @virga/desk
 
 Service Definition of `ctx.desk`: the domain types, stage table, effect kinds.
 

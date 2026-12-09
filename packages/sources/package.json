@@ -1,5 +1,5 @@
 {
-  "name": "@tnega/desk-sources",
+  "name": "@virga/sources",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,6 @@
   },
   "dependencies": {
     "@tnega/core": "workspace:*",
-    "@tnega/desk": "workspace:*"
+    "@virga/desk": "workspace:*"
   }
 }

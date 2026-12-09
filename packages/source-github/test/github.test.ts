@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import type { SourceRecord } from '@tnega/desk'
+import type { SourceRecord } from '@virga/desk'
 import { githubApiBase, githubConfig, githubTopicRef, signalsFromEvent, validSignature } from '../src/index.js'
 
 const source: SourceRecord = {

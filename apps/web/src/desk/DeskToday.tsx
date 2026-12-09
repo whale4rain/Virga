@@ -1,7 +1,6 @@
 import { ArrowUp, ChevronRight, Telescope } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api } from '../../lib/api'
-import { projectApi } from '../../lib/project-api'
+import { api } from '../lib/api'
 import type { DeskData } from './DeskApp'
 import { DeskLanes } from './DeskRows'
 import { deskHash, greeting, laneCounts, lanes, todaySummary } from './model'
@@ -18,7 +17,7 @@ export function openDeskConversation(workspace: string, deskId: string): void {
     localStorage.setItem('tnega.workspace', workspace)
     localStorage.setItem('tnega.mode', 'projects')
   } catch { /* storage is optional: the link still opens the project */ }
-  location.hash = `#p/${deskId}`
+  location.href = `/#p/${deskId}`
 }
 
 /**
@@ -52,7 +51,7 @@ export function DeskToday({ data }: { data: DeskData }) {
     setSending(true)
     setError(undefined)
     try {
-      await projectApi.send(desk.workspace, desk.id, message)
+      await api.sendToDesk(desk.workspace, desk.id, message)
       setText('')
       setSent(message)
     } catch (caught) {

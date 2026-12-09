@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { AcceptMode, AdmissionRule, Mandate, PolicyBody, PolicyRule, Signal, SignalEvent, SourcePolicy, Strength } from '@tnega/desk'
+import type { AcceptMode, AdmissionRule, Mandate, PolicyBody, PolicyRule, Signal, SignalEvent, SourcePolicy, Strength } from '@virga/desk'
 
 /**
  * The Desk's Policy in plain code: the Gate, the version hash and the
@@ -179,4 +179,4 @@ export function normalizePolicy(value: unknown): PolicyBody {
   return { acceptMode: mode, rules, sources }
 }
 
-export const name = '@tnega/desk-policy'
+export const name = '@virga/policy'

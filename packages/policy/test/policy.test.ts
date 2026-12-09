@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Mandate, PolicyBody } from '@tnega/desk'
+import type { Mandate, PolicyBody } from '@virga/desk'
 import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash, topicMatches } from '../src/index.js'
 
 const policy = (acceptMode: PolicyBody['acceptMode']): PolicyBody => ({

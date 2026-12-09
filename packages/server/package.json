@@ -1,0 +1,39 @@
+{
+  "name": "@virga/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cli": "./src/cli.ts"
+  },
+  "dependencies": {
+    "@tnega/cli": "workspace:*",
+    "@tnega/core": "workspace:*",
+    "@tnega/host": "workspace:*",
+    "@tnega/project": "workspace:*",
+    "@tnega/runtime": "workspace:*",
+    "@tnega/web-kit": "workspace:*",
+    "@virga/desk": "workspace:*",
+    "@virga/desk-engine": "workspace:*",
+    "@virga/desk-routes": "workspace:*",
+    "@virga/desk-store-pg": "workspace:*",
+    "@virga/desk-threads": "workspace:*",
+    "@virga/source-feishu": "workspace:*",
+    "@virga/source-github": "workspace:*",
+    "@virga/source-slack": "workspace:*",
+    "@virga/sources": "workspace:*",
+    "@virga/tool-desk-route": "workspace:*",
+    "@virga/tool-work": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/accounts-pg": "workspace:*",
+    "@tnega/accounts-routes": "workspace:*",
+    "@tnega/agent": "workspace:*",
+    "@tnega/approval-host": "workspace:*",
+    "@tnega/effects-pg": "workspace:*",
+    "@tnega/home": "workspace:*",
+    "@tnega/project-host": "workspace:*"
+  }
+}

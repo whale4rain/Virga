@@ -1,28 +1,30 @@
-# Desk
+# Virga packages
 
-The super-agent's backend (`docs/plans/super-agent-backend.md`, ADR 0019):
+The super-agent's backend (`../docs/plans/super-agent-backend.md`, ADR 0019):
 one Desk per account on a server, a Project of kind `desk` whose work can
 also come from outside Sources. Built so far: SA0 (foundations), SA1
 (hear GitHub, explicit requests only), SA2 (follow a Work's pull request
-and CI), SA4 (Gate, Policy, Forecast) and, behind `TNEGA_DESK_SOURCES`, SA5's
-Slack and Feishu kinds. Mounted by `packages/runtime`'s
-`deskCapability` when the server has sign-in, Postgres and `TNEGA_DESK=on`.
+and CI), SA4 (Gate, Policy, Forecast) and, behind `VIRGA_SOURCES`, SA5's
+Slack and Feishu kinds. Mounted by `@virga/server` (`virga()`, a tnega server extension) when the
+server has sign-in, Postgres and the control loop; `virga server start` runs it.
 
 | Package | Role |
 |---|---|
-| `desk` (`@tnega/desk`) | Service Definition of `ctx.desk`: the domain types, stage table, effect kinds |
-| `policy` (`@tnega/desk-policy`) | Pure library: the Gate, Policy hash and validation |
-| `desk-store` (`@tnega/desk-store`) | Service Definition of `ctx.deskStore`: one transaction per command under the Desk's lock |
-| `desk-store-pg` (`@tnega/desk-store-pg`) | Postgres Provider of `ctx.deskStore` (PGlite in tests) |
-| `sources` (`@tnega/desk-sources`) | `ctx.sources`: the registry of Source kinds |
-| `source-github` (`@tnega/desk-source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), issue comments out |
-| `source-slack` (`@tnega/desk-source-slack`) | The Slack kind: Events API webhooks signed with the app's signing secret in, thread replies out |
-| `source-feishu` (`@tnega/desk-source-feishu`) | The Feishu / Lark kind: encrypted, signed event callbacks in, thread replies out |
-| `desk-engine` (`@tnega/desk-engine`) | Provider of `ctx.desk`: intake, Gate, assessments, accept, Works, the ordered reply outbox |
-| `desk-threads` (`@tnega/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
-| `tool-desk-route` (`@tnega/tool-desk-route`) | Coordinator tools `desk_read`, `work_route`, `work_note` (a project extension) |
-| `tool-work` (`@tnega/tool-work`) | Work thread tools `work_ack`, `work_report`, `topic_follow`, `topic_unrelated`, `signal_hand_back` (a project extension) |
-| `desk-routes` (`@tnega/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
+| `desk` (`@virga/desk`) | Service Definition of `ctx.desk`: the domain types, stage table, effect kinds |
+| `policy` (`@virga/policy`) | Pure library: the Gate, Policy hash and validation |
+| `desk-store` (`@virga/desk-store`) | Service Definition of `ctx.deskStore`: one transaction per command under the Desk's lock |
+| `desk-store-pg` (`@virga/desk-store-pg`) | Postgres Provider of `ctx.deskStore` (PGlite in tests) |
+| `sources` (`@virga/sources`) | `ctx.sources`: the registry of Source kinds |
+| `source-github` (`@virga/source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), issue comments out |
+| `source-slack` (`@virga/source-slack`) | The Slack kind: Events API webhooks signed with the app's signing secret in, thread replies out |
+| `source-feishu` (`@virga/source-feishu`) | The Feishu / Lark kind: encrypted, signed event callbacks in, thread replies out |
+| `desk-engine` (`@virga/desk-engine`) | Provider of `ctx.desk`: intake, Gate, assessments, accept, Works, the ordered reply outbox |
+| `desk-threads` (`@virga/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
+| `tool-desk-route` (`@virga/tool-desk-route`) | Coordinator tools `desk_read`, `work_route`, `work_note` (a project extension) |
+| `tool-work` (`@virga/tool-work`) | Work thread tools `work_ack`, `work_report`, `topic_follow`, `topic_unrelated`, `signal_hand_back` (a project extension) |
+| `desk-routes` (`@virga/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
+| `server` (`@virga/server`) | Composition: `deskCapability`, the `virga()` tnega server extension, the Desk screen at `/virga/` and the `virga` command |
+| `client` (`@virga/client`) | The Desk API's JSON shapes, the Dock grouping and `createDeskClient` for `/api/desk*` |
 
 ## How a mention becomes a reply
 

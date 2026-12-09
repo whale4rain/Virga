@@ -1,4 +1,4 @@
-# @tnega/desk-policy
+# @virga/policy
 
 Pure library: the Gate, Policy hash and validation.
 

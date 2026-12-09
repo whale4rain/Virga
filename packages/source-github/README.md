@@ -1,4 +1,4 @@
-# @tnega/desk-source-github
+# @virga/source-github
 
 The GitHub kind: signed webhooks in, issue comments out.
 

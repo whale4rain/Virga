@@ -32,7 +32,7 @@ import type {
   Work,
   WorkEndOutcome,
   WorkInput,
-} from '@tnega/desk'
+} from '@virga/desk'
 
 /**
  * Rows come back as JSON. These read them into the Desk's types field by

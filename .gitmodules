@@ -1,0 +1,3 @@
+[submodule "tnega"]
+	path = tnega
+	url = https://github.com/whale4rain/tnega

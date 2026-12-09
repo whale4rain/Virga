@@ -40,12 +40,12 @@ import {
   type Work,
   type WebhookAnswer,
   type WorkView,
-} from '@tnega/desk'
-import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@tnega/desk-policy'
-import type { DeskTx } from '@tnega/desk-store'
+} from '@virga/desk'
+import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
+import type { DeskTx } from '@virga/desk-store'
 import type { EffectService } from '@tnega/effects'
-import type { SourcesService } from '@tnega/desk-sources'
-import type { DeskStore } from '@tnega/desk-store'
+import type { SourcesService } from '@virga/sources'
+import type { DeskStore } from '@virga/desk-store'
 
 /**
  * The Desk engine, the Provider of `ctx.desk` (docs/plans/super-agent-backend.md
@@ -1290,4 +1290,4 @@ export const deskEngine = {
   },
 }
 
-export const name = '@tnega/desk-engine'
+export const name = '@virga/desk-engine'

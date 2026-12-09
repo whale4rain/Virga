@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { DeskSource, DeskSourceKind } from '@tnega/client/desk'
-import { api } from '../../lib/api'
+import type { DeskSource, DeskSourceKind } from '@virga/client/desk'
+import { api } from '../lib/api'
 import type { DeskData } from './DeskApp'
 
 /** What a Source kind listens to, in words; the GitHub kind hears mentions, issues, its PRs and CI. */

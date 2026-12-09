@@ -1,0 +1,34 @@
+{
+  "name": "virga",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Virga: the super-agent Desk on a tnega server",
+  "scripts": {
+    "virga": "node --disable-warning=ExperimentalWarning --experimental-strip-types --experimental-transform-types --experimental-loader ./tnega/scripts/ts-import-loader.mjs scripts/virga.ts",
+    "build": "pnpm --filter @virga/web build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "lint": "eslint . --max-warnings 0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.2.0",
+    "eslint": "^10.8.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.67.0",
+    "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "packageManager": "pnpm@11.19.0",
+  "dependencies": {
+    "playwright-core": "1.63.0",
+    "undici": "7.29.1"
+  },
+  "optionalDependencies": {
+    "koffi": "^3.1.0",
+    "@lydell/node-pty": "1.1.0"
+  }
+}
