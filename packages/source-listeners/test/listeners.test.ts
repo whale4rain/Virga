@@ -64,7 +64,7 @@ async function node(name: string, board: MemoryLeaseBoard, listening: Set<string
     await desk.ensureDesk({ id: 'desk-1', workspace: '/srv/alice', owner: 'acct-alice' })
     source = await desk.addSource('desk-1', { kind: 'echo', config: { name: 'room', listen: true } })
   }
-  fibers.push(await ctx.plugin(sourceListeners, { rescanMs: 20, retryMs: 10, report: (_source: SourceRecord, problem: string) => problems.push(problem) }))
+  fibers.push(await ctx.plugin(sourceListeners, { rescanMs: 20, retryMs: 10, renewMs: 10, report: (problem: string) => problems.push(problem) }))
   const stop = async () => { for (const fiber of fibers.reverse()) await fiber.dispose() }
   cleanups.push(stop)
   return { desk, source, problems, stop }

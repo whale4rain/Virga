@@ -1,6 +1,6 @@
 import type { Context } from '@tnega/core'
 import { leaseKeys } from '@tnega/leases'
-import type { SourceRecord } from '@virga/desk'
+import { DeskError, type SourceRecord } from '@virga/desk'
 
 /**
  * Source listeners: every enabled Source whose kind hears its platform
@@ -20,30 +20,42 @@ export interface SourceListenersConfig {
   rescanMs?: number
   /** The first wait after a connection fails; it doubles up to a minute. Default 2 s. */
   retryMs?: number
-  /** Told why a listener stopped or could not connect; the server logs it. */
-  report?(source: SourceRecord, problem: string): void
+  /** How often a held lease is renewed, and a lease held elsewhere asked for again. Default: the lease service's. */
+  renewMs?: number
+  /**
+   * Told why a listener could not connect, why an event was set aside, or
+   * (with no Source) why the Sources could not be read; the server logs it.
+   */
+  report?(problem: string, source?: SourceRecord): void
 }
 
 const MAX_RETRY_MS = 60_000
 
-/** One listener's loop, outside a lease: connect, listen until it ends, wait, again. */
-async function loop(run: (signal: AbortSignal) => Promise<void>, signal: AbortSignal, retryMs: number, report: (problem: string) => void): Promise<void> {
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>(resolve => {
+    if (signal.aborted) return resolve()
+    const timer = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+  })
+}
+
+/**
+ * One connection and the wait after it: it waits `retryMs` after a connection
+ * ends, doubling up to a minute while connections keep failing or dropping
+ * at once; a connection that held a minute starts the waits over.
+ */
+function attempts(run: (signal: AbortSignal) => Promise<void>, retryMs: number, report: (problem: string) => void): (signal: AbortSignal) => Promise<void> {
   let wait = retryMs
-  while (!signal.aborted) {
+  return async signal => {
     const started = Date.now()
     try {
       await run(signal)
     } catch (error) {
-      if (signal.aborted) return
-      report(error instanceof Error ? error.message : String(error))
+      if (!signal.aborted) report(error instanceof Error ? error.message : String(error))
     }
     if (signal.aborted) return
-    // A connection that held a while starts the waits over.
     wait = Date.now() - started > MAX_RETRY_MS ? retryMs : Math.min(wait * 2, MAX_RETRY_MS)
-    await new Promise<void>(resolve => {
-      const timer = setTimeout(resolve, wait)
-      signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
-    })
+    await sleep(wait, signal)
   }
 }
 
@@ -72,29 +84,31 @@ class Listeners {
   }
 
   private start(source: SourceRecord): () => Promise<void> {
-    const report = (problem: string) => this.config.report?.(source, problem)
-    const retryMs = this.config.retryMs ?? 2_000
+    const report = (problem: string) => this.config.report?.(problem, source)
     const run = async (signal: AbortSignal): Promise<void> => {
       const kind = this.ctx.get('sources').kind(source.kind)
       if (!kind?.listen) throw new Error(`no Source kind ${source.kind} that listens is installed`)
       const desk = this.ctx.get('desk')
       await kind.listen(source, async signals => {
-        for (const signal of signals) await desk.receive(source.deskId, source.id, signal)
+        for (const signal of signals) {
+          try {
+            await desk.receive(source.deskId, source.id, signal)
+          } catch (error) {
+            // An event the Desk refuses for good is set aside, so it does not block the ones after it.
+            if (!(error instanceof DeskError) || error.code === 'DESK_BUSY') throw error
+            report(`an event was set aside: ${error.message}`)
+          }
+        }
       }, signal)
     }
+    const once = attempts(run, this.config.retryMs ?? 2_000, report)
     const leases = this.ctx.get('leases', false)
-    if (leases) {
-      // The lease's own loop claims again after a loss or an end; a failure waits like an end.
-      return leases.hold(leaseKeys.source(source.id), async signal => {
-        try {
-          await run(signal)
-        } catch (error) {
-          if (!signal.aborted) report(error instanceof Error ? error.message : String(error))
-        }
-      }, { renewMs: Math.max(retryMs, 1) })
-    }
+    // Under a lease, its own loop claims again after a loss or an end.
+    if (leases) return leases.hold(leaseKeys.source(source.id), once, this.config.renewMs !== undefined ? { renewMs: this.config.renewMs } : {})
     const abort = new AbortController()
-    const done = loop(run, abort.signal, retryMs, report)
+    const done = (async () => {
+      while (!abort.signal.aborted) await once(abort.signal)
+    })()
     return async () => {
       abort.abort()
       await done
@@ -117,7 +131,9 @@ export const sourceListeners = {
     let stopped = false
     let pass: Promise<void> = Promise.resolve()
     const tick = () => {
-      pass = pass.then(() => stopped ? undefined : listeners.sync()).catch(() => undefined)
+      pass = pass.then(() => stopped ? undefined : listeners.sync()).catch((error: unknown) => {
+        config.report?.(`the Sources could not be read: ${error instanceof Error ? error.message : String(error)}`)
+      })
     }
     ctx.fiber.effect(() => {
       tick()

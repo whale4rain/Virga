@@ -108,7 +108,7 @@ export const deskCapability: Plugin = {
     await ctx.plugin(deskThreads, { host: spec.host })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.
     await ctx.plugin(sourceListeners, {
-      report: (source: SourceRecord, problem: string) => console.warn(`[virga] ${source.kind} Source ${source.name} is not listening: ${problem}`),
+      report: (problem: string, source?: SourceRecord) => console.warn(source ? `[virga] ${source.kind} Source ${source.name}: ${problem}` : `[virga] Source listeners: ${problem}`),
     })
     const making = new Map<string, Promise<string>>()
     const deskOf = async (accountId: string, workspace: string): Promise<string> => {

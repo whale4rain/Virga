@@ -299,7 +299,8 @@ function feishuKind(options: SourceFeishuOptions): SourceKind {
       const ping = obj(data?.ClientConfig)?.PingInterval
       const pingMs = (typeof ping === 'number' && ping > 0 ? ping : 120) * 1000
       const service = Number(new URL(url).searchParams.get('service_id') ?? 0)
-      await runSocket(options.connect ?? webSocketConnect, url, signal, (socket, end) => feishuSocketSession(source, sink, socket, end, { service, pingMs }))
+      // Every ping is answered with a pong: three missed in a row and the connection is taken for dead.
+      await runSocket(options.connect ?? webSocketConnect, url, signal, (socket, end) => feishuSocketSession(source, sink, socket, end, { service, pingMs }), { silenceMs: pingMs * 3 + 10_000 })
     },
     async send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult> {
       const messageId = path.address.messageId
@@ -326,8 +327,13 @@ function feishuKind(options: SourceFeishuOptions): SourceKind {
  * code 200 once stored, so Feishu sends it again if the server stops first. A
  * ping goes out every `pingMs`. Exported for tests.
  */
+const MAX_PARTS = 64
+const MAX_SPLIT_EVENTS = 100
+const PARTS_TTL_MS = 10_000
+
 export function feishuSocketSession(source: SourceRecord, sink: SignalSink, socket: SourceSocket, end: (reason: string) => void, options: { service: number; pingMs: number }): SocketSession {
-  const parts = new Map<string, Array<Uint8Array | undefined>>()
+  // Parts of split events, by message id; an event whose parts do not all arrive within 10 s is let go.
+  const parts = new Map<string, { at: number; got: Array<Uint8Array | undefined> }>()
   let queue = Promise.resolve()
   const timer = setInterval(() => {
     socket.send(encodeFrame({ seqId: 0n, logId: 0n, service: options.service, method: FRAME_CONTROL, headers: [{ key: 'type', value: 'ping' }] }))
@@ -357,13 +363,18 @@ export function feishuSocketSession(source: SourceRecord, sink: SignalSink, sock
     const seq = Math.max(0, Number(header(frame, 'seq') ?? 0) || 0)
     let payload = frame.payload ?? new Uint8Array()
     if (sum > 1) {
-      // A large event comes in parts; it is whole once every part arrived.
-      const got = parts.get(id) ?? Array.from({ length: Math.min(sum, 64) }, (): Uint8Array | undefined => undefined)
-      got[seq] = payload
-      parts.set(id, got)
-      if (got.some(part => part === undefined)) return
+      // A large event comes in parts; it is whole once every part arrived. A frame that cannot be a part is dropped unanswered.
+      if (!id || sum > MAX_PARTS || seq >= sum) return
+      const now = Date.now()
+      for (const [key, entry] of parts) if (now - entry.at > PARTS_TTL_MS) parts.delete(key)
+      if (!parts.has(id) && parts.size >= MAX_SPLIT_EVENTS) return
+      const entry = parts.get(id) ?? { at: now, got: Array.from({ length: sum }, (): Uint8Array | undefined => undefined) }
+      if (entry.got.length !== sum) return
+      entry.got[seq] = payload
+      parts.set(id, entry)
+      if (entry.got.some(part => part === undefined)) return
       parts.delete(id)
-      payload = Buffer.concat(got.flatMap(part => part ? [part] : []))
+      payload = Buffer.concat(entry.got.flatMap(part => part ? [part] : []))
     }
     const started = Date.now()
     queue = queue.then(async () => {

@@ -125,6 +125,8 @@ export abstract class DeskStore extends Service {
 
   /** Every Desk, for the control loop's pass. */
   abstract desks(): Promise<DeskRecord[]>
+  /** Every Desk's Sources, in one read. */
+  abstract allSources(): Promise<SourceRecord[]>
 
   /** The Source a webhook URL names, on whichever Desk it is. */
   abstract sourceByHook(hookId: string): Promise<SourceRecord | undefined>
