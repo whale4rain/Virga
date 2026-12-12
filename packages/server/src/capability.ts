@@ -4,9 +4,11 @@ import type { Context, Plugin } from '@tnega/core'
 import type { DeskService, SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
+import { sourceCalendar } from '@virga/source-calendar'
 import { sourceFeishu } from '@virga/source-feishu'
 import { sourceGithub } from '@virga/source-github'
 import { sourceListeners } from '@virga/source-listeners'
+import { sourceMail } from '@virga/source-mail'
 import { sourceSlack } from '@virga/source-slack'
 import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
@@ -16,13 +18,17 @@ import { deskRouteTools } from '@virga/tool-desk-route'
 import { workTools } from '@virga/tool-work'
 
 /** Source kinds besides GitHub a server may turn on; `lark` is Feishu's international API. */
-export type DeskExtraSource = 'slack' | 'feishu' | 'lark'
+export type DeskExtraSource = 'slack' | 'feishu' | 'lark' | 'mail' | 'calendar'
 
 /** The secrets in a Desk folder that its Sources write with. */
 export const SLACK_BOT_TOKEN_SECRET = 'SLACK_BOT_TOKEN'
 /** Slack's app-level token (`xapp-…`), for a Source on Socket Mode. */
 export const SLACK_APP_TOKEN_SECRET = 'SLACK_APP_TOKEN'
 export const FEISHU_APP_SECRET = 'FEISHU_APP_SECRET'
+/** The IMAP app password a mail Source reads and saves drafts with. */
+export const MAIL_PASSWORD_SECRET = 'MAIL_PASSWORD'
+/** The CalDAV app password a calendar Source reads with. */
+export const CALDAV_PASSWORD_SECRET = 'CALDAV_PASSWORD'
 const LARK_API = 'https://open.larksuite.com/open-apis'
 
 /** Reads `VIRGA_SOURCES` (`slack,feishu`); unknown names are a setup mistake and say so. */
@@ -31,7 +37,7 @@ export function deskSourcesFrom(value: string | undefined): DeskExtraSource[] {
   for (const raw of (value ?? '').split(',')) {
     const name = raw.trim().toLowerCase()
     if (!name || name === 'github') continue
-    if (name !== 'slack' && name !== 'feishu' && name !== 'lark') throw new TypeError(`VIRGA_SOURCES: ${name} is not a Source kind (slack, feishu, lark)`)
+    if (name !== 'slack' && name !== 'feishu' && name !== 'lark' && name !== 'mail' && name !== 'calendar') throw new TypeError(`VIRGA_SOURCES: ${name} is not a Source kind (slack, feishu, lark, mail, calendar)`)
     if (!out.includes(name)) out.push(name)
   }
   if (out.includes('feishu') && out.includes('lark')) throw new TypeError('VIRGA_SOURCES: choose feishu or lark, not both')
@@ -104,6 +110,8 @@ export const deskCapability: Plugin = {
         ...(extra.includes('lark') ? { apiBase: LARK_API } : {}),
       })
     }
+    if (extra.includes('mail')) await ctx.plugin(sourceMail, { password: (source: SourceRecord) => folderSecret(source, MAIL_PASSWORD_SECRET) })
+    if (extra.includes('calendar')) await ctx.plugin(sourceCalendar, { password: (source: SourceRecord) => folderSecret(source, CALDAV_PASSWORD_SECRET) })
     await ctx.plugin(deskEngine, spec.passMs !== undefined ? { passMs: spec.passMs } : {})
     await ctx.plugin(deskThreads, { host: spec.host })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.

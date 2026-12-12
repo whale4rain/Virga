@@ -18,6 +18,8 @@ server has sign-in, Postgres and the control loop; `virga server start` runs it.
 | `source-github` (`@virga/source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), issue comments out |
 | `source-slack` (`@virga/source-slack`) | The Slack kind: Events API webhooks signed with the app's signing secret, or Socket Mode, in; thread replies out |
 | `source-feishu` (`@virga/source-feishu`) | The Feishu / Lark kind: encrypted, signed event callbacks, or the long connection, in; thread replies out |
+| `source-mail` (`@virga/source-mail`) | The mail kind: an IMAP mailbox in (senders checked by DMARC/DKIM), replies saved as drafts |
+| `source-calendar` (`@virga/source-calendar`) | The calendar kind: a CalDAV calendar read every 5 minutes; never writes |
 | `source-listeners` (`@virga/source-listeners`) | Runs each listening Source's connection once in the cluster, under the lease `source:<id>` |
 | `desk-engine` (`@virga/desk-engine`) | Provider of `ctx.desk`: intake, Gate, assessments, accept, Works, the ordered reply outbox |
 | `desk-threads` (`@virga/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |

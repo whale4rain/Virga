@@ -12,10 +12,15 @@ export function listensTo(source: DeskSource): string[] {
   if (source.kind === 'slack' || source.kind === 'feishu') {
     return ['Mentions in channels it is in', 'Direct messages', 'Replies in threads it follows']
   }
+  if (source.kind === 'mail') return ['New mail in the folder it reads', 'Replies saved as drafts, never sent']
+  if (source.kind === 'calendar') return ['New and changed events in the coming days', 'Only through your admission rules']
   return []
 }
 
-const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu' }
+const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu', mail: 'Mail', calendar: 'Calendar' }
+
+/** Kinds that always hold a connection (or read on a timer) and take no webhooks. */
+const HELD: Record<string, string> = { mail: 'IMAP', calendar: 'CalDAV, every 5 minutes' }
 
 /** The kinds this server can add; an older server that does not say has GitHub alone. */
 export function addableKinds(kinds: readonly DeskSourceKind[] | undefined): DeskSourceKind[] {
@@ -42,6 +47,8 @@ const CONNECTIONS: Record<string, { value: string; label: string; note: string }
 
 /** The connection a Source holds, when it holds one. */
 export function connectionOf(source: DeskSource): string | undefined {
+  const held = HELD[source.kind]
+  if (held) return held
   const connection = source.config.connection
   return typeof connection === 'string' ? CONNECTIONS[source.kind]?.label : undefined
 }
@@ -74,10 +81,35 @@ const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> 
     secret: 'Encrypt Key',
     note: 'From the app\'s Events and callbacks page; the app must have an Encrypt Key. Replies use the App Secret saved in this folder\'s secrets as FEISHU_APP_SECRET.',
   },
+  mail: {
+    fields: [
+      { key: 'address', label: 'Email address', placeholder: 'desk@example.com' },
+      { key: 'host', label: 'IMAP server', placeholder: 'imap.example.com' },
+      { key: 'user', label: 'Login', placeholder: 'desk@example.com' },
+      { key: 'authServId', label: 'Server name in Authentication-Results', placeholder: 'mx.google.com' },
+      { key: 'port', label: 'Port', placeholder: '993', pattern: '\\d{1,5}', optional: true },
+      { key: 'mailbox', label: 'Folder to read', placeholder: 'INBOX', optional: true },
+      { key: 'drafts', label: 'Drafts folder', placeholder: 'Drafts', optional: true },
+      { key: 'label', label: 'Name', placeholder: 'work mail', optional: true },
+    ],
+    note: 'IMAP over TLS with an app password saved in this folder\'s secrets as MAIL_PASSWORD. Replies are saved as drafts for you to send. A sender counts as who they say only when your mail server\'s Authentication-Results header (open a message\'s headers to find its name) says DMARC or DKIM passed.',
+  },
+  calendar: {
+    fields: [
+      { key: 'url', label: 'Calendar address (CalDAV)', placeholder: 'https://dav.example.com/calendars/you/work/' },
+      { key: 'user', label: 'Login', placeholder: 'you@example.com' },
+      { key: 'address', label: 'Your calendar address', placeholder: 'you@example.com', optional: true },
+      { key: 'days', label: 'Days ahead', placeholder: '14', pattern: '\\d{1,2}', optional: true },
+      { key: 'label', label: 'Name', placeholder: 'work calendar', optional: true },
+    ],
+    note: 'Read with an app password saved in this folder\'s secrets as CALDAV_PASSWORD; tnega never changes the calendar. Events are not requests: they reach a Work only through an admission row in Rules and a written rule.',
+  },
 }
 
 /** What to do on the platform once a Source is added. */
 function setupSteps(kind: string, connected: boolean): string {
+  if (kind === 'mail') return 'It connects within a minute and reads new mail from then on. Then say who may ask in Rules (their email addresses).'
+  if (kind === 'calendar') return 'It reads the calendar within a minute, then every 5 minutes. To let events start work, add an admission row in Rules and a written rule.'
   if (connected) return `It connects within a minute; the Source's card says so. Then say who may ask in Rules (${kind === 'slack' ? 'Slack user ids, U…' : 'Feishu open ids, ou_…'}).`
   if (kind === 'slack') return 'Set it as the Request URL under Event Subscriptions, and subscribe the bot to app_mention, message.channels, message.groups and message.im. Then say who may ask in Rules (Slack user ids, U…).'
   if (kind === 'feishu') return 'Set it as the Request URL under Events and callbacks, and add the event im.message.receive_v1. Then say who may ask in Rules (Feishu open ids, ou_…).'
@@ -150,7 +182,7 @@ export function DeskSources({ data }: { data: DeskData }) {
       {added && (
         <div className="desk-notice ok" role="status">
           <div className="grow">
-            <strong>Added {added.source.name}. Point {KIND_TITLE[added.source.kind] ?? added.source.kind} here:</strong>
+            <strong>{connectionOf(added.source) ? `Added ${added.source.name}.` : `Added ${added.source.name}. Point ${KIND_TITLE[added.source.kind] ?? added.source.kind} here:`}</strong>
             {added.source.hookPath && !connectionOf(added.source) && <span className="desk-secret">{origin}{added.source.hookPath}</span>}
             {added.secret && !connectionOf(added.source) && <><span>with this secret. It is shown once:</span><span className="desk-secret">{added.secret}</span></>}
             <span className="meta">{setupSteps(added.source.kind, connectionOf(added.source) !== undefined)}</span>

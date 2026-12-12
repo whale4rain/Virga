@@ -781,8 +781,15 @@ or `account:<source>:<actor>`) and per rule (`rule:<id>`), 30 newest kept, in
 `desk_memory`; the Desk writes one when a Work ends or a forecast is reviewed
 (a plain record, not an LLM pass yet), the coordinator with `desk_remember` (people only), the
 owner on the People page; candidates show the newest five per person (Contact
-and linked accounts) and per rule. Rule notes carry no report text. Mail, calendar and a shared Desk wait for the owner's choice of
-providers.
+and linked accounts) and per rule. Rule notes carry no report text.
+
+Status (2026-12-12): mail and calendar are built on open protocols (the owner
+chose IMAP/SMTP and CalDAV over Gmail or Feishu APIs). `@virga/source-mail`
+holds an IMAP connection (imapflow, IDLE plus a 5-minute look), parses with
+mailparser, trusts From only on the receiving server's DMARC/DKIM result, and
+writes replies as drafts with IMAP APPEND, so SMTP is not used yet.
+`@virga/source-calendar` reads a CalDAV calendar-query every 5 minutes; events
+never address tnega. Both are mock-tested only.
 
 ### Order with adjacent v2 work
 

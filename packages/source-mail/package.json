@@ -1,0 +1,19 @@
+{
+  "name": "@virga/source-mail",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@virga/desk": "workspace:*",
+    "@virga/sources": "workspace:*",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.4"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.10.0"
+  }
+}

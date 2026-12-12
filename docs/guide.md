@@ -124,3 +124,30 @@ person, not those on their accounts.
 Who may ask lists Slack user ids or Feishu open ids. Neither kind has been
 tried against a real workspace yet.
 
+### Mail and calendar (preview)
+
+Both are off until `VIRGA_SOURCES` lists `mail` or `calendar`. Neither needs a
+public URL: each Source is held once in the cluster, like Socket Mode.
+
+- **Mail (IMAP).** Add the Source with the mailbox's address, its IMAP server
+  (TLS on port 993), the login, and your mail server's name as it signs its
+  `Authentication-Results` headers (open any message's headers: Gmail's is
+  `mx.google.com`; a subdomain of the name counts too). Save an app password
+  as `MAIL_PASSWORD` in the person's folder secrets. New mail in the folder
+  (`INBOX` by default) becomes a Signal on its thread; mail sent to the
+  address is a direct request, mail where it is in Cc a mention. A sender is
+  who they say only when that header says DMARC, or DKIM for the From domain,
+  passed; otherwise they are `unverified:<address>`, which nobody lists. Mail
+  from lists and auto-replies counts as a bot's. Nothing is ever sent: each
+  reply (not the "on it") is saved in the Drafts folder, on the thread, for you
+  to read, change and send. Who may ask lists email addresses.
+- **Calendar (CalDAV).** Add the Source with the calendar collection's URL
+  (https), the login and, optionally, your own calendar address and how many
+  days ahead to read (14). Save an app password as `CALDAV_PASSWORD`. Every 5
+  minutes it reads the coming days (the server expands repeating events); an
+  event new or changed since the Source was added becomes a Signal on that
+  event, saying when, where, who organizes it and whether you have answered.
+  An invitation can name anyone as organizer, so an event never addresses
+  tnega: it reaches a Work only through an admission row in Rules and a
+  written rule. tnega never changes the calendar.
+

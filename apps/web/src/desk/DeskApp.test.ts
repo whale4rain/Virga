@@ -177,6 +177,23 @@ it('adds a Feishu Source on a long connection, with no webhook secrets', async (
   expect(screen.queryByText(/It is shown once/)).toBeNull()
 })
 
+it('adds a mail Source with no webhook, and says replies are drafts', async () => {
+  vi.spyOn(api, 'desk').mockResolvedValue({ ...snapshot, kinds: [{ kind: 'github', title: 'GitHub', hookSecret: 'generated' }, { kind: 'mail', title: 'Mail', hookSecret: 'generated' }] })
+  const add = vi.spyOn(api, 'deskAddSource').mockResolvedValue({ source: { id: 'src-4', kind: 'mail', name: 'desk@example.com', config: { address: 'desk@example.com' }, enabled: true, createdAt: 2 } })
+  show({ page: 'sources' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a source' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Mail' }))
+  expect(screen.queryByRole('radiogroup', { name: 'How it hears' })).toBeNull()
+  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'desk@example.com' } })
+  fireEvent.change(screen.getByLabelText('IMAP server'), { target: { value: 'imap.example.com' } })
+  fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'desk@example.com' } })
+  fireEvent.change(screen.getByLabelText('Server name in Authentication-Results'), { target: { value: 'mx.example.com' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(add).toHaveBeenCalledWith('mail', { address: 'desk@example.com', host: 'imap.example.com', user: 'desk@example.com', authServId: 'mx.example.com' }, undefined))
+  expect(await screen.findByText('Added desk@example.com.')).toBeTruthy()
+  expect(screen.getByText(/reads new mail from then on/)).toBeTruthy()
+})
+
 it('offers GitHub alone when the server does not list its kinds', async () => {
   const add = vi.spyOn(api, 'deskAddSource').mockResolvedValue({ source: { id: 'src-3', kind: 'github', name: 'acme/web', config: {}, enabled: true, createdAt: 3, hookPath: '/hooks/ghi' }, hookSecret: 'made-here' })
   show({ page: 'sources' })
