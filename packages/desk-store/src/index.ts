@@ -6,6 +6,7 @@ import type {
   DeskRecord,
   Disposition,
   Follow,
+  MemoryNote,
   OutboxMessage,
   PolicyRecord,
   Signal,
@@ -55,6 +56,10 @@ export interface DeskTx {
   insertSignal(signal: Signal): Promise<boolean>
   signal(id: string): Promise<Signal | undefined>
   signalByExternal(sourceId: string, externalId: string): Promise<Signal | undefined>
+  /** Signals that arrived since `since`, newest first. */
+  signals(options: { since: number; limit: number }): Promise<Signal[]>
+  /** Signals since `since` the Gate set aside as from someone who may not ask, not yet answered by the owner; newest first. */
+  relaySignals(options: { since: number; limit: number }): Promise<Signal[]>
 
   topic(id: string): Promise<Topic | undefined>
   topicByKey(sourceId: string, externalKey: string): Promise<Topic | undefined>
@@ -92,6 +97,13 @@ export interface DeskTx {
   outbox(workId?: string): Promise<OutboxMessage[]>
   putOutbox(message: OutboxMessage): Promise<void>
 
+  /** Notes, newest first: these subjects', or all (`undefined`). */
+  memory(options: { subjects?: readonly string[]; limit: number }): Promise<MemoryNote[]>
+  putMemory(note: MemoryNote): Promise<void>
+  deleteMemory(id: string): Promise<boolean>
+  /** Keeps a subject's newest `keep` notes. */
+  trimMemory(subject: string, keep: number): Promise<void>
+
   /** Writes an outside action for the relay; the same kind and key twice is one row. */
   enqueue(effect: Omit<DeskEffectRow, 'deskId' | 'createdAt'>): Promise<void>
 }
@@ -123,6 +135,8 @@ export abstract class DeskStore extends Service {
 
   /** Every Desk, for the control loop's pass. */
   abstract desks(): Promise<DeskRecord[]>
+  /** Every Desk's Sources, in one read. */
+  abstract allSources(): Promise<SourceRecord[]>
 
   /** The Source a webhook URL names, on whichever Desk it is. */
   abstract sourceByHook(hookId: string): Promise<SourceRecord | undefined>

@@ -5,7 +5,7 @@ import { api, ApiError } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import type { DeskData } from './DeskApp'
 import { DeskLanes } from './DeskRows'
-import { askerName, deskHash, lanes, lightOf, originTopic, stageLabel, topicLabel } from './model'
+import { askerName, budgetLine, deskHash, lanes, lightOf, originTopic, stageLabel, topicLabel } from './model'
 
 /** Every Work by lane (super-agent design, "Work"), with more finished ones than Today keeps. */
 export function DeskWorkList({ data }: { data: DeskData }) {
@@ -133,6 +133,7 @@ export function DeskWorkPage({ data, workId }: { data: DeskData; workId: string 
                 <dd>{mandate.strength === 'explicit'
                   ? `${mandate.grantedBy ? 'You took it up after it was set aside' : 'Explicit request, no rule needed'} · rules version ${mandate.policyVersion}`
                   : `${ruleNames.length ? ruleNames.map(name => `“${name}”`).join(', ') : 'A rule'} · rules version ${mandate.policyVersion}`}</dd>
+                {mandate.budget && <><dt>Budget</dt><dd>{budgetLine(mandate.budget, work.spent)}</dd></>}
                 {work.ended && <><dt>Ended</dt><dd>{stageLabel(detail)} · {time(work.ended.at)}{work.ended.reason ? ` · ${work.ended.reason}` : ''}</dd></>}
               </dl>
             </div>

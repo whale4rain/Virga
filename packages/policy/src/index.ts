@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { AcceptMode, AdmissionRule, Mandate, PolicyBody, PolicyRule, Signal, SignalEvent, SourcePolicy, Strength } from '@virga/desk'
+import { ACT_EVIDENCE, type AcceptMode, type AdmissionRule, type Budget, type DeskLimits, type Mandate, type PolicyBody, type PolicyRule, type Signal, type SignalEvent, type SourcePolicy, type Strength } from '@virga/desk'
 
 /**
  * The Desk's Policy in plain code: the Gate, the version hash and the
@@ -78,7 +78,9 @@ export function mandateHolds(mandate: Mandate, policy: PolicyBody, granted?: Pol
   return mandate.rules.every(id => {
     const now = policy.rules.find(rule => rule.id === id)
     const then = granted?.rules.find(rule => rule.id === id)
-    return now?.enabled === true && (then === undefined || then.text === now.text)
+    // A rule granted before rules could act on their own (`act` absent then) keeps holding while it is on.
+    const acting = now?.act === true || then?.act === undefined
+    return now?.enabled === true && acting && (then === undefined || then.text === now.text)
   })
 }
 
@@ -101,15 +103,42 @@ export function policyEffects(mandate: Mandate, before: PolicyBody, after: Polic
         if (then) reasons.push(`rule ${id}, which this Work relies on, was removed`)
       } else if (!then) reasons.push(`rule ${id}, which this Work relied on, is back and reads: ${rule.text}`)
       else if (!rule.enabled && then.enabled) reasons.push(`rule ${id}, which this Work relies on, was turned off`)
+      else if (then.act === true && rule.act !== true) reasons.push(`rule ${id}, which this Work relies on, may no longer start work by itself`)
       else if (then && then.text !== rule.text) reasons.push(`rule ${id}, which this Work relies on, now reads: ${rule.text}`)
     }
   }
   return reasons
 }
 
-/** Whether an inferred candidate may be accepted as work, or only recorded as a Forecast. */
+/** Whether the Desk acts on inferred candidates at all (Act mode); each rule still has to be allowed to. */
 export function acceptsInferred(mode: AcceptMode): boolean {
   return mode === 'act'
+}
+
+/**
+ * The rules among `applying` that let an inferred request start work by
+ * itself: on, allowed to act, in Act mode. Empty: it is only a forecast.
+ */
+export function actingRules(policy: PolicyBody, applying: readonly string[]): string[] {
+  if (!acceptsInferred(policy.acceptMode)) return []
+  return applying.filter(id => policy.rules.some(rule => rule.id === id && rule.enabled && rule.act === true))
+}
+
+/** Rules a new body lets act that the saved one did not, or whose words changed: their evidence was for other words. */
+export function newlyActing(before: PolicyBody | undefined, after: PolicyBody): string[] {
+  return after.rules.filter(rule => {
+    if (rule.act !== true) return false
+    const was = before?.rules.find(entry => entry.id === rule.id)
+    return was?.act !== true || was.text !== rule.text
+  }).map(rule => rule.id)
+}
+
+/** Why a rule has not earned acting by itself yet, from its reviewed forecasts; `undefined` when it has. */
+export function actNotReady(counts: { right: number; wrong: number }): string | undefined {
+  const reviewed = counts.right + counts.wrong
+  if (reviewed < ACT_EVIDENCE.reviewed) return `only ${reviewed} of its forecasts were reviewed; ${ACT_EVIDENCE.reviewed} are needed`
+  if (counts.right / reviewed < ACT_EVIDENCE.rightShare) return `${counts.right} of ${reviewed} reviewed forecasts were right; ${Math.round(ACT_EVIDENCE.rightShare * 100)}% are needed`
+  return undefined
 }
 
 function stable(value: unknown): unknown {
@@ -167,7 +196,8 @@ export function normalizePolicy(value: unknown): PolicyBody {
     const rule = record(entry, `rule ${index + 1}`)
     if (typeof rule.id !== 'string' || !rule.id.trim()) throw new TypeError(`rule ${index + 1} needs an id`)
     if (typeof rule.text !== 'string' || !rule.text.trim()) throw new TypeError(`rule ${rule.id} needs text`)
-    return { id: rule.id.trim(), text: rule.text.trim(), enabled: rule.enabled !== false }
+    if (rule.act !== undefined && typeof rule.act !== 'boolean') throw new TypeError(`rule ${rule.id}.act must be true or false`)
+    return { id: rule.id.trim(), text: rule.text.trim(), enabled: rule.enabled !== false, ...(rule.act === true ? { act: true } : {}) }
   })
   if (new Set(rules.map(rule => rule.id)).size !== rules.length) throw new TypeError('rule ids must be unique')
   const sources: Record<string, SourcePolicy> = {}
@@ -176,7 +206,30 @@ export function normalizePolicy(value: unknown): PolicyBody {
     const admission = admissionRows(entry.admission, id)
     sources[id] = { allowed: strings(entry.allowed, `${id}.allowed`), bots: strings(entry.bots, `${id}.bots`), ...(admission.length ? { admission } : {}) }
   }
-  return { acceptMode: mode, rules, sources }
+  const limits = limitsInput(input.limits)
+  return { acceptMode: mode, rules, sources, ...(limits ? { limits } : {}) }
+}
+
+function whole(value: unknown, what: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new TypeError(`${what} must be a whole number from ${min} to ${max}`)
+  return value
+}
+
+function limitsInput(value: unknown): Partial<DeskLimits> | undefined {
+  if (value === undefined) return undefined
+  const input = record(value, 'limits')
+  const out: Partial<DeskLimits> = {}
+  if (input.slots !== undefined) out.slots = whole(input.slots, 'limits.slots', 1, 50)
+  if (input.dailyWorks !== undefined) out.dailyWorks = whole(input.dailyWorks, 'limits.dailyWorks', 0, 1000)
+  if (input.budget !== undefined) {
+    const budget = record(input.budget, 'limits.budget')
+    const parts: Partial<Budget> = {}
+    if (budget.tokens !== undefined) parts.tokens = whole(budget.tokens, 'limits.budget.tokens', 10_000, 100_000_000)
+    if (budget.minutes !== undefined) parts.minutes = whole(budget.minutes, 'limits.budget.minutes', 1, 24 * 60)
+    if (parts.tokens === undefined || parts.minutes === undefined) throw new TypeError('limits.budget needs tokens and minutes')
+    out.budget = { tokens: parts.tokens, minutes: parts.minutes }
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 export const name = '@virga/policy'

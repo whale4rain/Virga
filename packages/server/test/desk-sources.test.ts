@@ -5,6 +5,7 @@ describe('VIRGA_SOURCES', () => {
   it('turns on the listed kinds, once each, and leaves GitHub implied', () => {
     expect(deskSourcesFrom(undefined)).toEqual([])
     expect(deskSourcesFrom(' Slack, feishu ,slack,github ')).toEqual(['slack', 'feishu'])
+    expect(deskSourcesFrom('mail,calendar')).toEqual(['mail', 'calendar'])
     expect(deskSourcesFrom('lark')).toEqual(['lark'])
   })
 

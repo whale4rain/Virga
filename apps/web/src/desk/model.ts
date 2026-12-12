@@ -7,7 +7,7 @@ import { deskWorkTouched } from '@virga/client/desk'
  * without a page.
  */
 
-export type DeskPage = 'today' | 'work' | 'forecast' | 'sources' | 'rules'
+export type DeskPage = 'today' | 'work' | 'forecast' | 'sources' | 'people' | 'rules'
 
 export interface DeskRoute {
   page: DeskPage
@@ -15,7 +15,7 @@ export interface DeskRoute {
   workId?: string
 }
 
-export const DESK_PAGES: readonly DeskPage[] = ['today', 'work', 'forecast', 'sources', 'rules']
+export const DESK_PAGES: readonly DeskPage[] = ['today', 'work', 'forecast', 'sources', 'people', 'rules']
 
 /** `#desk`, `#desk/work`, `#desk/work/<id>`, `#desk/forecast`…; anything else is not the Desk. */
 export function deskRouteFromHash(hash: string): DeskRoute | undefined {
@@ -236,4 +236,11 @@ export function laneCounts(views: readonly DeskWorkView[]): Record<DeskLane, num
 /** Splits a typed list of logins (`alice, bob` or one per line) into a clean list. */
 export function loginList(text: string): string[] {
   return [...new Set(text.split(/[\s,]+/).map(entry => entry.trim().replace(/^@/, '')).filter(Boolean))]
+}
+
+/** A Work's budget, with what its current run used when it was last read. */
+export function budgetLine(budget: { tokens: number; minutes: number }, spent?: { tokens: number; minutes: number }): string {
+  const tokens = (count: number) => count.toLocaleString('en-US')
+  if (!spent) return `${tokens(budget.tokens)} tokens, ${budget.minutes} minutes`
+  return `${tokens(spent.tokens)} of ${tokens(budget.tokens)} tokens, ${Math.round(spent.minutes)} of ${budget.minutes} minutes`
 }

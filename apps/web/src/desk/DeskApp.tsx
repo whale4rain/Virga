@@ -1,4 +1,4 @@
-import { ArrowLeft, List, Plus, Radio, Shield, Sun, Telescope } from 'lucide-react'
+import { ArrowLeft, List, Plus, Radio, Shield, Sun, Telescope, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { DeskSnapshot, DeskWorkView } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
@@ -10,6 +10,8 @@ import { DeskWorkList, DeskWorkPage } from './DeskWork'
 import { DeskForecast } from './DeskForecast'
 import { DeskSources } from './DeskSources'
 import { DeskRules } from './DeskRules'
+import { DeskPeople } from './DeskPeople'
+import { chooseDesk, chosenDesk } from './choice'
 
 /** How often the Desk is read again while the page is open (no event stream yet). */
 export const DESK_POLL_MS = 5_000
@@ -28,6 +30,7 @@ const PAGES: ReadonlyArray<{ page: DeskPage; label: string; icon: ReactNode }> =
   { page: 'work', label: 'Work', icon: <List size={16} aria-hidden /> },
   { page: 'forecast', label: 'Forecast', icon: <Telescope size={16} aria-hidden /> },
   { page: 'sources', label: 'Sources', icon: <Radio size={16} aria-hidden /> },
+  { page: 'people', label: 'People', icon: <Users size={16} aria-hidden /> },
   { page: 'rules', label: 'Rules', icon: <Shield size={16} aria-hidden /> },
 ]
 
@@ -57,7 +60,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
   const [now, setNow] = useState(() => Date.now())
   const live = useRef(true)
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<void> => {
     try {
       const [desk, list] = await Promise.all([api.desk(), api.deskWorks()])
       if (!live.current) return
@@ -68,6 +71,11 @@ export function DeskApp({ route }: { route: DeskRoute }) {
       setError(undefined)
     } catch (caught) {
       if (!live.current) return
+      // A shared Desk that is no longer shared: back to the person's own.
+      if (caught instanceof ApiError && caught.status === 404 && chosenDesk()) {
+        chooseDesk(undefined)
+        return await reload()
+      }
       setSignedOut(caught instanceof ApiError && caught.status === 401)
       setError(caught instanceof ApiError && caught.status === 404 ? 'There is no Desk for this account on this server.'
         : caught instanceof ApiError && caught.status === 401 ? 'You are signed out. Sign in on the server\'s page, then come back here.'
@@ -116,13 +124,27 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     : route.page === 'work' ? (route.workId ? <DeskWorkPage key={route.workId} data={data} workId={route.workId} /> : <DeskWorkList data={data} />)
     : route.page === 'forecast' ? <DeskForecast data={data} />
     : route.page === 'sources' ? <DeskSources data={data} />
+    : route.page === 'people' ? <DeskPeople data={data} />
     : <DeskRules data={data} />
 
   return (
     <div className="desk">
       <nav className="desk-nav" aria-label="Desk">
         <div className="desk-brand"><DeskMark /><span>tnega</span></div>
-        <a className="desk-btn desk-ask-link" href="#desk" aria-label="Ask tnega" onClick={() => setTimeout(() => document.getElementById(ASK_FIELD_ID)?.focus(), 0)}><Plus size={16} aria-hidden />Ask tnega</a>
+        {snapshot && (snapshot.desks?.length ?? 0) > 1 && (
+          <label className="desk-switch">
+            <span className="visually-hidden">Desk</span>
+            <select className="desk-field" aria-label="Desk" value={snapshot.desk.id}
+              onChange={event => {
+                const choice = snapshot.desks?.find(entry => entry.id === event.target.value)
+                chooseDesk(choice?.role === 'member' ? choice.id : undefined)
+                void reload()
+              }}>
+              {snapshot.desks?.map(entry => <option key={entry.id} value={entry.id}>{entry.role === 'owner' ? 'Your Desk' : `${entry.name}'s Desk`}</option>)}
+            </select>
+          </label>
+        )}
+        {snapshot?.role !== 'member' && <a className="desk-btn desk-ask-link" href="#desk" aria-label="Ask tnega" onClick={() => setTimeout(() => document.getElementById(ASK_FIELD_ID)?.focus(), 0)}><Plus size={16} aria-hidden />Ask tnega</a>}
         {PAGES.map(entry => (
           <a key={entry.page} className="desk-link" href={deskHash({ page: entry.page })} aria-current={route.page === entry.page ? 'page' : undefined}
             aria-label={entry.page === 'today' && needs ? `Today, ${needs} need you` : entry.label}>

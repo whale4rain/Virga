@@ -1,10 +1,11 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@tnega/core'
 import type { SourceRecord } from '@virga/desk'
-import { sources } from '@virga/sources'
-import { feishuApiBase, feishuConfig, feishuDecrypt, feishuSignals, sourceFeishu, validFeishuSignature } from '../src/index.js'
+import { sources, type SocketConnect } from '@virga/sources'
+import { decodeFrame, encodeFrame, FRAME_DATA } from '../src/frame.js'
+import { feishuApiBase, feishuConfig, feishuDecrypt, feishuSignals, feishuSocketSession, sourceFeishu, validFeishuSignature } from '../src/index.js'
 
 const KEY = 'encrypt-key'
 const TOKEN = 'verification-token'
@@ -174,4 +175,102 @@ describe('feishu kind', () => {
     const kind = await mount(path => path.endsWith('/internal') ? { code: 0, tenant_access_token: 't', expire: 7200 } : { code: 230011, msg: 'message withdrawn' })
     expect(await kind.send(source, { sourceId: 'src-f', address: { messageId: 'om_1' } }, { text: 'x', purpose: 'answer' })).toEqual({ status: 'gone', reason: 'message withdrawn' })
   })
+})
+
+describe('feishu long connection', () => {
+  const longSource: SourceRecord = { ...source, config: { appId: 'cli_a1', botOpenId: 'ou_bot', connection: 'long' } }
+  const frame = (payload: unknown, headers: Record<string, string>): Uint8Array => encodeFrame({
+    seqId: 7n, logId: 2n ** 60n, service: 3, method: FRAME_DATA,
+    headers: Object.entries({ type: 'event', message_id: 'm1', sum: '1', seq: '0', ...headers }).map(([key, value]) => ({ key, value })),
+    payload: Buffer.from(JSON.stringify(payload)),
+  })
+
+  it('reads back the frames it writes, large ids included', () => {
+    const bytes = frame({ a: 1 }, {})
+    const read = decodeFrame(bytes)
+    expect(read).toMatchObject({ seqId: 7n, logId: 2n ** 60n, service: 3, method: FRAME_DATA })
+    expect(read.headers).toContainEqual({ key: 'type', value: 'event' })
+    expect(Buffer.from(read.payload ?? new Uint8Array()).toString()).toBe('{"a":1}')
+    expect(() => decodeFrame(Uint8Array.from([0x0a, 0x05, 0x01]))).toThrow(TypeError)
+  })
+
+  it('needs no Verification Token on a long connection', () => {
+    expect(feishuConfig({ appId: 'cli_a1', botOpenId: 'ou_bot', connection: 'long' })).toMatchObject({ connection: 'long', verificationToken: '' })
+    expect(() => feishuConfig({ appId: 'cli_a1', botOpenId: 'ou_bot' })).toThrow(/verificationToken/)
+    // A webhook Source still checks it; an event over the connection does not carry it.
+    expect(feishuSignals(longSource, message({}, { token: '' }))).toEqual([])
+    expect(feishuSignals(longSource, message({}, { token: '' }), { connected: true })).toHaveLength(1)
+  })
+
+  it('opens the connection with the App Secret, joins split events, and answers each once stored', async () => {
+    const asked: Array<{ url: string; body: string }> = []
+    const fetcher: typeof fetch = async (url, init) => {
+      asked.push({ url: String(url), body: String(init?.body) })
+      return new Response(JSON.stringify({ code: 0, data: { URL: 'wss://msg-frontier.feishu.test/ws?service_id=3', ClientConfig: { PingInterval: 120 } } }))
+    }
+    const sent: Uint8Array[] = []
+    let deliver: ((data: Uint8Array) => void) | undefined
+    const connect: SocketConnect = async (_url, handlers) => {
+      deliver = data => handlers.message(data)
+      return { send: data => { if (typeof data !== 'string') sent.push(data) }, close: () => handlers.close('closed here') }
+    }
+    const ctx = new Context()
+    await ctx.plugin(sources)
+    await ctx.plugin(sourceFeishu, { appSecret: async () => 'app-secret', fetch: fetcher, connect })
+    const kind = ctx.get('sources').kind('feishu')
+    expect(kind?.listens?.(longSource.config)).toBe(true)
+    expect(kind?.listens?.(source.config)).toBe(false)
+    const heard: string[] = []
+    const abort = new AbortController()
+    const listening = kind?.listen?.(longSource, async signals => { heard.push(...signals.map(signal => signal.body.text)) }, abort.signal)
+    await vi.waitFor(() => expect(deliver).toBeDefined())
+    expect(asked).toEqual([{ url: 'https://open.feishu.cn/callback/ws/endpoint', body: JSON.stringify({ AppID: 'cli_a1', AppSecret: 'app-secret' }) }])
+    // One event in two parts, the second first.
+    const whole = Buffer.from(JSON.stringify(message({}, { token: '' })))
+    const half = Math.floor(whole.length / 2)
+    const part = (seq: number, bytes: Uint8Array) => encodeFrame({ seqId: 9n, logId: 1n, service: 3, method: FRAME_DATA, headers: [{ key: 'type', value: 'event' }, { key: 'message_id', value: 'm2' }, { key: 'sum', value: '2' }, { key: 'seq', value: String(seq) }], payload: bytes })
+    deliver?.(part(1, whole.subarray(half)))
+    expect(heard).toEqual([])
+    deliver?.(part(0, whole.subarray(0, half)))
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect(heard).toEqual(['@tnega can someone renew the staging cert?'])
+    const answer = decodeFrame(sent[0] ?? new Uint8Array())
+    expect(answer).toMatchObject({ seqId: 9n, method: FRAME_DATA })
+    expect(JSON.parse(Buffer.from(answer.payload ?? new Uint8Array()).toString())).toEqual({ code: 200 })
+    expect(answer.headers.map(entry => entry.key)).toContain('biz_rt')
+    abort.abort()
+    await listening
+  })
+
+  it('stops without answering an event it could not store', async () => {
+    const sent: Uint8Array[] = []
+    let deliver: ((data: Uint8Array) => void) | undefined
+    const connect: SocketConnect = async (_url, handlers) => {
+      deliver = data => handlers.message(data)
+      return { send: data => { if (typeof data !== 'string') sent.push(data) }, close: () => handlers.close('closed here') }
+    }
+    const fetcher: typeof fetch = async () => new Response(JSON.stringify({ code: 0, data: { URL: 'wss://x.test/ws?service_id=1' } }))
+    const ctx = new Context()
+    await ctx.plugin(sources)
+    await ctx.plugin(sourceFeishu, { appSecret: async () => 'app-secret', fetch: fetcher, connect })
+    const listening = ctx.get('sources').kind('feishu')?.listen?.(longSource, async () => { throw new Error('database down') }, new AbortController().signal)
+    await vi.waitFor(() => expect(deliver).toBeDefined())
+    deliver?.(frame(message({}, { token: '' }), {}))
+    await listening
+    expect(sent).toEqual([])
+  })
+})
+
+it('drops parts that cannot belong to an event, unanswered', () => {
+  const longSource: SourceRecord = { ...source, config: { appId: 'cli_a1', botOpenId: 'ou_bot', connection: 'long' } }
+  const sent: Uint8Array[] = []
+  const heard: number[] = []
+  const session = feishuSocketSession(longSource, async signals => { heard.push(signals.length) }, { send: data => { if (typeof data !== 'string') sent.push(data) }, close: () => undefined }, () => undefined, { service: 1, pingMs: 60_000 })
+  const part = (headers: Record<string, string>) => encodeFrame({ seqId: 1n, logId: 1n, service: 1, method: FRAME_DATA, headers: Object.entries({ type: 'event', ...headers }).map(([key, value]) => ({ key, value })), payload: Buffer.from('{}') })
+  session.message(part({ message_id: 'm', sum: '2', seq: '2' }))
+  session.message(part({ message_id: 'm', sum: '500', seq: '0' }))
+  session.message(part({ sum: '2', seq: '0' }))
+  session.closed?.()
+  expect(sent).toEqual([])
+  expect(heard).toEqual([])
 })

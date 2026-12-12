@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { DeskWorkStage, DeskWorkView } from '@virga/client/desk'
-import { age, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, rowLine, todaySummary, topicLabel, whyLine } from './model'
+import { age, budgetLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, rowLine, todaySummary, topicLabel, whyLine } from './model'
 
 function view(stage: DeskWorkStage, extra: Partial<DeskWorkView['work']> = {}, at = 1): DeskWorkView {
   return {
@@ -62,4 +62,9 @@ it('words the summary, the greeting, ages and typed logins', () => {
   expect(age(0, 90_000)).toBe('1 min')
   expect(age(0, 3 * 3_600_000)).toBe('3 h')
   expect(loginList('@alice, bob\nbob  carol')).toEqual(['alice', 'bob', 'carol'])
+})
+
+it('words a Work budget, with what it used once read', () => {
+  expect(budgetLine({ tokens: 400_000, minutes: 60 })).toBe('400,000 tokens, 60 minutes')
+  expect(budgetLine({ tokens: 400_000, minutes: 60 }, { tokens: 12_345, minutes: 7.6 })).toBe('12,345 of 400,000 tokens, 8 of 60 minutes')
 })

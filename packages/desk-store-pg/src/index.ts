@@ -1,6 +1,6 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
-import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@virga/desk'
+import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@virga/desk'
 import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
 import * as decode from './decode.js'
 import { column, json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
@@ -60,6 +60,9 @@ const TABLES = [
     id text primary key, desk_id text not null, work_id text, topic_id text not null,
     queued_at timestamptz not null, data jsonb not null)`,
   `create index if not exists desk_outbox_work on desk_outbox (desk_id, work_id)`,
+  `create table if not exists desk_memory (
+    id text primary key, desk_id text not null, subject text not null, at timestamptz not null, data jsonb not null)`,
+  `create index if not exists desk_memory_subject on desk_memory (desk_id, subject, at desc)`,
 ]
 
 /** Creates the tables once; several servers starting together wait for each other. */
@@ -141,6 +144,21 @@ class PgDeskTx implements DeskTx {
 
   async signal(id: string): Promise<Signal | undefined> {
     return first(await this.rows('select data from desk_signal where desk_id = $1 and id = $2', [this.deskId, id]), decode.signal)
+  }
+
+  async signals(options: { since: number; limit: number }): Promise<Signal[]> {
+    const rows = await this.rows('select data from desk_signal where desk_id = $1 and at >= $2 order by at desc limit $3', [this.deskId, iso(options.since), options.limit])
+    return data(rows).map(decode.signal)
+  }
+
+  async relaySignals(options: { since: number; limit: number }): Promise<Signal[]> {
+    const rows = await this.rows(
+      `select s.data from desk_signal s join desk_disposition d on d.signal_id = s.id and d.desk_id = s.desk_id
+       where s.desk_id = $1 and s.at >= $2 and d.data->>'kind' = 'filtered' and d.data->>'reason' like '%not_allowed' and d.data->'relay' is null
+       order by s.at desc limit $3`,
+      [this.deskId, iso(options.since), options.limit],
+    )
+    return data(rows).map(decode.signal)
   }
 
   async signalByExternal(sourceId: string, externalId: string): Promise<Signal | undefined> {
@@ -290,6 +308,32 @@ class PgDeskTx implements DeskTx {
     )
   }
 
+  async memory(options: { subjects?: readonly string[]; limit: number }): Promise<MemoryNote[]> {
+    const rows = options.subjects
+      ? await this.rows('select data from desk_memory where desk_id = $1 and subject = any($2::text[]) order by at desc, id limit $3', [this.deskId, [...options.subjects], options.limit])
+      : await this.rows('select data from desk_memory where desk_id = $1 order by at desc, id limit $2', [this.deskId, options.limit])
+    return data(rows).map(decode.memoryNote)
+  }
+
+  async putMemory(note: MemoryNote): Promise<void> {
+    await this.sql.query(
+      'insert into desk_memory (id, desk_id, subject, at, data) values ($1, $2, $3, $4, $5) on conflict (id) do update set data = excluded.data',
+      [note.id, this.deskId, note.subject, iso(note.at), note],
+    )
+  }
+
+  async deleteMemory(id: string): Promise<boolean> {
+    return (await this.sql.query('delete from desk_memory where desk_id = $1 and id = $2 returning id', [this.deskId, id])).rows.length > 0
+  }
+
+  async trimMemory(subject: string, keep: number): Promise<void> {
+    await this.sql.query(
+      `delete from desk_memory where desk_id = $1 and subject = $2 and id not in (
+         select id from desk_memory where desk_id = $1 and subject = $2 order by at desc, id limit $3)`,
+      [this.deskId, subject, keep],
+    )
+  }
+
   async enqueue(effect: Omit<DeskEffectRow, 'deskId' | 'createdAt'>): Promise<void> {
     await this.sql.query(
       'insert into desk_effect (desk_id, kind, key, payload) values ($1, $2, $3, $4) on conflict do nothing',
@@ -337,6 +381,10 @@ class PgDeskStore extends DeskStore {
 
   async desks(): Promise<DeskRecord[]> {
     return data((await this.sql.query('select data from desk order by id')).rows).map(decode.desk)
+  }
+
+  async allSources(): Promise<SourceRecord[]> {
+    return data((await this.sql.query('select data from desk_source order by desk_id, name')).rows).map(decode.source)
   }
 
   async sourceByHook(hookId: string): Promise<SourceRecord | undefined> {

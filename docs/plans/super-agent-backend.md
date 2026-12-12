@@ -738,10 +738,18 @@ reply lands in her thread (engine test). Where it differs:
 
 - Webhooks, not listeners: Socket Mode and Feishu's long connection, for a
   server with no public URL, need a listener holding a websocket under
-  `ctx.leases`; not built.
+  `ctx.leases`. **Built 2026-12-09 in Virga** (`source-listeners`, a kind's
+  `listen`; Slack `connection: 'socket'`, Feishu `connection: 'long'`), mock-tested only.
 - The Relay with its three buttons in your conversation, and Contacts, wait
   for the conversation mapping (SA3); "who can ask" lists Slack user ids and
   Feishu open ids for now.
+  **Built 2026-12-09 in Virga, on the Desk screen instead of the conversation:**
+  a mention or direct message from a person who may not ask is a Relay under
+  "Messages for you" on Today (`GET /api/desk/relays`, `POST
+  /api/desk/relays/<id>` with `do` = reassess as the owner's request, `reply` =
+  an answer posted where it was asked with no Work, `ignore`). Contacts live on
+  the Desk record (People page, `/api/desk/contacts`, suggestions from same
+  names on different Sources); they label relays and candidates, never permission.
 - Needs real accounts to confirm: Slack's handling of a mention sent as both
   `app_mention` and `message` (both carry the message's own id, so one is a
   no-op), Feishu's unsigned URL check with an Encrypt Key, and Feishu's error
@@ -756,10 +764,36 @@ reply lands in her thread (engine test). Where it differs:
 Done when: a red CI run on main produces a draft PR by itself under a written
 rule, and you were pinged once.
 
+Status (2026-12-09, Virga): built. Rules carry `act` (refused until 3 reviewed
+forecasts in 30 days, 80% right); `limits` holds slots, the daily count and
+the Mandate budget; Assignments wait (`waiting`) for a slot; a `desk.meter`
+schedule per running Assignment reads its thread's Session every minute and
+calls `spend`; `desk.notify` posts in the Desk's conversation; replay is
+`POST /api/desk/policy/replay`. Not yet tried against a real red CI run.
+
 ### SA7 Reach · later
 
 Mail (drafts only by default), calendar, months of memory per contact and per
 rule (dreaming writes, coordinator reads), several people sharing one Desk.
+
+Status (2026-12-09, Virga): memory is built. Notes per person (`contact:<id>`
+or `account:<source>:<actor>`) and per rule (`rule:<id>`), 30 newest kept, in
+`desk_memory`; the Desk writes one when a Work ends or a forecast is reviewed
+(a plain record, not an LLM pass yet), the coordinator with `desk_remember` (people only), the
+owner on the People page; candidates show the newest five per person (Contact
+and linked accounts) and per rule. Rule notes carry no report text.
+
+Status (2026-12-12): mail and calendar are built on open protocols (the owner
+chose IMAP/SMTP and CalDAV over Gmail or Feishu APIs). `@virga/source-mail`
+holds an IMAP connection (imapflow, IDLE plus a 5-minute look), parses with
+mailparser, trusts From only on the receiving server's DMARC/DKIM result, and
+writes replies as drafts with IMAP APPEND, so SMTP is not used yet.
+`@virga/source-calendar` reads a CalDAV calendar-query every 5 minutes; events
+never address tnega. Both are mock-tested only. A Desk can be shared: the
+owner adds accounts as members (`DeskRecord.members`, at most 20); a request
+names the Desk with `x-virga-desk`; members act on Works, relays, forecasts,
+Contacts and notes under their own account, while Sources, Policy and members
+stay owner-only (403). Still one Desk per account: sharing does not merge Desks.
 
 ### Order with adjacent v2 work
 

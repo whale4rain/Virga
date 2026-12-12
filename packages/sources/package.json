@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@tnega/core": "workspace:*",
-    "@virga/desk": "workspace:*"
+    "@virga/desk": "workspace:*",
+    "undici": "7.29.1"
   }
 }

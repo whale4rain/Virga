@@ -5,11 +5,13 @@ import type { Context } from '@tnega/core'
 import type { ServerExtension, ServerExtensionHost } from '@tnega/host'
 import { GITHUB_TOKEN_SECRET } from '@tnega/runtime'
 import type { SqlClient } from '@virga/desk-store-pg'
-import { deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskCapabilitySpec } from './capability.js'
+import { deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
 import { virgaWeb } from './web.js'
 
 export * from './capability.js'
 export * from './web.js'
+
+const SOURCE_TITLES: Record<DeskExtraSource, string> = { slack: 'Slack', feishu: 'Feishu', lark: 'Lark', mail: 'Mail', calendar: 'Calendar' }
 
 /** The built Desk screen: `VIRGA_WEB_ROOT`, else `apps/web/dist` in this checkout. */
 export function defaultWebRoot(): string {
@@ -63,6 +65,10 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
           const member = host.member(req)
           return member ? { accountId: member.accountId, workspace: member.workspace } : undefined
         },
+        findAccount: async (loginOrId: string) => {
+          const account = await ctx.get('accounts', false)?.findAccount(loginOrId)
+          return account ? { id: account.id, name: account.name, disabled: account.disabled } : undefined
+        },
         githubToken: (workspace: string) => host.secret(workspace, GITHUB_TOKEN_SECRET),
         secret: (workspace: string, name: string) => host.secret(workspace, name),
         extraSources,
@@ -71,7 +77,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
       const webRoot = options.webRoot ?? defaultWebRoot()
       if (!existsSync(join(webRoot, 'index.html'))) console.warn(`[virga] no Desk screen at ${webRoot}: run pnpm build`)
       await ctx.plugin(virgaWeb, { root: webRoot })
-      console.log(`[virga] the Desk is on: ${['GitHub', ...extraSources.map(kind => kind === 'slack' ? 'Slack' : kind === 'lark' ? 'Lark' : 'Feishu')].join(', ')} webhooks reach /hooks/<id>; the Desk screen is at /virga/`)
+      console.log(`[virga] the Desk is on: ${['GitHub', ...extraSources.map(kind => SOURCE_TITLES[kind])].join(', ')} webhooks reach /hooks/<id>; the Desk screen is at /virga/`)
     },
   }
 }

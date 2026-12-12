@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
-import { DeskError, type SourceRecord } from '@virga/desk'
+import { DeskError, type DeskRole, type SourceRecord } from '@virga/desk'
 import { normalizePolicy } from '@virga/policy'
 import type { SourceKind } from '@virga/sources'
 import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
@@ -16,6 +16,9 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   and secret, shown once.
  * - `PUT /api/desk/policy`: replace the Desk's Policy (`{ policy, expectedVersion? }`);
  *   a stale `expectedVersion` is a 409, so two editors do not undo each other.
+ *   A rule that would start Work by itself without enough reviewed forecasts is a 400.
+ * - `POST /api/desk/policy/replay` (`{ policy, since? }`): what a draft Policy's Gate
+ *   would have answered differently on the recorded Signals; nothing is saved.
  * - `GET /api/desk/works`: the Desk's Works with their stages.
  * - `GET /api/desk/works/<id>`: one Work, the request it came from, its Topics.
  * - `POST /api/desk/works/<id>/messages` (`{ text }`): tell the Work something;
@@ -24,18 +27,50 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  * - `POST /api/desk/signals/<id>/reassess`: a Signal the Desk set aside goes to
  *   the coordinator again.
  * - `GET /api/desk/sources`, `PUT /api/desk/sources/<id>` (`{ enabled }`).
+ * - `GET /api/desk` also says the sender's `role` and the `desks` they can open
+ *   (send `x-virga-desk: <id>` to open a shared one). `POST /api/desk/members`
+ *   (`{ login }`, the owner) shares the Desk; `DELETE /api/desk/members/<accountId>`
+ *   stops (the owner, or a member leaving). Sources, rules and members are the
+ *   owner's; members act on Works, relays, forecasts, people and notes.
+ * - `GET /api/desk/relays`: messages for the owner from people who may not ask;
+ *   `POST /api/desk/relays/<signalId>` (`{ action: 'do' | 'reply' | 'ignore', text? }`).
+ * - `GET /api/desk/contacts` (with suggestions), `POST /api/desk/contacts`
+ *   (`{ name, accounts: [{ sourceId, actorId }] }`), `PUT` / `DELETE /api/desk/contacts/<id>`.
+ * - `GET /api/desk/memory?subject=<subject>` (all without one), `POST /api/desk/memory`
+ *   (`{ subject, text }`, the owner's note), `DELETE /api/desk/memory/<id>`.
  * - `GET /api/desk/forecast?since=<ms>`: what the Desk would have taken on,
  *   with a summary per written rule; `POST /api/desk/forecast/<id>/review`
  *   (`{ right, note? }`) says whether it was right.
  */
 
+/** Which Desk a request is for, and who sent it. */
+export interface DeskAccess {
+  deskId: string
+  /** The signed-in account: who did what the request does. */
+  accountId: string
+  role: DeskRole
+}
+
+/** A Desk the signed-in account can open, for the switcher. */
+export interface DeskChoice {
+  id: string
+  role: DeskRole
+  /** The owner's name. */
+  name: string
+}
+
 export interface DeskRoutesConfig {
   /**
-   * The Desk of the person who sent this request, made on first use; `undefined`
-   * when the request has no Desk (signed out, or not a server). The composition
-   * layer makes the Desk's Project and calls `ctx.desk.ensureDesk`.
+   * The Desk this request is for and who sent it: the sender's own Desk, made
+   * on first use, or a Desk they share (header `x-virga-desk`); `undefined`
+   * when the request has no Desk (signed out, or not a server). The
+   * composition layer makes the Desk's Project and calls `ctx.desk.ensureDesk`.
    */
-  deskFor(req: IncomingMessage): Promise<string | undefined>
+  deskFor(req: IncomingMessage): Promise<DeskAccess | undefined>
+  /** The Desks the sender can open, own first. Absent: their own alone. */
+  desksFor?(req: IncomingMessage): Promise<DeskChoice[]>
+  /** An account on this server, by login or id, to share a Desk with. */
+  findAccount?(loginOrId: string): Promise<{ id: string; name: string; disabled: boolean } | undefined>
   /**
    * Whether this request's sender has a Desk, without making one: the `desk`
    * feature of `GET /api/info`, so the app shows the Desk only to people who
@@ -86,6 +121,10 @@ const WORKS = '/api/desk/works/'
 const SIGNALS = '/api/desk/signals/'
 const SOURCES = '/api/desk/sources/'
 const FORECAST = '/api/desk/forecast/'
+const RELAYS = '/api/desk/relays/'
+const CONTACTS = '/api/desk/contacts/'
+const MEMORY = '/api/desk/memory/'
+const MEMBERS = '/api/desk/members/'
 
 /** `<prefix><id>` or `<prefix><id>/<action>`; ids are opaque and never hold a slash. */
 function pathParts(pathname: string, prefix: string): { id: string; action?: string } {
@@ -129,7 +168,7 @@ export const deskRoutes = {
   apply(ctx: Context, config: DeskRoutesConfig): void {
     const web = ctx.get('webServer')
     const desk = ctx.get('desk')
-    const handle = (method: 'GET' | 'POST' | 'PUT', path: string, kind: 'exact' | 'prefix', run: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>): void => {
+    const handle = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, kind: 'exact' | 'prefix', run: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>): void => {
       ctx.fiber.effect(() => web.register({
         kind, method, path,
         // The Desk is found from who is signed in; a member reaches only their own.
@@ -146,10 +185,20 @@ export const deskRoutes = {
     ctx.fiber.effect(() => web.registerFeature('desk', req => config.available?.(req) ?? true), 'desk feature')
     /** A Source for the API, with its kind's private configuration left out. */
     const shown = (source: SourceRecord) => shownSource(source, ctx.get('sources', false)?.kind(source.kind))
-    const signedIn = async (req: IncomingMessage): Promise<string> => {
-      const deskId = await config.deskFor(req)
-      if (!deskId) throw new HttpError(404, 'no Desk for this account')
-      return deskId
+    const access = new WeakMap<IncomingMessage, DeskAccess>()
+    /** The request's Desk; with `owner`, only its owner may do this (Sources, rules, members). */
+    const signedIn = async (req: IncomingMessage, need?: 'owner'): Promise<string> => {
+      const found = await config.deskFor(req)
+      if (!found) throw new HttpError(404, 'no Desk for this account')
+      if (need === 'owner' && found.role !== 'owner') throw new HttpError(403, 'only the Desk\'s owner can do this')
+      access.set(req, found)
+      return found.deskId
+    }
+    /** Who sent a request {@link signedIn} has read. */
+    const actor = (req: IncomingMessage): string => {
+      const found = access.get(req)
+      if (!found) throw new HttpError(404, 'no Desk for this account')
+      return found.accountId
     }
 
     handle('POST', HOOKS, 'prefix', async (req, res, url) => {
@@ -166,10 +215,30 @@ export const deskRoutes = {
       if (!record) throw new HttpError(404, 'no Desk for this account')
       // The Source kinds this server has, so the screen offers only those.
       const kinds = (ctx.get('sources', false)?.kinds() ?? []).map(kind => ({ kind: kind.kind, title: kind.title, hookSecret: kind.webhooks ? kind.hookSecret ?? 'generated' : undefined }))
-      sendJson(res, 200, { desk: record, sources: sources.map(shown), policy, kinds })
+      const role = access.get(req)?.role ?? 'owner'
+      const desks = config.desksFor ? await config.desksFor(req) : [{ id: record.id, role: 'owner' as const, name: '' }]
+      sendJson(res, 200, { desk: record, role, you: actor(req), desks, sources: sources.map(shown), policy, kinds })
+    })
+    handle('POST', '/api/desk/members', 'exact', async (req, res) => {
+      const deskId = await signedIn(req, 'owner')
+      const body = await readJsonBody(req)
+      const login = optionalText(body, 'login')
+      if (!login) throw new HttpError(400, 'login must name an account')
+      const account = await config.findAccount?.(login)
+      if (!account || account.disabled) throw new HttpError(404, `no account ${login} on this server`)
+      sendJson(res, 201, { member: await desk.addMember(deskId, { accountId: account.id, name: account.name, by: actor(req) }) })
+    })
+    handle('DELETE', MEMBERS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action } = pathParts(url.pathname, MEMBERS)
+      if (action) throw new HttpError(404, 'not found')
+      // The owner removes anyone; a member can leave.
+      if (access.get(req)?.role !== 'owner' && id !== actor(req)) throw new HttpError(403, 'only the Desk\'s owner can do this')
+      await desk.removeMember(deskId, id)
+      sendJson(res, 200, { ok: true })
     })
     handle('POST', '/api/desk/sources', 'exact', async (req, res) => {
-      const deskId = await signedIn(req)
+      const deskId = await signedIn(req, 'owner')
       const body = await readJsonBody(req)
       if (typeof body.kind !== 'string') throw new HttpError(400, 'kind must be a string')
       if (body.secret !== undefined && typeof body.secret !== 'string') throw new HttpError(400, 'secret must be a string')
@@ -180,7 +249,7 @@ export const deskRoutes = {
       sendJson(res, 201, { source: shown(source), ...(made ? { hookSecret: source.hookSecret } : {}) })
     })
     handle('PUT', '/api/desk/policy', 'exact', async (req, res) => {
-      const deskId = await signedIn(req)
+      const deskId = await signedIn(req, 'owner')
       const body = await readJsonBody(req)
       const expected = body.expectedVersion
       if (expected !== undefined && !(typeof expected === 'number' && Number.isInteger(expected) && expected >= 0)) {
@@ -192,21 +261,94 @@ export const deskRoutes = {
       } catch (error) {
         throw new HttpError(400, errorMessage(error))
       }
-      // Only the Desk's owner reaches it (principal scope), so the owner saved it.
-      const record = await desk.desk(deskId)
-      if (!record) throw new HttpError(404, 'no Desk for this account')
-      const saved = await desk.savePolicy(deskId, policy, { by: record.owner, ...(expected !== undefined ? { expectedVersion: expected } : {}) })
+      const saved = await desk.savePolicy(deskId, policy, { by: actor(req), ...(expected !== undefined ? { expectedVersion: expected } : {}) })
       sendJson(res, 200, { policy: saved })
+    })
+    handle('POST', '/api/desk/policy/replay', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      const body = await readJsonBody(req)
+      const since = body.since
+      if (since !== undefined && !(typeof since === 'number' && Number.isFinite(since) && since >= 0)) {
+        throw new HttpError(400, 'since must be a time in milliseconds')
+      }
+      let policy
+      try {
+        policy = normalizePolicy(body.policy)
+      } catch (error) {
+        throw new HttpError(400, errorMessage(error))
+      }
+      sendJson(res, 200, { replay: await desk.replayPolicy(deskId, policy, since !== undefined ? { since } : {}) })
+    })
+    handle('GET', '/api/desk/relays', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      sendJson(res, 200, { relays: await desk.relays(deskId) })
+    })
+    handle('POST', RELAYS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action: extra } = pathParts(url.pathname, RELAYS)
+      if (extra) throw new HttpError(404, 'not found')
+      const body = await readJsonBody(req)
+      const action = body.action
+      if (action !== 'do' && action !== 'reply' && action !== 'ignore') throw new HttpError(400, 'action must be do, reply or ignore')
+      const text = optionalText(body, 'text')
+      const disposition = await desk.answerRelay(deskId, id, { action, by: actor(req), ...(text ? { text } : {}) })
+      sendJson(res, 200, { ok: true, disposition })
+    })
+    const contactBody = async (req: IncomingMessage): Promise<{ name: string; accounts: Array<{ sourceId: string; actorId: string }> }> => {
+      const body = await readJsonBody(req)
+      if (typeof body.name !== 'string') throw new HttpError(400, 'name must be a string')
+      if (!Array.isArray(body.accounts)) throw new HttpError(400, 'accounts must be a list')
+      const accounts = body.accounts.map((entry: unknown) => {
+        const account = typeof entry === 'object' && entry !== null ? Object.fromEntries(Object.entries(entry)) : {}
+        if (typeof account.sourceId !== 'string' || typeof account.actorId !== 'string') throw new HttpError(400, 'each account needs sourceId and actorId')
+        return { sourceId: account.sourceId, actorId: account.actorId }
+      })
+      return { name: body.name, accounts }
+    }
+    handle('GET', '/api/desk/contacts', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      sendJson(res, 200, await desk.contacts(deskId))
+    })
+    handle('POST', '/api/desk/contacts', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      sendJson(res, 201, { contact: await desk.saveContact(deskId, await contactBody(req)) })
+    })
+    handle('PUT', CONTACTS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action: extra } = pathParts(url.pathname, CONTACTS)
+      if (extra) throw new HttpError(404, 'not found')
+      sendJson(res, 200, { contact: await desk.saveContact(deskId, { id, ...await contactBody(req) }) })
+    })
+    handle('DELETE', CONTACTS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action: extra } = pathParts(url.pathname, CONTACTS)
+      if (extra) throw new HttpError(404, 'not found')
+      await desk.deleteContact(deskId, id)
+      sendJson(res, 200, { ok: true })
+    })
+    handle('GET', '/api/desk/memory', 'exact', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const subject = url.searchParams.get('subject')?.trim()
+      sendJson(res, 200, { notes: await desk.memory(deskId, subject || undefined) })
+    })
+    handle('POST', '/api/desk/memory', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      const body = await readJsonBody(req)
+      if (typeof body.subject !== 'string' || typeof body.text !== 'string') throw new HttpError(400, 'subject and text must be strings')
+      if (body.subject.startsWith('signal:')) throw new HttpError(400, 'name a person or a rule')
+      sendJson(res, 201, { note: await desk.remember(deskId, { subject: body.subject, text: body.text, by: access.get(req)?.role === 'member' ? 'member' : 'owner' }) })
+    })
+    handle('DELETE', MEMORY, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action: extra } = pathParts(url.pathname, MEMORY)
+      if (extra) throw new HttpError(404, 'not found')
+      await desk.forget(deskId, id)
+      sendJson(res, 200, { ok: true })
     })
     handle('GET', '/api/desk/works', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
       sendJson(res, 200, { works: await desk.works(deskId) })
     })
-    const owner = async (deskId: string): Promise<string> => {
-      const record = await desk.desk(deskId)
-      if (!record) throw new HttpError(404, 'no Desk for this account')
-      return record.owner
-    }
     handle('GET', WORKS, 'prefix', async (req, res, url) => {
       const deskId = await signedIn(req)
       const { id, action } = pathParts(url.pathname, WORKS)
@@ -219,7 +361,7 @@ export const deskRoutes = {
       const deskId = await signedIn(req)
       const { id, action } = pathParts(url.pathname, WORKS)
       const body = await readJsonBody(req)
-      const by = await owner(deskId)
+      const by = actor(req)
       if (action === 'messages') {
         const text = optionalText(body, 'text')
         if (!text) throw new HttpError(400, 'text must not be empty')
@@ -238,7 +380,7 @@ export const deskRoutes = {
       const { id, action } = pathParts(url.pathname, SIGNALS)
       if (action !== 'reassess') throw new HttpError(404, 'not found')
       await readJsonBody(req)
-      const disposition = await desk.reassess(deskId, id, await owner(deskId))
+      const disposition = await desk.reassess(deskId, id, actor(req))
       sendJson(res, 200, { ok: true, disposition })
     })
     handle('GET', '/api/desk/forecast', 'exact', async (req, res, url) => {
@@ -255,7 +397,7 @@ export const deskRoutes = {
       const body = await readJsonBody(req)
       if (typeof body.right !== 'boolean') throw new HttpError(400, 'right must be true or false')
       const note = optionalText(body, 'note')
-      const decision = await desk.reviewForecast(deskId, id, { right: body.right, by: await owner(deskId), ...(note ? { note } : {}) })
+      const decision = await desk.reviewForecast(deskId, id, { right: body.right, by: actor(req), ...(note ? { note } : {}) })
       sendJson(res, 200, { decision })
     })
     handle('GET', '/api/desk/sources', 'exact', async (req, res) => {
@@ -263,7 +405,7 @@ export const deskRoutes = {
       sendJson(res, 200, { sources: (await desk.sources(deskId)).map(shown) })
     })
     handle('PUT', SOURCES, 'prefix', async (req, res, url) => {
-      const deskId = await signedIn(req)
+      const deskId = await signedIn(req, 'owner')
       const { id, action } = pathParts(url.pathname, SOURCES)
       if (action) throw new HttpError(404, 'not found')
       const body = await readJsonBody(req)
