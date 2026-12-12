@@ -225,3 +225,23 @@ it('sends a signed-out person to sign in instead of trying again', async () => {
   expect(await screen.findByText(/You are signed out/)).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/')
 })
+
+it('opens a shared Desk from the switcher, without asking or changing its Sources', async () => {
+  const shared: DeskSnapshot = {
+    ...snapshot,
+    desk: { ...snapshot.desk, id: 'desk-2', owner: 'acct-olga', members: [{ accountId: 'acct-mia', name: 'mia', addedAt: 1, addedBy: 'acct-olga' }] },
+    role: 'member', you: 'acct-mia',
+    desks: [{ id: 'desk-1', role: 'owner', name: 'mia' }, { id: 'desk-2', role: 'member', name: 'olga' }],
+  }
+  const desk = vi.spyOn(api, 'desk').mockResolvedValueOnce({ ...snapshot, role: 'owner', you: 'acct-mia', desks: shared.desks }).mockResolvedValue(shared)
+  show({ page: 'sources' })
+  const switcher = await screen.findByRole('combobox', { name: 'Desk' })
+  expect(screen.getByRole('link', { name: 'Ask tnega' })).toBeTruthy()
+  fireEvent.change(switcher, { target: { value: 'desk-2' } })
+  await waitFor(() => expect(desk).toHaveBeenCalledTimes(2))
+  expect(localStorage.getItem('virga.desk')).toBe('desk-2')
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Ask tnega' })).toBeNull())
+  expect(screen.queryByRole('button', { name: 'Add a source' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull()
+  localStorage.removeItem('virga.desk')
+})

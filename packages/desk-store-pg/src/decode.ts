@@ -6,6 +6,7 @@ import type {
   AssignmentStatus,
   Decision,
   DecisionOutcome,
+  DeskMember,
   DeskRecord,
   DeskLimits,
   Disposition,
@@ -113,7 +114,13 @@ const ADDRESSED: readonly SignalAddressed[] = ['mention', 'direct']
 export function desk(value: unknown): DeskRecord {
   const o = obj(value, 'desk')
   const contacts = Array.isArray(o.contacts) ? o.contacts.map(contact) : undefined
-  return { id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'), ...(contacts ? { contacts } : {}) }
+  const members = Array.isArray(o.members) ? o.members.map(member) : undefined
+  return { id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'), ...(contacts ? { contacts } : {}), ...(members ? { members } : {}) }
+}
+
+function member(value: unknown): DeskMember {
+  const o = obj(value, 'member')
+  return { accountId: str(o, 'accountId'), name: str(o, 'name'), addedAt: num(o, 'addedAt'), addedBy: str(o, 'addedBy') }
 }
 
 function contact(value: unknown): Contact {

@@ -1,7 +1,8 @@
 import { mkdir } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
+import { HttpError } from '@tnega/web-kit'
 import type { Context, Plugin } from '@tnega/core'
-import type { DeskService, SourceRecord } from '@virga/desk'
+import { deskRole, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
 import { sourceCalendar } from '@virga/source-calendar'
@@ -61,6 +62,8 @@ export interface DeskCapabilitySpec {
   passMs?: number
   /** The Project host of a folder: the same one the HTTP routes use. */
   host(workspace: string): Promise<DeskHost>
+  /** An account on this server by login or id: to share a Desk, and to name a shared Desk's owner. */
+  findAccount?(loginOrId: string): Promise<{ id: string; name: string; disabled: boolean } | undefined>
   /** The signed-in person's account and the folder their Desk lives in; `undefined` signed out. */
   owner(req: IncomingMessage): { accountId: string; workspace: string } | undefined
   /** The token replies on GitHub are written with, from the Desk folder's remembered secrets. */
@@ -128,20 +131,46 @@ export const deskCapability: Plugin = {
       await ctx.get('desk').ensureDesk({ id: record.id, workspace, owner: accountId })
       return record.id
     }
+    const ownDesk = async (accountId: string, workspace: string): Promise<string> => {
+      // One Desk per account: two first requests at once make one.
+      let pending = making.get(accountId)
+      if (!pending) {
+        pending = deskOf(accountId, workspace)
+        making.set(accountId, pending)
+        void pending.finally(() => { if (making.get(accountId) === pending) making.delete(accountId) }).catch(() => undefined)
+      }
+      return await pending
+    }
     await ctx.plugin(deskRoutes, {
       available: (req: IncomingMessage) => spec.owner(req) !== undefined,
       deskFor: async (req: IncomingMessage) => {
         const owner = spec.owner(req)
         if (!owner) return undefined
-        // One Desk per account: two first requests at once make one.
-        let pending = making.get(owner.accountId)
-        if (!pending) {
-          pending = deskOf(owner.accountId, owner.workspace)
-          making.set(owner.accountId, pending)
-          void pending.finally(() => { if (making.get(owner.accountId) === pending) making.delete(owner.accountId) }).catch(() => undefined)
+        // A Desk shared with this account, when the request names one.
+        const asked = req.headers['x-virga-desk']
+        const wanted = typeof asked === 'string' ? asked.trim() : ''
+        if (wanted) {
+          const shared = await ctx.get('desk').desk(wanted)
+          const role = shared ? deskRole(shared, owner.accountId) : undefined
+          if (shared && role) return { deskId: shared.id, accountId: owner.accountId, role }
+          throw new HttpError(404, 'no such Desk for this account')
         }
-        return await pending
+        return { deskId: await ownDesk(owner.accountId, owner.workspace), accountId: owner.accountId, role: 'owner' as const }
       },
+      desksFor: async (req: IncomingMessage) => {
+        const owner = spec.owner(req)
+        if (!owner) return []
+        await ownDesk(owner.accountId, owner.workspace)
+        const out: { id: string; role: DeskRole; name: string }[] = []
+        for (const record of await ctx.get('desk').desksOf(owner.accountId)) {
+          const role = deskRole(record, owner.accountId)
+          if (!role) continue
+          const account = await spec.findAccount?.(record.owner)
+          out.push({ id: record.id, role, name: account?.name ?? record.owner })
+        }
+        return out
+      },
+      ...(spec.findAccount ? { findAccount: spec.findAccount } : {}),
     })
   },
 }

@@ -1,6 +1,6 @@
 import { ApiError, errorFrom } from '@tnega/client/api'
 import { TNEGA_PROTOCOL } from '@tnega/client/types'
-import type { DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+import type { DeskMember, DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 
 export { ApiError }
 
@@ -9,6 +9,8 @@ export interface DeskClientOptions {
   baseUrl?: string
   /** Defaults to the global `fetch`, looked up on every call so tests can stub it. */
   fetch?: typeof fetch
+  /** A shared Desk to open instead of the signed-in person's own (sent as `x-virga-desk`), read on every call. */
+  deskId?: () => string | undefined
 }
 
 interface CallInit {
@@ -23,6 +25,8 @@ export function createDeskClient(options: DeskClientOptions = {}) {
   async function call<T>(path: string, init: CallInit = {}): Promise<T> {
     const headers: Record<string, string> = { 'x-tnega-client': '1', 'x-tnega-protocol': String(TNEGA_PROTOCOL) }
     if (init.body !== undefined) headers['content-type'] = 'application/json'
+    const shared = options.deskId?.()
+    if (shared) headers['x-virga-desk'] = shared
     const response = await (options.fetch ?? globalThis.fetch)(`${base}${path}`, {
       method: init.method ?? 'GET',
       headers,
@@ -37,6 +41,10 @@ export function createDeskClient(options: DeskClientOptions = {}) {
   return {
     /** The signed-in person's Desk: its Sources and Policy. */
     desk: (signal?: AbortSignal) => call<DeskSnapshot>(desk(''), { signal }),
+    /** Share this Desk with another account on the server (the owner). */
+    deskShare: (login: string) => call<{ member: DeskMember }>(desk('/members'), { method: 'POST', body: { login } }),
+    /** Stop sharing with an account (the owner), or leave a shared Desk (a member, with their own id). */
+    deskUnshare: (accountId: string) => call<{ ok: true }>(desk(`/members/${id(accountId)}`), { method: 'DELETE' }),
     deskWorks: (signal?: AbortSignal) => call<{ works: DeskWorkView[] }>(desk('/works'), { signal }),
     deskWork: (workId: string, signal?: AbortSignal) => call<{ work: DeskWorkDetail }>(desk(`/works/${id(workId)}`), { signal }),
     /** Tell a Work's thread something; it reads it on its next turn. */

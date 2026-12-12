@@ -113,6 +113,10 @@ async function server() {
       return principal ? { accountId: principal.accountId, workspace: join(membersRoot, principal.login) } : undefined
     },
     githubToken: async () => 'gh-token',
+    findAccount: async (loginOrId: string) => {
+      const account = await root.get('accounts').findAccount(loginOrId)
+      return account ? { id: account.id, name: account.name, disabled: account.disabled } : undefined
+    },
   }
   await root.plugin(deskCapability, spec)
   cleanups.push(() => root.fiber.dispose())
@@ -255,6 +259,42 @@ it('gives each signed-in person their own Desk, owners included', async () => {
   expect(again.map(desk => desk.id)).toEqual([b.id, b.id])
   // A member still cannot reach the rest of the owners' API.
   expect((await fetch(`${url}/api/terminals`, { headers: { authorization: `Bearer ${ben}` } })).status).toBe(403)
+}, 40_000)
+
+it('shares a Desk with another account, who acts on it but cannot change its Sources, rules or members', async () => {
+  const { url, signIn } = await server()
+  const olga = await signIn('oona', 'owner')
+  const ben = await signIn('bea', 'member')
+  const as = (token: string, deskId?: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(deskId ? { 'x-virga-desk': deskId } : {}) })
+  const read = async (token: string, deskId?: string) => {
+    const reply = await fetch(`${url}/api/desk`, { headers: as(token, deskId) })
+    return { status: reply.status, body: await reply.json() as { desk: { id: string; members?: { accountId: string; name: string }[] }; role: string; you: string; desks: { id: string; role: string; name: string }[] } }
+  }
+  const own = (await read(olga)).body
+  expect(own).toMatchObject({ role: 'owner', desks: [{ id: own.desk.id, role: 'owner', name: 'oona' }] })
+  // Not shared yet: ben cannot open it.
+  expect((await read(ben, own.desk.id)).status).toBe(404)
+  expect((await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(olga), body: JSON.stringify({ login: 'nobody' }) })).status).toBe(404)
+  const shared = await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(olga), body: JSON.stringify({ login: 'bea' }) })
+  expect(shared.status).toBe(201)
+
+  const opened = await read(ben, own.desk.id)
+  expect(opened.status).toBe(200)
+  const asBen = opened.body
+  expect(asBen.role).toBe('member')
+  expect(asBen.desk.members).toEqual([expect.objectContaining({ name: 'bea' })])
+  expect(asBen.desks.map(entry => [entry.role, entry.name])).toEqual([['owner', 'bea'], ['member', 'oona']])
+  // Members act on the Desk's work and people, not on its Sources, rules or members.
+  expect((await fetch(`${url}/api/desk/works`, { headers: as(ben, own.desk.id) })).status).toBe(200)
+  expect((await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(ben, own.desk.id), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/app', account: 'bot' } }) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/policy`, { method: 'PUT', headers: as(ben, own.desk.id), body: JSON.stringify({ policy: { acceptMode: 'observe', rules: [], sources: {} } }) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(ben, own.desk.id), body: JSON.stringify({ login: 'bea' }) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/members/${encodeURIComponent(own.you)}`, { method: 'DELETE', headers: as(ben, own.desk.id) })).status).toBe(403)
+  // Ben's own Desk is still his alone.
+  expect((await read(ben)).body.desk.id).not.toBe(own.desk.id)
+  // A member can leave; then the Desk is closed to them again.
+  expect((await fetch(`${url}/api/desk/members/${encodeURIComponent(asBen.you)}`, { method: 'DELETE', headers: as(ben, own.desk.id) })).status).toBe(200)
+  expect((await read(ben, own.desk.id)).status).toBe(404)
 }, 40_000)
 
 it('takes a review on the Work\'s pull request straight to its thread, and ends the Work when the pull request merges', async () => {

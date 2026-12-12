@@ -132,6 +132,7 @@ export function DeskSources({ data }: { data: DeskData }) {
   const [error, setError] = useState<string | undefined>()
   const origin = location.origin
   const form = adding ? FORMS[adding] : undefined
+  const owner = data.snapshot.role !== 'member'
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true)
@@ -175,7 +176,7 @@ export function DeskSources({ data }: { data: DeskData }) {
           <h1 className="desk-title">Sources</h1>
           <p className="desk-lede">Where tnega listens. It only starts work when someone you allow asks there, or when one of your rules allows it.</p>
         </div>
-        {!adding && <button type="button" className="desk-btn" onClick={() => open(kinds[0]?.kind)}>Add a source</button>}
+        {!adding && owner && <button type="button" className="desk-btn" onClick={() => open(kinds[0]?.kind)}>Add a source</button>}
       </div>
       {error && <div className="desk-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
 
@@ -251,9 +252,11 @@ export function DeskSources({ data }: { data: DeskData }) {
                 : source.hookPath && <div className="meta">Webhook <span className="mono desk-wrap">{origin}{source.hookPath}</span></div>}
               <div className="desk-actions">
                 <a className="desk-btn" href="#desk/rules">Who can ask</a>
-                <button type="button" className="desk-btn quiet" disabled={busy} onClick={() => void run(async () => { await api.deskSetSource(source.id, { enabled: !source.enabled }) })}>
-                  {source.enabled ? 'Pause' : 'Listen again'}
-                </button>
+                {owner && (
+                  <button type="button" className="desk-btn quiet" disabled={busy} onClick={() => void run(async () => { await api.deskSetSource(source.id, { enabled: !source.enabled }) })}>
+                    {source.enabled ? 'Pause' : 'Listen again'}
+                  </button>
+                )}
               </div>
             </div>
           )

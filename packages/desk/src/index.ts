@@ -44,6 +44,32 @@ export interface DeskRecord {
   createdAt: number
   /** People the owner knows across Sources: names to show, never permission. */
   contacts?: Contact[]
+  /**
+   * Other accounts on this server who share the Desk: they see it and act on
+   * its Works, relays and forecasts; Sources, rules and members stay the owner's.
+   */
+  members?: DeskMember[]
+}
+
+/** Someone the owner shares the Desk with: an account on the same server. */
+export interface DeskMember {
+  accountId: string
+  /** The account's name when it was added, to show. */
+  name: string
+  addedAt: number
+  addedBy: string
+}
+
+/** At most this many members besides the owner. */
+export const DESK_MEMBER_LIMIT = 20
+
+/** What an account may do on a Desk it can open. */
+export type DeskRole = 'owner' | 'member'
+
+/** The role of `accountId` on `desk`, or `undefined` when it may not open it. */
+export function deskRole(desk: DeskRecord, accountId: string): DeskRole | undefined {
+  if (desk.owner === accountId) return 'owner'
+  return desk.members?.some(member => member.accountId === accountId) ? 'member' : undefined
 }
 
 /** One account of a person on one Source: a Slack user id, a GitHub login. */
@@ -736,6 +762,12 @@ export abstract class DeskService extends Service {
 
   abstract ensureDesk(input: { id: string; workspace: string; owner: string }): Promise<DeskRecord>
   abstract desk(deskId: string): Promise<DeskRecord | undefined>
+  /** The Desks `accountId` owns or shares, owned first. */
+  abstract desksOf(accountId: string): Promise<DeskRecord[]>
+  /** Shares the Desk with another account; adding one twice is a no-op. */
+  abstract addMember(deskId: string, input: { accountId: string; name: string; by: string }): Promise<DeskMember>
+  /** Stops sharing the Desk with an account. */
+  abstract removeMember(deskId: string, accountId: string): Promise<void>
   abstract addSource(deskId: string, input: SourceInput): Promise<SourceRecord>
   abstract sources(deskId: string): Promise<SourceRecord[]>
   /** Every Desk's Sources, for listeners that run once in the cluster. */

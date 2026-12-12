@@ -789,7 +789,11 @@ holds an IMAP connection (imapflow, IDLE plus a 5-minute look), parses with
 mailparser, trusts From only on the receiving server's DMARC/DKIM result, and
 writes replies as drafts with IMAP APPEND, so SMTP is not used yet.
 `@virga/source-calendar` reads a CalDAV calendar-query every 5 minutes; events
-never address tnega. Both are mock-tested only.
+never address tnega. Both are mock-tested only. A Desk can be shared: the
+owner adds accounts as members (`DeskRecord.members`, at most 20); a request
+names the Desk with `x-virga-desk`; members act on Works, relays, forecasts,
+Contacts and notes under their own account, while Sources, Policy and members
+stay owner-only (403). Still one Desk per account: sharing does not merge Desks.
 
 ### Order with adjacent v2 work
 

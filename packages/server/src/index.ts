@@ -65,6 +65,10 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
           const member = host.member(req)
           return member ? { accountId: member.accountId, workspace: member.workspace } : undefined
         },
+        findAccount: async (loginOrId: string) => {
+          const account = await ctx.get('accounts', false)?.findAccount(loginOrId)
+          return account ? { id: account.id, name: account.name, disabled: account.disabled } : undefined
+        },
         githubToken: (workspace: string) => host.secret(workspace, GITHUB_TOKEN_SECRET),
         secret: (workspace: string, name: string) => host.secret(workspace, name),
         extraSources,

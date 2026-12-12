@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskSource } from '@virga/client/desk'
 import { api } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
+import { chooseDesk } from './choice'
 import type { DeskData } from './DeskApp'
 
 const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu' }
@@ -40,6 +41,10 @@ export function DeskPeople({ data }: { data: DeskData }) {
   const [draft, setDraft] = useState<Draft | undefined>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
+  const [login, setLogin] = useState('')
+  const owner = data.snapshot.role !== 'member'
+  const members = data.snapshot.desk.members ?? []
+  const ownerName = data.snapshot.desks?.find(entry => entry.id === data.snapshot.desk.id)?.name
 
   const load = useCallback(async () => {
     const [result, memory] = await Promise.all([api.deskContacts(), api.deskMemory()])
@@ -55,6 +60,7 @@ export function DeskPeople({ data }: { data: DeskData }) {
     try {
       await task()
       await load()
+      await data.reload()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
@@ -84,6 +90,42 @@ export function DeskPeople({ data }: { data: DeskData }) {
         {!draft && <button type="button" className="desk-btn" onClick={() => setDraft({ name: '', accounts: [{ sourceId: sources[0]?.id ?? '', actorId: '' }] })} disabled={sources.length === 0}>Add a person</button>}
       </div>
       {error && <div className="desk-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
+
+      <section className="desk-card desk-form" aria-label="Who shares this Desk">
+        <h2 className="desk-h2">Who shares this Desk</h2>
+        {owner ? (
+          <>
+            <p className="meta">People with an account on this server can share your Desk: they see its work and act on it, messages for you and forecasts. Sources, rules and who shares it stay yours, and work runs in your folder.</p>
+            {members.length === 0 && <p className="meta">Only you.</p>}
+            {members.map(member => (
+              <div key={member.accountId} className="desk-admission">
+                <span className="grow">{member.name}</span>
+                <button type="button" className="desk-btn quiet small" disabled={busy} aria-label={`Stop sharing with ${member.name}`} onClick={() => void (async () => {
+                  if (await confirmDialog({ title: `Stop sharing with ${member.name}?`, message: 'They no longer see this Desk.', confirmLabel: 'Stop sharing', danger: true })) await run(async () => { await api.deskUnshare(member.accountId) })
+                })()}>Stop sharing</button>
+              </div>
+            ))}
+            <form className="desk-actions" onSubmit={event => { event.preventDefault(); void run(async () => { await api.deskShare(login.trim()); setLogin('') }) }}>
+              <input className="desk-field" aria-label="Their login on this server" placeholder="their login" value={login} onChange={event => setLogin(event.target.value)} />
+              <button type="submit" className="desk-btn" disabled={busy || !login.trim()}>Share</button>
+            </form>
+          </>
+        ) : (
+          <>
+            <p className="meta">{ownerName ? `${ownerName} shares this Desk with you.` : 'This Desk is shared with you.'} Its sources, rules and who shares it are theirs.</p>
+            <div className="desk-actions">
+              <button type="button" className="desk-btn quiet" disabled={busy || !data.snapshot.you} onClick={() => void (async () => {
+                const you = data.snapshot.you
+                if (!you || !await confirmDialog({ title: 'Leave this Desk?', message: 'You go back to your own Desk; the owner can share it again.', confirmLabel: 'Leave', danger: true })) return
+                await run(async () => {
+                  await api.deskUnshare(you)
+                  chooseDesk(undefined)
+                })
+              })()}>Leave this Desk</button>
+            </div>
+          </>
+        )}
+      </section>
 
       {suggestions.length > 0 && !draft && (
         <section className="desk-entry" style={{ gap: 8 }} aria-label="Maybe the same person">

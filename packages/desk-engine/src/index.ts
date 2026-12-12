@@ -23,6 +23,9 @@ import {
   ruleSubject,
   type Decision,
   type DeskRecord,
+  type DeskMember,
+  DESK_MEMBER_LIMIT,
+  deskRole,
   type Disposition,
   type Follow,
   type FollowInput,
@@ -184,6 +187,42 @@ class DeskEngine extends DeskService {
 
   async desk(deskId: string): Promise<DeskRecord | undefined> {
     return await this.store.atomic(deskId, tx => tx.desk(), { lock: false })
+  }
+
+  async desksOf(accountId: string): Promise<DeskRecord[]> {
+    const desks = await this.store.desks()
+    return [
+      ...desks.filter(desk => desk.owner === accountId),
+      ...desks.filter(desk => desk.owner !== accountId && deskRole(desk, accountId) === 'member').sort((a, b) => a.createdAt - b.createdAt),
+    ]
+  }
+
+  async addMember(deskId: string, input: { accountId: string; name: string; by: string }): Promise<DeskMember> {
+    const accountId = input.accountId.trim()
+    const name = input.name.replace(/\s+/gu, ' ').trim().slice(0, 80) || accountId
+    if (!accountId) throw new DeskError('a member needs an account', 'DESK_INVALID')
+    return await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      if (accountId === desk.owner) throw new DeskError('the owner is always on their Desk', 'DESK_INVALID')
+      const members = desk.members ?? []
+      const existing = members.find(member => member.accountId === accountId)
+      if (existing) return existing
+      if (members.length >= DESK_MEMBER_LIMIT) throw new DeskError(`a Desk is shared with at most ${DESK_MEMBER_LIMIT} people`, 'DESK_INVALID')
+      const member: DeskMember = { accountId, name, addedAt: this.now(), addedBy: input.by }
+      await tx.putDesk({ ...desk, members: [...members, member] })
+      return member
+    })
+  }
+
+  async removeMember(deskId: string, accountId: string): Promise<void> {
+    await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      if (!(desk.members ?? []).some(member => member.accountId === accountId)) throw new DeskError(`${accountId} does not share this Desk`, 'DESK_NOT_FOUND')
+      const members = (desk.members ?? []).filter(member => member.accountId !== accountId)
+      const record: DeskRecord = { ...desk, members }
+      if (!members.length) delete record.members
+      await tx.putDesk(record)
+    })
   }
 
   async addSource(deskId: string, input: SourceInput): Promise<SourceRecord> {

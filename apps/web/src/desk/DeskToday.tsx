@@ -91,7 +91,7 @@ export function DeskToday({ data }: { data: DeskData }) {
           </div>
         )}
         {error && <div className="desk-notice err" role="alert" style={{ marginBottom: 10 }}><div className="grow"><span>{error}</span></div></div>}
-        <form className="desk-ask-box" onSubmit={event => { event.preventDefault(); void send() }}>
+        {data.snapshot.role === 'member' ? <p className="meta">This Desk is shared with you: ask its owner's tnega from their Desk. Its work, messages and forecasts are yours to act on here.</p> : <form className="desk-ask-box" onSubmit={event => { event.preventDefault(); void send() }}>
           <label htmlFor={ASK_FIELD_ID} className="visually-hidden">Ask tnega</label>
           <textarea id={ASK_FIELD_ID} rows={1} value={text} placeholder="Ask tnega anything, or paste a link to an issue"
             onChange={event => setText(event.target.value)}
@@ -100,7 +100,7 @@ export function DeskToday({ data }: { data: DeskData }) {
             <span className="hint">Starts new work, or continues one you name</span>
             <button type="submit" className="desk-btn primary round" aria-label="Send" disabled={!text.trim() || sending}><ArrowUp size={16} aria-hidden /></button>
           </div>
-        </form>
+        </form>}
       </div>
     </>
   )

@@ -266,8 +266,30 @@ export interface DeskSourceKind {
   hookSecret?: 'generated' | 'given'
 }
 
+/** Someone the owner shares the Desk with. */
+export interface DeskMember {
+  accountId: string
+  name: string
+  addedAt: number
+  addedBy: string
+}
+
+/** A Desk the signed-in person can open. */
+export interface DeskChoice {
+  id: string
+  role: 'owner' | 'member'
+  /** The owner's name. */
+  name: string
+}
+
 export interface DeskSnapshot {
-  desk: { id: string; workspace: string; owner: string; createdAt: number }
+  desk: { id: string; workspace: string; owner: string; createdAt: number; members?: DeskMember[] }
+  /** The signed-in person's role here; older servers leave it out (the owner). */
+  role?: 'owner' | 'member'
+  /** The signed-in account's id; older servers leave it out. */
+  you?: string
+  /** The Desks they can open, their own first; older servers leave it out. */
+  desks?: DeskChoice[]
   sources: DeskSource[]
   policy: DeskPolicy
   /** Older servers leave it out: read that as GitHub alone. */

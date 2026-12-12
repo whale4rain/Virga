@@ -124,6 +124,18 @@ person, not those on their accounts.
 Who may ask lists Slack user ids or Feishu open ids. Neither kind has been
 tried against a real workspace yet.
 
+### Sharing a Desk
+
+On the People page the owner can share their Desk with other accounts on the
+same server (by login). Someone it is shared with picks it in the Desk menu at
+the top of the sidebar and then sees its work, messages for the owner and
+forecasts, and can act on them: tell, stop or rerun a Work, answer a relay,
+review a forecast, name people and keep notes. What they do is recorded under
+their own account. Sources, rules and who shares the Desk stay the owner's,
+and asking tnega for new work stays on each person's own Desk; work runs in
+the owner's folder with the owner's keys. A member can leave; the owner can
+stop sharing at any time.
+
 ### Mail and calendar (preview)
 
 Both are off until `VIRGA_SOURCES` lists `mail` or `calendar`. Neither needs a

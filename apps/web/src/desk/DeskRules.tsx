@@ -287,7 +287,14 @@ export function DeskRules({ data }: { data: DeskData }) {
         )}
         {error && <div className="desk-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
       </div>
-      {changes > 0 && (
+      {changes > 0 && data.snapshot.role === 'member' && (
+        <div className="desk-savebar" role="region" aria-label="Unsaved changes">
+          <span className="grow">Only the Desk's owner can save rules. You can check what a change would do.</span>
+          <button type="button" className="desk-btn quiet" onClick={discard} disabled={busy}>Discard</button>
+          <button type="button" className="desk-btn" onClick={() => void check()} disabled={busy}>Check against recent messages</button>
+        </div>
+      )}
+      {changes > 0 && data.snapshot.role !== 'member' && (
         <div className="desk-savebar" role="region" aria-label="Unsaved changes">
           <span className="grow">{changes === 1 ? '1 change' : `${changes} changes`}. Saving makes version {base.version + 1}; work already running is told what changed for it.</span>
           <button type="button" className="desk-btn quiet" onClick={discard} disabled={busy}>Discard</button>
