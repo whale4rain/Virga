@@ -35,6 +35,8 @@ export interface SourceCalendarOptions {
   now?: () => number
   /** How often the calendar is read; default {@link CALENDAR_POLL_MS}. */
   pollMs?: number
+  /** Tests only: allow `http://` on a loopback address. A server never sets it. */
+  loopback?: boolean
 }
 
 export const CALENDAR_KIND = 'calendar'
@@ -55,24 +57,24 @@ function str(o: Obj | undefined, key: string): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-/** A calendar URL: HTTPS, or HTTP on a loopback address for tests; no credentials in it. */
-export function calendarUrl(value: string | undefined): string {
+/** A calendar URL: HTTPS (plain HTTP on a loopback address only when `loopback`, for tests); no credentials in it. */
+export function calendarUrl(value: string | undefined, loopback = false): string {
   let url: URL
   try {
     url = new URL(value?.trim() ?? '')
   } catch {
     throw new TypeError('url must be the calendar\'s CalDAV address')
   }
-  const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) throw new TypeError('url must use https')
+  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local && loopback)) throw new TypeError('url must use https')
   if (url.username || url.password) throw new TypeError('url must not carry a login; give user, and the password as a secret')
   url.hash = ''
   return url.toString()
 }
 
-export function calendarConfig(value: unknown): CalendarSourceConfig {
+export function calendarConfig(value: unknown, loopback = false): CalendarSourceConfig {
   const input = obj(value)
-  const url = calendarUrl(str(input, 'url'))
+  const url = calendarUrl(str(input, 'url'), loopback)
   const user = str(input, 'user')?.trim()
   if (!user || user.length > 200 || /[\r\n:]/u.test(user)) throw new TypeError('user must be the CalDAV login')
   const address = str(input, 'address')?.trim().toLowerCase()
@@ -138,13 +140,16 @@ export function calendarData(xml: string): string[] {
  * title, status, your answer) is a new Signal on the same Topic. Exported for tests.
  */
 export function eventSignals(source: SourceRecord, event: IcalEvent): SignalInput[] {
-  const config = calendarConfig(source.config)
+  // Read for its address and label only; the URL was checked when the Source was added.
+  const config = calendarConfig(source.config, true)
   const uid = event.props.get('UID')?.value.trim()
   if (!uid) return []
-  const touched = time(event.props.get('LAST-MODIFIED')) ?? time(event.props.get('DTSTAMP')) ?? time(event.props.get('CREATED'))
+  // Not DTSTAMP: some servers set it to when the event was fetched, which would bring in every event.
+  const touched = time(event.props.get('LAST-MODIFIED')) ?? time(event.props.get('CREATED'))
   if (touched === undefined || touched < source.createdAt) return []
-  const recurrence = event.props.get('RECURRENCE-ID')?.value ?? event.props.get('DTSTART')?.value ?? ''
-  const key = `${uid}/${recurrence}`
+  // One occurrence of a repeating event is its own Topic; a one-off event keeps its Topic when it moves.
+  const recurrence = event.props.get('RECURRENCE-ID')?.value
+  const key = recurrence ? `${uid}/${recurrence}` : uid
   const summary = text(event.props.get('SUMMARY')?.value).replace(/\s+/gu, ' ').trim() || '(no title)'
   const start = when(event.props.get('DTSTART'))
   const end = when(event.props.get('DTEND'))
@@ -191,8 +196,9 @@ function calendarKind(options: SourceCalendarOptions): SourceKind {
   const fetcher = options.fetch ?? fetch
   const now = options.now ?? Date.now
   const pollMs = options.pollMs ?? CALENDAR_POLL_MS
+  const loopback = options.loopback === true
   const read = async (source: SourceRecord, signal: AbortSignal): Promise<SignalInput[]> => {
-    const config = calendarConfig(source.config)
+    const config = calendarConfig(source.config, loopback)
     const password = await options.password(source)
     if (!password) throw new Error('no calendar password is saved for this Desk (CALDAV_PASSWORD)')
     const from = now()
@@ -222,9 +228,9 @@ function calendarKind(options: SourceCalendarOptions): SourceKind {
     kind: CALENDAR_KIND,
     title: 'Calendar',
     webhooks: false,
-    validate: calendarConfig,
+    validate: value => calendarConfig(value, loopback),
     name: value => {
-      const config = calendarConfig(value)
+      const config = calendarConfig(value, loopback)
       return config.label ?? new URL(config.url).host
     },
     listens: () => true,

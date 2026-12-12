@@ -10,7 +10,7 @@ const NOW = Date.parse('2026-12-12T08:00:00Z')
 
 const sourceAt = (url: string): SourceRecord => ({
   id: 'src-c', deskId: 'd', kind: 'calendar', name: 'cal', enabled: true, state: {}, createdAt: CREATED,
-  config: calendarConfig({ url, user: 'dana', address: 'dana@acme.com' }),
+  config: calendarConfig({ url, user: 'dana', address: 'dana@acme.com' }, true),
 })
 
 const ICS = [
@@ -25,7 +25,7 @@ const ICS = [
   'SUMMARY:Quarterly review\\, Q4',
   'LOCATION:Room 2',
   'DESCRIPTION:Bring the numbers.\\nAnd the slides.',
-  'ORGANIZER;CN="Sam Boss":mailto:sam@acme.com',
+  'ORGANIZER;CN="Boss; Sam":mailto:sam@acme.com',
   'ATTENDEE;CN=Dana;PARTSTAT=NEEDS-ACTION:mailto:dana@acme.com',
   ' ',
   'BEGIN:VALARM',
@@ -45,6 +45,7 @@ describe('calendar config', () => {
   it('takes an https calendar and refuses a login in the URL', () => {
     expect(calendarConfig({ url: 'https://dav.example.com/cal/dana/work/', user: 'dana' })).toEqual({ url: 'https://dav.example.com/cal/dana/work/', user: 'dana', days: 14 })
     expect(() => calendarConfig({ url: 'http://dav.example.com/', user: 'dana' })).toThrow(/https/)
+    expect(() => calendarConfig({ url: 'http://127.0.0.1:8080/', user: 'dana' })).toThrow(/https/)
     expect(() => calendarConfig({ url: 'https://dana:pw@dav.example.com/', user: 'dana' })).toThrow(/login/)
     expect(() => calendarConfig({ url: 'https://dav.example.com/', user: 'dana', days: 365 })).toThrow(/days/)
   })
@@ -57,17 +58,17 @@ describe('events', () => {
     const source = sourceAt('https://dav.example.com/cal/')
     const [signal] = eventSignals(source, events[0] ?? { props: new Map(), attendees: [] })
     expect(signal).toMatchObject({
-      externalId: expect.stringMatching(/^event:review-1@acme\.com\/20261214T090000Z:[0-9a-f]{16}$/u),
-      actor: { id: 'sam@acme.com', name: 'Sam Boss', bot: false },
+      externalId: expect.stringMatching(/^event:review-1@acme\.com:[0-9a-f]{16}$/u),
+      actor: { id: 'sam@acme.com', name: 'Boss; Sam', bot: false },
       event: 'opened',
-      topics: [{ externalKey: 'event/review-1@acme.com/20261214T090000Z', title: 'Quarterly review, Q4 (2026-12-14 09:00 UTC)' }],
+      topics: [{ externalKey: 'event/review-1@acme.com', title: 'Quarterly review, Q4 (2026-12-14 09:00 UTC)' }],
     })
     expect(signal?.addressed).toBeUndefined()
     expect(signal?.body.text).toBe([
       'Event: Quarterly review, Q4',
       'When: 2026-12-14 09:00 UTC to 2026-12-14 10:00 UTC',
       'Where: Room 2',
-      'Organizer: Sam Boss <sam@acme.com>',
+      'Organizer: Boss; Sam <sam@acme.com>',
       'Attendees: 1',
       'You are invited and have not answered.',
       '',
@@ -83,6 +84,11 @@ describe('events', () => {
     const [after] = parseEvents(ICS.replace('Room 2', 'Room 3')).flatMap(event => eventSignals(source, event))
     expect(after?.externalId).not.toBe(before?.externalId)
     expect(after?.topics[0]?.externalKey).toBe(before?.topics[0]?.externalKey)
+    // Moved: the same Topic. One occurrence of a repeating event is its own.
+    const [moved] = parseEvents(ICS.replace('DTSTART:20261214T090000Z', 'DTSTART:20261215T090000Z')).flatMap(event => eventSignals(source, event))
+    expect(moved?.topics[0]?.externalKey).toBe(before?.topics[0]?.externalKey)
+    const [occurrence] = parseEvents(ICS.replace('UID:review-1@acme.com', 'UID:review-1@acme.com\r\nRECURRENCE-ID:20261214T090000Z')).flatMap(event => eventSignals(source, event))
+    expect(occurrence?.topics[0]?.externalKey).toBe('event/review-1@acme.com/20261214T090000Z')
   })
 
   it('reads calendar-data under any prefix, escaped or in CDATA', () => {
@@ -115,7 +121,7 @@ describe('listening', () => {
     const port = typeof address === 'object' && address ? address.port : 0
     const ctx = new Context()
     await ctx.plugin(sources)
-    await ctx.plugin(sourceCalendar, { password: async () => 'app-password', now: () => NOW, pollMs: 60_000 })
+    await ctx.plugin(sourceCalendar, { password: async () => 'app-password', now: () => NOW, pollMs: 60_000, loopback: true })
     const kind = ctx.get('sources').kind('calendar')
     const heard: SignalInput[] = []
     const stop = new AbortController()
@@ -124,7 +130,7 @@ describe('listening', () => {
       stop.abort()
     }, stop.signal)
     await listening
-    expect(heard.map(signal => signal.topics[0]?.externalKey)).toEqual(['event/review-1@acme.com/20261214T090000Z'])
+    expect(heard.map(signal => signal.topics[0]?.externalKey)).toEqual(['event/review-1@acme.com'])
     expect(requests[0]).toMatchObject({ method: 'REPORT', depth: '1', auth: `Basic ${Buffer.from('dana:app-password').toString('base64')}` })
     expect(requests[0]?.body).toContain('<C:time-range start="20261212T080000Z" end="20261226T080000Z"/>')
     expect(await kind?.send(sourceAt('https://dav.example.com/'), { sourceId: 'src-c', address: {} }, { text: 'x', purpose: 'result' })).toEqual({ status: 'gone', reason: 'a calendar takes no replies' })

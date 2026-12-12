@@ -189,7 +189,7 @@ export interface DeskMemoryNote {
   id: string
   subject: string
   text: string
-  by: 'desk' | 'coordinator' | 'owner'
+  by: 'desk' | 'coordinator' | 'owner' | 'member'
   at: number
   workId?: string
 }

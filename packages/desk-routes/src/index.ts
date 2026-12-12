@@ -336,7 +336,7 @@ export const deskRoutes = {
       const body = await readJsonBody(req)
       if (typeof body.subject !== 'string' || typeof body.text !== 'string') throw new HttpError(400, 'subject and text must be strings')
       if (body.subject.startsWith('signal:')) throw new HttpError(400, 'name a person or a rule')
-      sendJson(res, 201, { note: await desk.remember(deskId, { subject: body.subject, text: body.text, by: 'owner' }) })
+      sendJson(res, 201, { note: await desk.remember(deskId, { subject: body.subject, text: body.text, by: access.get(req)?.role === 'member' ? 'member' : 'owner' }) })
     })
     handle('DELETE', MEMORY, 'prefix', async (req, res, url) => {
       const deskId = await signedIn(req)

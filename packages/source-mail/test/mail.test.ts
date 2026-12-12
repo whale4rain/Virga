@@ -46,6 +46,8 @@ describe('who sent it', () => {
     // Signed by someone else's domain, or by another server.
     expect(verifiedSender(header('Authentication-Results: mx.example.com; dkim=pass header.d=evil.com; dmarc=fail'), 'mx.example.com', 'dana@acme.com')).toBe(false)
     expect(verifiedSender(header('Authentication-Results: evil.com; dmarc=pass header.from=acme.com'), 'mx.example.com', 'dana@acme.com')).toBe(false)
+    // DMARC passed for some domain, but which one is not said.
+    expect(verifiedSender(header('Authentication-Results: mx.example.com; dmarc=pass'), 'mx.example.com', 'dana@acme.com')).toBe(false)
     // A forged header below the server's own is never read.
     expect(verifiedSender([
       { key: 'authentication-results', line: 'Authentication-Results: mx.example.com; dmarc=fail header.from=acme.com' },
@@ -80,6 +82,14 @@ describe('mail signals', () => {
     expect(auto?.actor.bot).toBe(true)
   })
 
+  it('tells replies with no Message-ID apart', async () => {
+    const bare = (body: string) => ({ uid: 1, at: CREATED + 1, raw: raw(dana().filter(line => !line.startsWith('Message-ID')), body) })
+    const [a] = await mailSignals(source, bare('first'))
+    const [b] = await mailSignals(source, bare('second'))
+    expect(a?.externalId).not.toBe(b?.externalId)
+    expect(a?.topics[0]?.externalKey).toBe(b?.topics[0]?.externalKey)
+  })
+
   it('cuts quoted text', () => {
     expect(newText('Yes please.\n\n在 2026年12月10日，Dana 写道：\n> 旧的')).toBe('Yes please.')
     expect(newText('a\n> b\nc')).toBe('a\nc')
@@ -95,6 +105,15 @@ describe('drafts', () => {
     expect(text).toContain('In-Reply-To: <m2@acme.com>\r\nReferences: <m1@acme.com> <m2@acme.com>\r\n')
     expect(text).not.toMatch(/^Bcc:/mu)
     expect(text).toContain(`\r\n\r\n${Buffer.from('已续期。\r\nDone.').toString('base64')}`)
+  })
+
+  it('folds long headers', () => {
+    const references = Array.from({ length: 40 }, (_, i) => `<message-${i}@acme.com>`)
+    const draft = composeDraft(mailConfig(config), { root: '<message-0@acme.com>', subject: '季度复盘'.repeat(20), to: ['dana@acme.com'], cc: [], references }, 'x', CREATED, 'id2')
+    const head = Buffer.from(draft.raw).toString('utf8').split('\r\n\r\n')[0] ?? ''
+    expect(head.split('\r\n').every(line => line.length <= 998)).toBe(true)
+    expect(head.split('\r\n').filter(line => line.startsWith(' ')).length).toBeGreaterThan(5)
+    expect(head).toMatch(/^Subject: =\?UTF-8\?B\?/mu)
   })
 })
 

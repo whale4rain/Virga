@@ -29,7 +29,15 @@ function parseLine(line: string): IcalProperty | undefined {
     }
   }
   if (colon <= 0) return undefined
-  const [name = '', ...rawParams] = line.slice(0, colon).split(';')
+  // Parameters split at semicolons outside quotes: `CN="Doe; Jane"` is one.
+  const parts: string[] = ['']
+  let inQuote = false
+  for (const char of line.slice(0, colon)) {
+    if (char === '"') inQuote = !inQuote
+    if (char === ';' && !inQuote) parts.push('')
+    else parts[parts.length - 1] += char
+  }
+  const [name = '', ...rawParams] = parts
   const params: Record<string, string> = {}
   for (const param of rawParams) {
     const equals = param.indexOf('=')

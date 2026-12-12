@@ -95,7 +95,7 @@ export function DeskPeople({ data }: { data: DeskData }) {
         <h2 className="desk-h2">Who shares this Desk</h2>
         {owner ? (
           <>
-            <p className="meta">People with an account on this server can share your Desk: they see its work and act on it, messages for you and forecasts. Sources, rules and who shares it stay yours, and work runs in your folder.</p>
+            <p className="meta">People with an account on this server can share your Desk: they see its work and act on it, messages for you and forecasts. Sources, rules and who shares it stay yours. Work they start or rerun runs in your folder with your keys (such as your GitHub token), so share only with people you would let use them.</p>
             {members.length === 0 && <p className="meta">Only you.</p>}
             {members.map(member => (
               <div key={member.accountId} className="desk-admission">

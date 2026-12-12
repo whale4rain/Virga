@@ -137,7 +137,7 @@ export function verifiedSender(headerLines: readonly { key: string; line: string
     for (const result of results.map(entry => entry.trim().toLowerCase())) {
       if (/^dmarc=pass\b/u.test(result)) {
         const header = /header\.from=([^\s;]+)/u.exec(result)?.[1]
-        if (!header || aligned(fromDomain, header)) return true
+        if (header && aligned(fromDomain, header)) return true
       }
       if (/^dkim=pass\b/u.test(result)) {
         const signer = /header\.d=([^\s;]+)/u.exec(result)?.[1] ?? /header\.i=[^\s;@]*@([^\s;]+)/u.exec(result)?.[1]
@@ -226,7 +226,8 @@ export async function mailSignals(source: SourceRecord, message: StoredMessage):
   const topic: TopicRef = { externalKey: `thread/${root}`, title: address.subject || '(no subject)', replyPath }
   const addressed = to.includes(config.address) ? 'direct' as const : cc.includes(config.address) ? 'mention' as const : undefined
   return [{
-    externalId: `message:${messageId ?? root}`,
+    // With no Message-ID, the message's own bytes tell it apart from others on the thread.
+    externalId: `message:${messageId ?? `<${createHash('sha256').update(message.raw).digest('hex').slice(0, 32)}@desk>`}`,
     at: message.at,
     // An unverified sender is never who they say: no Policy lists `unverified:`.
     actor: { id: verified ? from : `unverified:${from}`, ...(name ? { name: verified ? name : `${name} (unverified)` } : {}), bot: automatic(parsed) },
@@ -259,13 +260,40 @@ function mailAddress(value: Readonly<Record<string, unknown>>): MailAddress | un
   return { root, subject: subject.replace(/[\r\n]+/gu, ' '), to, cc, ...(typeof inReplyTo === 'string' ? { inReplyTo } : {}), references }
 }
 
-/** RFC 2047 for a header with anything beyond printable ASCII. */
-function encodedWord(text: string): string {
+/** A header's words over several lines, so no line passes 78 characters where it can help (RFC 5322 §2.2.3). */
+function folded(name: string, words: readonly string[]): string {
+  const lines: string[] = []
+  let line = `${name}:`
+  for (const word of words) {
+    if (line.length + 1 + word.length > 78 && line !== `${name}:`) {
+      lines.push(line)
+      line = ''
+    }
+    line += ` ${word}`
+  }
+  lines.push(line)
+  return lines.join('\r\n')
+}
+
+/** RFC 2047 for a header with anything beyond printable ASCII, in encoded-words of at most 75 characters. */
+function encodedWords(text: string): string[] {
   const plain = [...text].every(char => {
     const code = char.codePointAt(0) ?? 0
     return code >= 0x20 && code <= 0x7e
   })
-  return plain ? text : `=?UTF-8?B?${Buffer.from(text, 'utf8').toString('base64')}?=`
+  if (plain) return text.split(' ').filter(word => word.length > 0)
+  // 45 bytes of UTF-8 make 60 characters of base64; whole characters only.
+  const words: string[] = []
+  let chunk = ''
+  for (const char of text) {
+    if (Buffer.byteLength(chunk + char, 'utf8') > 45) {
+      words.push(chunk)
+      chunk = ''
+    }
+    chunk += char
+  }
+  if (chunk) words.push(chunk)
+  return words.map(word => `=?UTF-8?B?${Buffer.from(word, 'utf8').toString('base64')}?=`)
 }
 
 /** A reply as a draft (RFC 5322, UTF-8 text in base64). Exported for tests. */
@@ -277,11 +305,11 @@ export function composeDraft(config: MailSourceConfig, address: MailAddress, tex
     `From: ${config.address}`,
     `To: ${address.to.join(', ')}`,
     ...(address.cc.length ? [`Cc: ${address.cc.join(', ')}`] : []),
-    `Subject: ${encodedWord(subject)}`,
+    folded('Subject', encodedWords(subject)),
     `Date: ${new Date(now).toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: ${messageId}`,
     ...(address.inReplyTo ? [`In-Reply-To: ${address.inReplyTo}`] : []),
-    `References: ${[address.root, ...address.references.filter(entry => entry !== address.root)].join(' ')}`,
+    folded('References', [address.root, ...address.references.filter(entry => entry !== address.root)]),
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=utf-8',
     'Content-Transfer-Encoding: base64',

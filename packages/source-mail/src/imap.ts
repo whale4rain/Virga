@@ -14,9 +14,9 @@ export interface StoredMessage {
  * The {@link imapConnect} adapter wraps imapflow; tests pass their own.
  */
 export interface MailConnection {
-  /** Messages received since `since` (whole days, as IMAP searches), oldest first, at most `limit`. */
+  /** Messages received since `since` (whole days, as IMAP searches): the newest `limit`, oldest first. */
   since(since: Date, limit: number): Promise<StoredMessage[]>
-  /** Messages with a uid after `uid`, oldest first, at most `limit`. */
+  /** Messages with a uid after `uid`: the oldest `limit` of them, oldest first. */
   after(uid: number, limit: number): Promise<StoredMessage[]>
   /** Called when the mailbox has new messages (IMAP IDLE). */
   onNew(callback: () => void): void
@@ -54,7 +54,17 @@ export const imapConnect: MailConnect = async (server, password) => {
   client.on('close', () => finish('the mail server closed the connection'))
   client.on('error', (error: unknown) => finish(`mail connection error: ${error instanceof Error ? error.message : String(error)}`))
   await client.connect()
-  await client.mailboxOpen(server.mailbox, { readOnly: true })
+  try {
+    await client.mailboxOpen(server.mailbox, { readOnly: true })
+  } catch (error) {
+    // Logged in but no folder: let the session go, or each retry leaves one more open.
+    try {
+      await client.logout()
+    } catch {
+      client.close()
+    }
+    throw error
+  }
   const fetchUids = async (uids: readonly number[]): Promise<StoredMessage[]> => {
     if (uids.length === 0) return []
     const out: StoredMessage[] = []
@@ -65,13 +75,14 @@ export const imapConnect: MailConnect = async (server, password) => {
     }
     return out.sort((a, b) => a.uid - b.uid)
   }
-  const search = async (query: Parameters<ImapFlow['search']>[0], limit: number): Promise<StoredMessage[]> => {
-    const found = await client.search(query, { uid: true })
-    return await fetchUids((found || []).sort((a, b) => a - b).slice(-limit))
+  /** `newest`: the last `limit` found (catching up); otherwise the first, so nothing between is skipped. */
+  const search = async (query: Parameters<ImapFlow['search']>[0], limit: number, newest: boolean): Promise<StoredMessage[]> => {
+    const found = (await client.search(query, { uid: true }) || []).sort((a, b) => a - b)
+    return await fetchUids(newest ? found.slice(-limit) : found.slice(0, limit))
   }
   return {
-    since: (since, limit) => search({ since }, limit),
-    after: (uid, limit) => search({ uid: `${uid + 1}:*` }, limit).then(list => list.filter(message => message.uid > uid)),
+    since: (since, limit) => search({ since }, limit, true),
+    after: (uid, limit) => search({ uid: `${uid + 1}:*` }, limit, false).then(list => list.filter(message => message.uid > uid)),
     onNew: callback => { client.on('exists', () => callback()) },
     closed,
     append: async (folder, raw, flags) => {

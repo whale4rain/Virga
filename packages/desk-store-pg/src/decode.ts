@@ -395,7 +395,7 @@ export function outbox(value: unknown): OutboxMessage {
   }
 }
 
-const MEMORY_BY: ReadonlyArray<MemoryNote['by']> = ['desk', 'coordinator', 'owner']
+const MEMORY_BY: ReadonlyArray<MemoryNote['by']> = ['desk', 'coordinator', 'owner', 'member']
 
 export function memoryNote(value: unknown): MemoryNote {
   const o = obj(value, 'memory note')
