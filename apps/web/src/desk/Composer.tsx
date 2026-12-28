@@ -52,7 +52,7 @@ export function Composer({ scope, onSend, disabled }: { scope: ComposerScope; on
           )}
         </span>
       </div>
-      <label htmlFor={ASK_FIELD_ID} className="visually-hidden">{scope.onClear ? `Message ${scope.name}` : 'Ask tnega'}</label>
+      <label htmlFor={ASK_FIELD_ID} className="visually-hidden">{scope.onClear ? `Message ${scope.name}` : 'Ask Virga'}</label>
       <textarea id={ASK_FIELD_ID} ref={field} rows={1} value={text} placeholder={scope.placeholder} disabled={disabled}
         onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} />

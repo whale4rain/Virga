@@ -3,7 +3,7 @@ import type { DeskRelay, DeskWorkView } from '@virga/client/desk'
 import { api } from '../lib/api'
 import { Bead } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
-import { deskHash, originTopic, topicLabel } from './model'
+import { budgetUsed, deskHash, originTopic, topicLabel } from './model'
 
 const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu', mail: 'Mail', calendar: 'Calendar' }
 
@@ -54,7 +54,7 @@ function RelayMoment({ relay, data, onDone }: { relay: DeskRelay; data: DeskData
     <article className="d-moment" aria-label={`Message for you from ${from}`}>
       <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span>{from}</p>
       <blockquote className="d-quote-text">{relay.text}</blockquote>
-      <p className="d-meta">They may not ask tnega themselves. You decide.</p>
+      <p className="d-meta">They may not ask Virga themselves. You decide.</p>
       {error && <p className="d-error" role="alert">{error}</p>}
       {replying
         ? (
@@ -84,6 +84,18 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const question = view.work.ask?.question ?? ''
+  const act = async (run: () => Promise<unknown>) => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await run()
+      await data.reload()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
   const send = async () => {
     const answer = text.trim()
     if (!answer) return
@@ -104,6 +116,12 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
     <article className="d-moment" aria-label={`${view.work.title} asks you`}>
       <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span><a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a><span className="d-meta"> · {topicLabel(originTopic(view))}</span></p>
       <p className="d-moment-text">{question}</p>
+      {budgetUsed(view) && (
+        <div className="d-actions">
+          <button type="button" className="d-btn primary" disabled={busy} aria-label={`Run again with a fresh budget: ${view.work.title}`} onClick={() => void act(() => api.deskRetryWork(view.work.id))}>Run again with a fresh budget</button>
+          <button type="button" className="d-btn" disabled={busy} aria-label={`Stop it: ${view.work.title}`} onClick={() => void act(() => api.deskStopWork(view.work.id, 'Stopped when its budget ran out'))}>Stop it</button>
+        </div>
+      )}
       {error && <p className="d-error" role="alert">{error}</p>}
       <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
         <label className="visually-hidden" htmlFor={id}>Answer: {view.work.title}</label>

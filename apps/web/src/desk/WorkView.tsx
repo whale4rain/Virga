@@ -8,7 +8,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
-import { askerName, budgetLine, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, topicLabel } from './model'
+import { askerName, budgetLine, budgetUsed, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, topicLabel } from './model'
 
 const INPUT_WHO: Record<DeskInput['kind'], string> = {
   signal: 'New message',
@@ -79,7 +79,7 @@ function Activity({ entries }: { entries: readonly ActivityEntry[] }) {
         {entries.slice(hidden).map(entry => entry.kind === 'report'
           ? (
             <li key={entry.id} className={`report ${entry.report.kind}`}>
-              <p className="d-meta">tnega · {REPORT_WORD[entry.report.kind]} · {when(entry.at)}</p>
+              <p className="d-meta">Virga · {REPORT_WORD[entry.report.kind]} · {when(entry.at)}</p>
               <p className="d-prose">{entry.report.text}</p>
               {entry.report.question && <p className="d-prose d-asked">{entry.report.question}</p>}
             </li>
@@ -165,7 +165,8 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const rules = data.snapshot.policy.body.rules
   const ruleNames = mandate.rules.map(id => rules.find(rule => rule.id === id)?.text ?? id)
   const ended = Boolean(work.ended)
-  const canRetry = work.ended?.outcome === 'stopped' || detail.stage === 'you.failed' || detail.stage === 'you.blocked' || detail.stage === 'you.delivery'
+  const canRetry = work.ended?.outcome === 'stopped' || detail.stage === 'you.failed' || detail.stage === 'you.blocked' || detail.stage === 'you.delivery' || detail.stage === 'you.answer'
+  const outOfBudget = Boolean(work.ask) && budgetUsed(detail)
   const source = data.snapshot.sources.find(entry => entry.id === mandate.askedBy.sourceId)
   const pulls = ownPullRequests(detail)
   const kind = signalOf(detail)
@@ -209,6 +210,12 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         <section className="d-moment" aria-label="Its question">
           <p className="d-moment-head">It asks you</p>
           <p className="d-moment-text">{work.ask.question}</p>
+          {outOfBudget && (
+            <div className="d-actions">
+              <button type="button" className="d-btn primary" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>Run again with a fresh budget</button>
+              <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskStopWork(workId, 'Stopped when its budget ran out'))}>Stop it</button>
+            </div>
+          )}
           <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
               <label htmlFor="d-work-answer" className="visually-hidden">Your answer</label>
               <textarea id="d-work-answer" className="d-field" rows={2} value={answer} placeholder="Your answer"
@@ -270,7 +277,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           <dd>{askerName(detail)}{source ? <>, in {source.name}</> : null}</dd>
           <dt>Allowed by</dt>
           <dd>{mandate.strength === 'explicit'
-            ? (mandate.grantedBy ? 'You took it up after it was set aside' : 'They asked tnega by name')
+            ? (mandate.grantedBy ? 'You took it up after it was set aside' : 'They asked Virga by name')
             : `${ruleNames.length ? ruleNames.map(name => `“${name}”`).join(', ') : 'A rule'}`}<span className="d-when"> · rules v{mandate.policyVersion}</span></dd>
           <dt>Scope</dt>
           <dd>{mandate.scope}</dd>

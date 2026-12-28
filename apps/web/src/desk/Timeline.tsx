@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { conversationItems, type ConversationDecision, type ConversationState } from '@virga/client/conversation'
 import type { DeskWorkView } from '@virga/client/desk'
 import { deskWorkTouched } from '@virga/client/desk'
@@ -58,8 +58,8 @@ export function DecisionMoment({ decision, onChoose }: { decision: ConversationD
     }
   }
   return (
-    <article className="d-moment" aria-label={`tnega asks: ${decision.question}`}>
-      <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span>tnega asks you</p>
+    <article className="d-moment" aria-label={`Virga asks: ${decision.question}`}>
+      <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span>Virga asks you</p>
       <p className="d-moment-text">{decision.question}</p>
       <div className="d-options" role="group" aria-label="Your choice">
         {decision.options.map((option, index) => (
@@ -92,22 +92,23 @@ export function Timeline({ state, works, now }: { state: ConversationState; work
     <ol className="d-timeline" aria-label="Messages">
       {items.map(item => {
         const day = dayOf(item.at, now)
-        const divider = day !== lastDay ? <li key={`day-${item.id}`} className="d-day" aria-hidden><span>{day}</span></li> : null
+        const divider = day !== lastDay ? <li className="d-day" aria-hidden><span>{day}</span></li> : null
         lastDay = day
         const body = item.kind === 'you'
-          ? <li key={item.id} className="d-msg you"><div className="d-bubble">{item.text}</div><span className="d-msg-time">{clock(item.at)}</span></li>
+          ? <li className="d-msg you"><div className="d-bubble">{item.text}</div><span className="d-msg-time">{clock(item.at)}</span></li>
           : item.kind === 'tnega'
-            ? <li key={item.id} className="d-msg tnega"><Markdown text={item.text} /><span className="d-msg-time">{clock(item.at)}</span></li>
-            : <li key={item.id} className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} />)}</li>
-        return divider ? [divider, body] : body
+            ? <li className="d-msg tnega"><Markdown text={item.text} /><span className="d-msg-time">{clock(item.at)}</span></li>
+            : <li className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} />)}</li>
+        return <Fragment key={item.id}>{divider}{body}</Fragment>
       })}
       {state.thinking && (
-        <li className="d-msg tnega live" aria-live="polite">
+        <li className="d-msg tnega live">
           {state.live
             ? <Markdown text={state.live} />
             : <p className="d-thinking"><span className="d-signal d-signal-working"><Bead /></span>{state.activity ? state.activity : 'Thinking'}</p>}
         </li>
       )}
+      <li className="visually-hidden" role="status">{state.thinking ? 'Virga is answering' : ''}</li>
     </ol>
   )
 }

@@ -13,20 +13,25 @@ a button, beside the chat), Linear's inbox (who has the ball, one line per item)
 
 **You talk. It handles. It tells you when it's your move.**
 
-- One conversation with tnega is home. It never goes away and keeps its scroll.
-- Work comes onto a **panel** beside it. You open it; tnega never moves you.
+- One conversation with Virga is home. It never goes away and keeps its scroll.
+- Work comes onto a **panel** beside it. You open it; Virga never moves you.
 - Only what needs you asks for attention. Everything else is a time.
+
+## Name
+
+The product, and the agent you talk to, is **Virga** (title bar, "To Virga", "Virga is on it").
+"tnega" names only tnega's own app and server.
 
 ## Frame
 
-- One 48 px title bar: the mark and "Desk" (a Desk switch when shared Desks exist), then at the right
+- One 48 px title bar: the mark and "Virga" (a Desk switch when shared Desks exist), then at the right
   Search (`⌘K` / `Ctrl+K`), the **Work** button with how many need you, and the account menu.
 - Below it, two work surfaces on the warm frame, 8 px apart and 8 px from the edges:
   the **conversation** (white, 12 px corners) and, when open, the **panel** (white, 440 px, up to 46%).
 - The panel holds one thing at a time: **All work**, **one Work**, or a **How I work** page
   (Sources, People, Rules, Forecast). Its header has Back when there is history and Close.
 - Routes: `#desk` (conversation), `#desk/work` (All work open), `#desk/work/<id>` (a Work open),
-  `#desk/sources|people|rules|forecast` (that page open). Esc closes the panel.
+  `#desk/sources|people|rules|forecast` (that page open). Esc closes the panel (not while typing in a field); focus then returns to the composer.
 - Phone (≤ 760 px): the conversation fills the screen; the panel is a full-height sheet over it with
   Back / Close in its header. The title bar keeps the mark, Work and the menu.
 
@@ -35,21 +40,24 @@ a button, beside the chat), Linear's inbox (who has the ball, one line per item)
 - At the top, the greeting (serif, "Good afternoon") and one line of what waits and runs. On the
   first run, three steps instead (connect a Source, say who may ask, ask something).
 - Messages from the Desk's Project main timeline: your words in a filled bubble on the right;
-  tnega's words as plain text on the left, with markdown. No avatars, no agent bubbles.
-- When tnega starts a Work, the message carries a **Work chip** (filled tile: signal, title, one grey
+  Virga's words as plain text on the left, with markdown. No avatars, no agent bubbles.
+- When Virga starts a Work, the message carries a **Work chip** (filled tile: signal, title, one grey
   line, Open). The chip opens the Work on the panel.
 - Outside-world messages (`signal` envelopes) are not shown as chat; they arrive as Work or as a
   moment below.
+- tnega's decision cards (`request_decision`) are moments too: the question, each option as a lifted
+  row with what it does, the recommended one marked.
+- A Work out of budget asks "run again or stop?" with two buttons, not a text box.
 - **Moments** sit after the last message, above the composer: messages for you (relays: Do it and
   reply / Just reply / Ignore) and Works asking a question (answer inline). They are the only
   rust in the conversation.
-- The composer is a raised shell: a scope word on the left ("To tnega", or "To <Work>" while a Work
-  is on the panel, with × to go back to tnega), the field, Send. Enter sends, Shift+Enter breaks.
-- While tnega answers, its live text streams in; before the first word a quiet "Thinking" line.
+- The composer is a raised shell: a scope word on the left ("To Virga", or "To <Work>" while a Work
+  is on the panel, with × to go back to Virga), the field, Send. Enter sends, Shift+Enter breaks.
+- While Virga answers, its live text streams in; before the first word a quiet "Thinking" line.
 
 ## Work
 
-- **All work** groups by who has the ball: **Your turn** (rust label), **tnega is on it**,
+- **All work** groups by who has the ball: **Your turn** (rust label), **Virga is on it**,
   **Waiting on others**, **Done** (folded to one line with a count). Each row: signal, title
   (bold when it is your turn), one grey line (the question, else the latest report), time.
 - **One Work**: title and one state line; the question with an answer field when it asks; then

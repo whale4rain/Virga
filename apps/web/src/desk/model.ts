@@ -201,7 +201,7 @@ export function todaySummary(lanes: Readonly<Record<DeskLane, number>>): string 
   if (lanes.needs) parts.push(`${count(lanes.needs, 'thing waits', 'things wait')} for you`)
   if (lanes.working) parts.push(`${count(lanes.working, 'piece of work is', 'pieces of work are', parts.length > 0)} running`)
   if (lanes.ready) parts.push(`${count(lanes.ready, 'is', 'are', parts.length > 0)} ready to look at`)
-  if (parts.length === 0) return 'Nothing needs you. tnega is listening.'
+  if (parts.length === 0) return 'Nothing needs you. Virga is listening.'
   const [first, ...rest] = parts
   if (rest.length === 0) return `${first}.`
   return `${first}. ${rest.length === 2 ? `${capital(rest[0] ?? '')}, and ${rest[1]}` : capital(rest[0] ?? '')}.`
@@ -255,7 +255,7 @@ export function signalOf(view: DeskWorkView): 'you' | 'working' | 'idle' {
 /** The groups of All work: who has the ball. */
 export const GROUP_TITLE: Record<DeskWorkView['group'], string> = {
   you: 'Your turn',
-  tnega: 'tnega is on it',
+  tnega: 'Virga is on it',
   others: 'Waiting on others',
   done: 'Done',
 }
@@ -297,4 +297,11 @@ export function turnCounts(views: readonly DeskWorkView[]): Record<DeskLane, num
     else counts.done += 1
   }
   return counts
+}
+
+/** The Work's current run used up its budget: its question is "run again, or stop?", answered with buttons. */
+export function budgetUsed(view: DeskWorkView): boolean {
+  const { budget } = view.work.mandate
+  const spent = view.work.spent
+  return Boolean(budget && spent && (spent.tokens >= budget.tokens || spent.minutes >= budget.minutes))
 }

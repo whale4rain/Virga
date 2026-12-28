@@ -11,7 +11,7 @@ type Block =
   | { kind: 'h'; text: string }
   | { kind: 'quote'; text: string }
   | { kind: 'code'; text: string }
-  | { kind: 'ul' | 'ol'; items: string[] }
+  | { kind: 'ul' | 'ol'; items: string[]; start?: number }
 
 export function blocks(source: string): Block[] {
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
@@ -40,7 +40,7 @@ export function blocks(source: string): Block[] {
       const last = out.at(-1)
       const item = (bullet ?? numbered)?.[1] ?? ''
       if (last && last.kind === kind) last.items.push(item)
-      else out.push({ kind, items: [item] })
+      else out.push(kind === 'ol' ? { kind, items: [item], start: Number.parseInt(line.trim(), 10) || 1 } : { kind, items: [item] })
       continue
     }
     const quote = /^\s*>\s?(.*)$/.exec(line)
@@ -70,7 +70,7 @@ function safeHref(href: string): string | undefined {
   return /^(https?:|mailto:)/i.test(href) ? href : undefined
 }
 
-export function inline(text: string, key = 'i'): ReactNode[] {
+export function inline(text: string, key = 'i', links = true): ReactNode[] {
   const nodes: ReactNode[] = []
   let at = 0
   let n = 0
@@ -80,13 +80,14 @@ export function inline(text: string, key = 'i'): ReactNode[] {
     const [whole, code, strong, em, link, url] = match
     const id = `${key}-${n++}`
     if (code) nodes.push(<code key={id}>{code.slice(1, -1)}</code>)
-    else if (strong) nodes.push(<strong key={id}>{inline(strong.slice(2, -2), id)}</strong>)
-    else if (em) nodes.push(<em key={id}>{inline(em.slice(1, -1), id)}</em>)
+    else if (strong) nodes.push(<strong key={id}>{inline(strong.slice(2, -2), id, links)}</strong>)
+    else if (em) nodes.push(<em key={id}>{inline(em.slice(1, -1), id, links)}</em>)
     else if (link) {
       const parts = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(link)
-      const href = safeHref(parts?.[2] ?? '')
-      nodes.push(href ? <a key={id} href={href} target="_blank" rel="noreferrer">{inline(parts?.[1] ?? '', id)}</a> : parts?.[1] ?? link)
-    } else if (url) nodes.push(<a key={id} href={url} target="_blank" rel="noreferrer">{url}</a>)
+      const href = links ? safeHref(parts?.[2] ?? '') : undefined
+      // A link's words never hold another link.
+      nodes.push(href ? <a key={id} href={href} target="_blank" rel="noreferrer">{inline(parts?.[1] ?? '', id, false)}</a> : inline(parts?.[1] ?? link, id, false))
+    } else if (url) nodes.push(links ? <a key={id} href={url} target="_blank" rel="noreferrer">{url}</a> : url)
     else nodes.push(whole)
     at = index + whole.length
   }
@@ -105,7 +106,7 @@ export function Markdown({ text }: { text: string }) {
           case 'quote': return <blockquote key={key}>{inline(block.text, key)}</blockquote>
           case 'code': return <pre key={key}><code>{block.text}</code></pre>
           case 'ul': return <ul key={key}>{block.items.map((item, i) => <li key={i}>{inline(item, `${key}-${i}`)}</li>)}</ul>
-          case 'ol': return <ol key={key}>{block.items.map((item, i) => <li key={i}>{inline(item, `${key}-${i}`)}</li>)}</ol>
+          case 'ol': return <ol key={key} start={block.start}>{block.items.map((item, i) => <li key={i}>{inline(item, `${key}-${i}`)}</li>)}</ol>
         }
       })}
     </div>

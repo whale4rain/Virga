@@ -58,9 +58,9 @@ const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> 
   github: {
     fields: [
       { key: 'repo', label: 'Repository', placeholder: 'owner/name', pattern: '[\\w.\\-]+/[\\w.\\-]+' },
-      { key: 'account', label: "tnega's GitHub account", placeholder: 'tnega-bot' },
+      { key: 'account', label: "Virga's GitHub account", placeholder: 'tnega-bot' },
     ],
-    note: "tnega answers as that account; people ask it by mentioning @account. Its token comes from the folder's GitHub key.",
+    note: "Virga answers as that account; people ask it by mentioning @account. Its token comes from the folder's GitHub key.",
   },
   slack: {
     fields: [
@@ -102,7 +102,7 @@ const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> 
       { key: 'days', label: 'Days ahead', placeholder: '14', pattern: '\\d{1,2}', optional: true },
       { key: 'label', label: 'Name', placeholder: 'work calendar', optional: true },
     ],
-    note: 'Read with an app password saved in this folder\'s secrets as CALDAV_PASSWORD; tnega never changes the calendar. Events are not requests: they reach a Work only through an admission row in Rules and a written rule.',
+    note: 'Read with an app password saved in this folder\'s secrets as CALDAV_PASSWORD; Virga never changes the calendar. Events are not requests: they reach a Work only through an admission row in Rules and a written rule.',
   },
 }
 
@@ -174,7 +174,7 @@ export function DeskSources({ data }: { data: DeskData }) {
       <div className="desk-head">
         <div>
           <h1 className="desk-title">Sources</h1>
-          <p className="desk-lede">Where tnega listens. It only starts work when someone you allow asks there, or when one of your rules allows it.</p>
+          <p className="desk-lede">Where Virga listens. It only starts work when someone you allow asks there, or when one of your rules allows it.</p>
         </div>
         {!adding && owner && <button type="button" className="desk-btn" onClick={() => open(kinds[0]?.kind)}>Add a source</button>}
       </div>

@@ -108,7 +108,7 @@ function whole(value: string): number {
 /** One line for a replay's count of changes. */
 export function replaySummary(replay: DeskPolicyReplay): string {
   const parts = [
-    replay.admitted ? `${replay.admitted} more would reach tnega` : '',
+    replay.admitted ? `${replay.admitted} more would reach Virga` : '',
     replay.dropped ? `${replay.dropped} would no longer reach it` : '',
     replay.restrengthened ? `${replay.restrengthened} would count differently` : '',
   ].filter(Boolean)
@@ -194,7 +194,7 @@ export function DeskRules({ data }: { data: DeskData }) {
         <div className="desk-head">
           <div>
             <h1 className="desk-title">Rules</h1>
-            <p className="desk-lede">Who may give tnega work, and what it may start by itself. Text in an issue, a comment or a page can never change these.</p>
+            <p className="desk-lede">Who may give Virga work, and what it may start by itself. Text in an issue, a comment or a page can never change these.</p>
           </div>
           <span className="meta">Version {base.version} · saved {new Date(base.savedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
         </div>

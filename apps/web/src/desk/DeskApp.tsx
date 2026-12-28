@@ -144,24 +144,42 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       if (document.querySelector('dialog[open]')) return
+      // Escape in a field keeps what was typed there; it never closes the page under it.
+      const target = event.target
+      if (target instanceof HTMLElement && (target.closest('input, textarea, select, [contenteditable="true"]'))) return
       go({ page: 'today' })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [panelOpen, go])
 
+  // When the panel closes, give focus back to the composer, so it is not lost on the page.
+  const wasOpen = useRef(panelOpen)
+  useEffect(() => {
+    if (wasOpen.current && !panelOpen) document.getElementById('desk-ask')?.focus({ preventScroll: true })
+    wasOpen.current = panelOpen
+  }, [panelOpen])
+
   useEffect(() => {
     const work = route.workId ? works.find(view => view.work.id === route.workId) : undefined
-    document.title = work ? `${work.work.title} · Desk` : route.page === 'today' ? 'Desk' : `${PAGE_TITLE[route.page]} · Desk`
+    document.title = work ? `${work.work.title} · Virga` : route.page === 'today' ? 'Virga' : `${PAGE_TITLE[route.page]} · Virga`
   }, [route.page, route.workId, works])
 
   if (!host.desk) {
-    return (
-      <Standalone title="The Desk is not on here">
-        <p className="d-hello-line">The Desk runs on a tnega server started with <span className="d-mono">virga server start</span>, for people signed in to it.</p>
-        <p><a className="d-btn primary" href="/">Go to tnega</a></p>
-      </Standalone>
-    )
+    // A server with sign-in hides the Desk from someone signed out: ask them to sign in.
+    return host.signIn
+      ? (
+        <Standalone title="Sign in to open your Desk">
+          <p className="d-hello-line">Virga runs on this tnega server. Sign in there, then come back to this page.</p>
+          <p><a className="d-btn primary" href="/">Sign in</a></p>
+        </Standalone>
+      )
+      : (
+        <Standalone title="Virga is not on this server">
+          <p className="d-hello-line">Virga runs on a tnega server started with <span className="d-mono">virga server start</span>, for people signed in to it.</p>
+          <p><a className="d-btn primary" href="/">Go to tnega</a></p>
+        </Standalone>
+      )
   }
 
   if (!snapshot) {

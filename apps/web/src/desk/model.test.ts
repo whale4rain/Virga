@@ -57,7 +57,7 @@ it('orders lanes and keeps only the latest finished work', () => {
 
 it('words the summary, the greeting, ages and typed logins', () => {
   expect(todaySummary({ needs: 2, working: 1, ready: 0, others: 0, done: 0 })).toBe('Two things wait for you. One piece of work is running.')
-  expect(todaySummary({ needs: 0, working: 0, ready: 0, others: 0, done: 3 })).toBe('Nothing needs you. tnega is listening.')
+  expect(todaySummary({ needs: 0, working: 0, ready: 0, others: 0, done: 3 })).toBe('Nothing needs you. Virga is listening.')
   expect(greeting(9)).toBe('Good morning')
   expect(age(0, 90_000)).toBe('1 min')
   expect(age(0, 3 * 3_600_000)).toBe('3 h')

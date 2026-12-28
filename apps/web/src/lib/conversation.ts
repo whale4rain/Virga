@@ -5,8 +5,8 @@ import { api } from './api'
 export interface Conversation {
   state: ConversationState | undefined
   error: string | undefined
-  /** The stream is connected (false while it reconnects). */
-  live: boolean
+  /** The stream was connected and dropped; it is reconnecting. */
+  dropped: boolean
   /** Show your words at once, before the server echoes them. */
   sent: (text: string, messageId: string, at: number) => void
   reload: () => Promise<void>
@@ -20,10 +20,16 @@ export interface Conversation {
 export function useConversation(workspace: string, deskId: string, enabled: boolean): Conversation {
   const [state, setState] = useState<ConversationState | undefined>()
   const [error, setError] = useState<string | undefined>()
-  const [live, setLive] = useState(false)
-  const stop = useRef<(() => void) | undefined>(undefined)
+  const [dropped, setDropped] = useState(false)
+  // Bumped by reload when the first read failed, so the read and the stream start again.
+  const [generation, setGeneration] = useState(0)
+  const following = useRef(false)
 
   const reload = useCallback(async () => {
+    if (!following.current) {
+      setGeneration(value => value + 1)
+      return
+    }
     try {
       setState(await api.deskConversation(workspace, deskId))
       setError(undefined)
@@ -35,24 +41,36 @@ export function useConversation(workspace: string, deskId: string, enabled: bool
   useEffect(() => {
     if (!enabled) return
     let alive = true
+    let stop: (() => void) | undefined
+    let wasDown = false
     const reading = new AbortController()
     void api.deskConversation(workspace, deskId, reading.signal).then(first => {
       if (!alive) return
       setState(first)
       setError(undefined)
-      stop.current = api.followDeskConversation(workspace, deskId, first.cursor, frame => {
+      following.current = true
+      stop = api.followDeskConversation(workspace, deskId, first.cursor, frame => {
         if (alive) setState(current => current ? reduceConversation(current, frame) : current)
-      }, connected => { if (alive) setLive(connected) })
+      }, connected => {
+        if (!alive) return
+        setDropped(!connected)
+        if (!connected) { wasDown = true; return }
+        // Frames sent while it was down (status, chunks, decisions) are not replayed: read it all again.
+        if (wasDown) {
+          wasDown = false
+          void api.deskConversation(workspace, deskId).then(fresh => { if (alive) setState(fresh) }, () => undefined)
+        }
+      })
     }, (caught: unknown) => {
       if (alive && !reading.signal.aborted) setError(caught instanceof Error ? caught.message : String(caught))
     })
     return () => {
       alive = false
+      following.current = false
       reading.abort()
-      stop.current?.()
-      stop.current = undefined
+      stop?.()
     }
-  }, [workspace, deskId, enabled])
+  }, [workspace, deskId, enabled, generation])
 
   const sent = useCallback((text: string, messageId: string, at: number) => {
     setState(current => {
@@ -62,5 +80,5 @@ export function useConversation(workspace: string, deskId: string, enabled: bool
     })
   }, [])
 
-  return { state, error, live, sent, reload }
+  return { state, error, dropped, sent, reload }
 }

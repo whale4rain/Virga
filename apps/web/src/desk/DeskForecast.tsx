@@ -9,7 +9,7 @@ type AcceptMode = DeskPolicy['body']['acceptMode']
 
 const MODES: ReadonlyArray<{ mode: AcceptMode; label: string; hint: string }> = [
   { mode: 'off', label: 'Off', hint: 'Only what people you allow ask for. Nothing by rule.' },
-  { mode: 'observe', label: 'Watch', hint: 'Rules only record what tnega would have taken on. You review it here.' },
+  { mode: 'observe', label: 'Watch', hint: 'Rules only record what Virga would have taken on. You review it here.' },
   { mode: 'act', label: 'Act', hint: 'Rules you let act start work by themselves. Merging stays yours.' },
 ]
 
@@ -63,7 +63,7 @@ export function DeskForecast({ data }: { data: DeskData }) {
       <div className="desk-head">
         <div>
           <h1 className="desk-title">Forecast</h1>
-          <p className="desk-lede">What tnega would have taken on by itself, and how often it was right. A rule only watches and records until you let the Desk act.</p>
+          <p className="desk-lede">What Virga would have taken on by itself, and how often it was right. A rule only watches and records until you let the Desk act.</p>
         </div>
         <div className="desk-entry" style={{ alignItems: 'flex-end', flex: 'none', minWidth: 0 }}>
           <span className="meta" id="desk-mode-label">Work by rule</span>
@@ -82,7 +82,7 @@ export function DeskForecast({ data }: { data: DeskData }) {
 
       <section className="desk-lane-group" aria-label="Rules">
         <h2 className="desk-lane">Rules <span className="n">{policy.body.rules.length}</span></h2>
-        {policy.body.rules.length === 0 && <p className="desk-empty">No written rules yet. Add one in <a href="#desk/rules">Rules</a>; until then only people you allow can give tnega work.</p>}
+        {policy.body.rules.length === 0 && <p className="desk-empty">No written rules yet. Add one in <a href="#desk/rules">Rules</a>; until then only people you allow can give Virga work.</p>}
         {policy.body.rules.map(rule => {
           const row = summaries.get(rule.id)
           const right = row?.right ?? 0

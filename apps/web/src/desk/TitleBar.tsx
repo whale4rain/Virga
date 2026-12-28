@@ -22,7 +22,7 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
   const { snapshot } = data
   const desks = snapshot.desks ?? []
   const current = desks.find(entry => entry.id === snapshot.desk.id)
-  const deskName = !current || current.role === 'owner' ? 'Desk' : `${current.name}'s Desk`
+  const deskName = !current || current.role === 'owner' ? 'Virga' : `${current.name}'s Desk`
   const workOpen = route.page === 'work'
   const go = (next: DeskRoute) => data.go(next)
 
@@ -53,7 +53,7 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
 
   return (
     <header className="d-titlebar">
-      <a className="d-brand" href={deskHash({ page: 'today' })} aria-label="Desk, the conversation">
+      <a className="d-brand" href={deskHash({ page: 'today' })} aria-label="Virga, the conversation">
         <Cloud size={22} />
         {desks.length <= 1 && <span>{deskName}</span>}
       </a>
@@ -62,7 +62,7 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
       )}
       <span className="grow" />
       <a className={`d-btn${workOpen ? ' pressed' : ''} d-work-button`} href={workOpen ? deskHash({ page: 'today' }) : deskHash({ page: 'work' })}
-        aria-label={yourTurn > 0 ? `Work, ${yourTurn} ${yourTurn === 1 ? 'needs' : 'need'} you` : 'Work'}>
+        aria-current={workOpen ? 'page' : undefined} aria-label={yourTurn > 0 ? `Work, ${yourTurn} ${yourTurn === 1 ? 'needs' : 'need'} you` : 'Work'}>
         {yourTurn > 0 && <span className="d-signal d-signal-you" aria-hidden><Bead /></span>}
         Work
         {yourTurn > 0 && <span className="d-count" aria-hidden>{yourTurn}</span>}

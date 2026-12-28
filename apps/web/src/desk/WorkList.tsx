@@ -30,7 +30,7 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
     return (
       <div className="d-empty">
         <p className="d-empty-title">No work yet</p>
-        <p>When someone you allow mentions tnega, or you ask in the conversation, the work shows up here.</p>
+        <p>When someone you allow mentions Virga, or you ask in the conversation, the work shows up here.</p>
       </div>
     )
   }

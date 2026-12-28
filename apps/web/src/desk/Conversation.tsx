@@ -21,8 +21,8 @@ function FirstRun({ data }: { data: DeskData }) {
   const policy = data.snapshot.policy.body
   const steps = [
     { done: data.snapshot.sources.length > 0, title: 'Connect where people ask you for things', line: 'GitHub, Slack, Feishu, mail or a calendar.', href: deskHash({ page: 'sources' }), action: 'Add a source' },
-    { done: Object.values(policy.sources).some(entry => entry.allowed.length > 0), title: 'Say who may ask tnega', line: 'Anyone else is filtered, or passed to you.', href: deskHash({ page: 'rules' }), action: 'Open rules' },
-    { done: data.works.length > 0, title: 'Ask tnega for something', line: 'Below, in your own words. It answers here.', href: undefined, action: undefined },
+    { done: Object.values(policy.sources).some(entry => entry.allowed.length > 0), title: 'Say who may ask Virga', line: 'Anyone else is filtered, or passed to you.', href: deskHash({ page: 'rules' }), action: 'Open rules' },
+    { done: data.works.length > 0, title: 'Ask Virga for something', line: 'Below, in your own words. It answers here.', href: undefined, action: undefined },
   ]
   return (
     <ol className="d-first-run" aria-label="Get started">
@@ -46,6 +46,8 @@ function FirstRun({ data }: { data: DeskData }) {
 export function Conversation({ data, openWork }: { data: DeskData; openWork?: { id: string; title: string } | undefined }) {
   const { relays, setRelays, error: relayError } = useRelays(data.now)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | undefined>()
+  // Decisions answered here, hidden at once even if reading the conversation again fails.
+  const [answered, setAnswered] = useState<string[]>([])
   const { desk, role } = data.snapshot
   const member = role === 'member'
   const counts = turnCounts(data.works)
@@ -80,7 +82,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
         conversation.sent(text, result.messageId, result.createdAt)
         setNotice(undefined)
       } else {
-        setNotice({ ok: true, text: 'Sent. tnega answers in the conversation; new work shows up in Work.' })
+        setNotice({ ok: true, text: 'Sent. Virga answers in the conversation; new work shows up in Work.' })
       }
       return true
     } catch (caught) {
@@ -102,7 +104,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
 
   const scope: ComposerScope | undefined = openWork
     ? { name: openWork.title, onClear: () => data.go({ page: 'work' }), placeholder: 'Tell this work something' }
-    : member ? undefined : { name: 'tnega', placeholder: 'Ask tnega anything, or paste a link to an issue' }
+    : member ? undefined : { name: 'Virga', placeholder: 'Ask Virga anything, or paste a link to an issue' }
 
   return (
     <section className="d-chat" aria-label="Conversation">
@@ -110,17 +112,18 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
         <div className="d-chat-column">
           <header className="d-hello">
             <h1 className="d-greeting">{greeting(new Date(data.now).getHours())}</h1>
-            <p className="d-hello-line">{firstRun ? 'tnega listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts)}</p>
+            <p className="d-hello-line">{firstRun ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts)}</p>
           </header>
           {firstRun && <FirstRun data={data} />}
           {conversation.error && !conversation.state && (
             <div className="d-notice err" role="alert"><div className="grow"><strong>Could not read the conversation</strong><span>{conversation.error}</span></div><button type="button" className="d-btn" onClick={() => void conversation.reload()}>Try again</button></div>
           )}
           {conversation.state && <Timeline state={conversation.state} works={data.works} now={data.now} />}
-          {conversation.state?.decisions.map(decision => (
+          {conversation.state?.decisions.filter(decision => !answered.includes(decision.id)).map(decision => (
             <DecisionMoment key={decision.id} decision={decision} onChoose={async choice => {
               await api.deskDecide(desk.workspace, desk.id, decision.id, choice)
-              await conversation.reload()
+              setAnswered(current => [...current, decision.id])
+              void conversation.reload()
             }} />
           ))}
           {relayError && relays.length === 0 && <div className="d-notice err" role="alert"><div className="grow"><span>Could not read messages for you: {relayError}</span></div></div>}
@@ -129,16 +132,17 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
       </div>
       <div className="d-chat-foot">
         <div className="d-chat-column">
+          {conversation.dropped && <p className="d-offline" role="status">Lost touch with the conversation. Reconnecting…</p>}
           {notice && (
             <div className={`d-notice ${notice.ok ? 'ok' : 'err'}`} role={notice.ok ? 'status' : 'alert'}>
               <div className="grow"><span>{notice.text}</span></div>
-              {notice.ok && !openWork && <button type="button" className="d-btn quiet small" onClick={() => openInTnega(desk.workspace, desk.id)}>Open in tnega</button>}
+              {notice.ok && !openWork && <button type="button" className="d-btn quiet small" onClick={() => openInTnega(desk.workspace, desk.id)}>Open in Virga</button>}
               <button type="button" className="d-btn quiet small" onClick={() => setNotice(undefined)}>Dismiss</button>
             </div>
           )}
           {scope
             ? <Composer scope={scope} onSend={text => openWork ? sendToWork(openWork.id, text) : sendToDesk(text)} />
-            : <p className="d-meta d-member-line">This Desk is shared with you. Its owner talks to tnega; you can answer and steer its work.</p>}
+            : <p className="d-meta d-member-line">This Desk is shared with you. Its owner talks to Virga; you can answer and steer its work.</p>}
         </div>
       </div>
     </section>
