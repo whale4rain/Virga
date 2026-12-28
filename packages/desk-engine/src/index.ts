@@ -871,7 +871,7 @@ class DeskEngine extends DeskService {
   }
 
   /**
-   * Tells the owner, once per reply and outcome, that it did not reach the
+   * Tells the owner, once per Work, Topic and outcome (several replies failing on one issue are one notice), that it did not reach the
    * platform. The notice is said in the coordinator's voice, so it carries no
    * outside text (a Work's title may come from an issue's, an error from the
    * platform): those are on the Work's page.
@@ -881,7 +881,7 @@ class DeskEngine extends DeskService {
     const where = source ? ` to your ${source.kind} Source` : ''
     const what = outcome === 'failing' ? `has failed ${REPLY_FAILURES_NOTICE} times and is still being tried` : 'was given up'
     const text = `A reply${where} ${what}. Open the Work to see why, and check the Source's key on the Sources page.`
-    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `reply:${message.id}:${outcome}`), payload: { deskId: tx.deskId, text, ...(message.workId ? { workId: message.workId } : {}) } })
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `reply:${message.workId ?? '-'}:${message.topicId}:${outcome}`), payload: { deskId: tx.deskId, text, ...(message.workId ? { workId: message.workId } : {}) } })
   }
 
   // Works ------------------------------------------------------------------------
