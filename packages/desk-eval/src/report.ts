@@ -73,11 +73,12 @@ export function score(run: ScenarioRun, pulls: readonly number[] = []): Scenario
   return { id: run.scenario.id, outcome, problems }
 }
 
-function tokens(run: EvalRun, role: 'coordinator' | 'thread'): { calls: number; prompt: number; completion: number; seconds: number } {
+function tokens(run: EvalRun, role: 'coordinator' | 'thread'): { calls: number; prompt: number; cached: number; completion: number; seconds: number } {
   const calls = run.calls.filter(call => call.role === role)
   return {
     calls: calls.length,
     prompt: calls.reduce((sum, call) => sum + (call.promptTokens ?? 0), 0),
+    cached: calls.reduce((sum, call) => sum + (call.cachedTokens ?? 0), 0),
     completion: calls.reduce((sum, call) => sum + (call.completionTokens ?? 0), 0),
     seconds: Math.round(calls.reduce((sum, call) => sum + call.ms, 0) / 1000),
   }
@@ -98,8 +99,8 @@ export function report(run: EvalRun): string {
     '',
     ...(run.timedOut ? ['**The run stopped at its deadline: undecided cases and unfinished Works are not results.**', ''] : []),
     `${passed} of ${scores.length} cases passed; outcomes right in ${scores.filter(entry => entry.outcome).length}. Took ${run.seconds} s.`,
-    `Coordinator: ${coordinator.calls} calls, ${coordinator.prompt.toLocaleString('en-US')} prompt and ${coordinator.completion.toLocaleString('en-US')} output tokens, ${coordinator.seconds} s in the model.`,
-    `Work threads: ${thread.calls} calls, ${thread.prompt.toLocaleString('en-US')} prompt and ${thread.completion.toLocaleString('en-US')} output tokens, ${thread.seconds} s in the model.`,
+    `Coordinator: ${coordinator.calls} calls, ${coordinator.prompt.toLocaleString('en-US')} prompt (${coordinator.prompt ? Math.round(100 * coordinator.cached / coordinator.prompt) : 0}% from cache) and ${coordinator.completion.toLocaleString('en-US')} output tokens, ${coordinator.seconds} s in the model.`,
+    `Work threads: ${thread.calls} calls, ${thread.prompt.toLocaleString('en-US')} prompt (${thread.prompt ? Math.round(100 * thread.cached / thread.prompt) : 0}% from cache) and ${thread.completion.toLocaleString('en-US')} output tokens, ${thread.seconds} s in the model.`,
     `Branches pushed: ${run.pushed.length ? run.pushed.join('; ') : 'none'}. Pull requests opened: ${run.pulls.length ? run.pulls.map(pull => `#${pull.number} ${pull.title} (${pull.head})`).join('; ') : 'none'}.`,
     '',
     '| Case | Expected | Got | Decided in | Problems |',

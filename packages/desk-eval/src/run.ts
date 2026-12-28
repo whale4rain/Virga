@@ -31,6 +31,8 @@ export interface CallRecord {
   toolCalls: Array<{ name: string; arguments: unknown }>
   promptTokens?: number
   completionTokens?: number
+  /** Prompt tokens the provider served from its cache. */
+  cachedTokens?: number
 }
 
 /** What happened to one scenario. */
@@ -169,6 +171,7 @@ function recording(llm: LLMAdapter, calls: CallRecord[], running: { coordinator:
         toolCalls: (out.toolCalls ?? []).map(call => ({ name: call.name, arguments: call.arguments })),
         ...(out.usage?.promptTokens !== undefined ? { promptTokens: out.usage.promptTokens } : {}),
         ...(out.usage?.completionTokens !== undefined ? { completionTokens: out.usage.completionTokens } : {}),
+        ...(out.usage?.cachedTokens !== undefined ? { cachedTokens: out.usage.cachedTokens } : {}),
       })
       return out
     },
