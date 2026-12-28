@@ -506,4 +506,5 @@ it('keeps a key the owner types for a Source in their Desk folder, and never sho
   expect((await health()).checks.find(check => check.id === `reach:${source.id}`)).toBeUndefined()
   // A change may tune a Source, not point it at another repository.
   expect((await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(kai), body: JSON.stringify({ config: { repo: 'acme/other' } }) })).status).toBe(400)
+  expect((await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(kai), body: JSON.stringify({ config: { account: 'someone-else' } }) })).status).toBe(400)
 })

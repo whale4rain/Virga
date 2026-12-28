@@ -152,7 +152,11 @@ export const deskCapability: Plugin = {
     const allowPrivateHosts = spec.allowPrivateHosts === true
     if (extra.includes('mail')) await ctx.plugin(sourceMail, { password: (source: SourceRecord) => folderSecret(source, MAIL_PASSWORD_SECRET), allowPrivateHosts })
     if (extra.includes('calendar')) await ctx.plugin(sourceCalendar, { password: (source: SourceRecord) => folderSecret(source, CALDAV_PASSWORD_SECRET), allowPrivateHosts })
-    await ctx.plugin(deskEngine, spec.passMs !== undefined ? { passMs: spec.passMs } : {})
+    const commands = spec.commands
+    await ctx.plugin(deskEngine, {
+      ...(spec.passMs !== undefined ? { passMs: spec.passMs } : {}),
+      ...(commands ? { capabilities: async () => ({ commands: await commands() }) } : {}),
+    })
     await ctx.plugin(deskThreads, { host: spec.host })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.
     await ctx.plugin(sourceListeners, {
