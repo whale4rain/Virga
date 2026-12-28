@@ -204,10 +204,10 @@ export const deskRoutes = {
           try {
             await run(req, res, url)
           } catch (error) {
-            const code = status(error)
             // An unexpected error's text can name internals (a database, a host, a token's error): logged, not sent.
-            if (code >= 500 && !(error instanceof HttpError) && !(error instanceof DeskError)) console.error(`[virga] ${method} ${url.pathname}:`, error)
-            if (!res.headersSent) sendError(res, code, code === 500 && !(error instanceof HttpError) && !(error instanceof DeskError) ? 'the Desk could not do this; the server\'s log says why' : errorMessage(error))
+            const unexpected = !(error instanceof HttpError) && !(error instanceof DeskError)
+            if (unexpected) console.error(`[virga] ${method} ${url.pathname}:`, error)
+            if (!res.headersSent) sendError(res, status(error), unexpected ? 'the Desk could not do this; the server\'s log says why' : errorMessage(error))
           }
         },
       }), `desk route ${method} ${path}`)

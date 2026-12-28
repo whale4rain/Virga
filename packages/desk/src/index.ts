@@ -930,7 +930,7 @@ const BREAKS = /\r\n|[\r\n\u0085\u2028\u2029]/u
  * in quotes, on one line, so it cannot pose as a line of the brief.
  */
 export function quotedField(text: string): string {
-  return JSON.stringify(text.split(BREAKS).join(' ').trim())
+  return JSON.stringify(text.split(new RegExp(BREAKS.source, 'gu')).join(' ').replace(/\p{Cc}/gu, ' ').trim())
 }
 
 /** Outside words quoted line by line with `> `, every kind of line break counted. */

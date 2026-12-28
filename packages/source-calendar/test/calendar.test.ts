@@ -59,6 +59,8 @@ describe('calendar hosts', () => {
     const kind = ctx.get('sources').kind('calendar')
     expect(() => kind?.validate({ url: 'https://169.254.169.254/cal/', user: 'dana' })).toThrow(/own network/)
     expect(() => kind?.validate({ url: 'https://intranet.local/cal/', user: 'dana' })).toThrow(/own network/)
+    expect(() => kind?.validate({ url: 'https://[::ffff:127.0.0.1]/cal/', user: 'dana' })).toThrow(/own network/)
+    expect(() => kind?.validate({ url: 'https://0x7f.1/cal/', user: 'dana' })).toThrow(/own network/)
     await expect(kind?.listen?.(sourceAt('https://rebound.example.com/cal/'), async () => {}, new AbortController().signal)).rejects.toThrow(/own network/)
     const open = new Context()
     await open.plugin(sources)
