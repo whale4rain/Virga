@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@tnega/cli": "workspace:*",
+    "@tnega/config": "workspace:*",
     "@tnega/core": "workspace:*",
     "@tnega/host": "workspace:*",
     "@tnega/project": "workspace:*",

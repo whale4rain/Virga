@@ -260,6 +260,9 @@ importers:
       '@tnega/cli':
         specifier: workspace:*
         version: link:../../tnega/packages/cli
+      '@tnega/config':
+        specifier: workspace:*
+        version: link:../../tnega/packages/config
       '@tnega/core':
         specifier: workspace:*
         version: link:../../tnega/packages/core

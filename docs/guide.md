@@ -190,3 +190,43 @@ public URL: each Source is held once in the cluster, like Socket Mode.
   tnega: it reaches a Work only through an admission row in Rules and a
   written rule. tnega never changes the calendar.
 
+
+## Upgrades, backups and restores
+
+A Virga server keeps everything in three places: the Postgres database
+(Desks, Works, sessions, accounts, sealed secrets), `server.env` in the
+server folder (`~/.tnega/server/` by default; its `TNEGA_MASTER_KEY` unseals
+every saved secret) and the members folder (`TNEGA_MEMBERS_ROOT`, by default
+`members/` in the server folder: each person's Desk folder and workspaces).
+
+Back up all three, the database first:
+
+```sh
+pg_dump -Fc "$DATABASE_URL" -f virga-$(date +%F).dump
+cp ~/.tnega/server/server.env server.env.backup      # keep it private
+tar czf members-$(date +%F).tgz -C ~/.tnega/server members
+```
+
+Without `server.env` the dump's saved keys cannot be read: keep the two
+together, and keep them private.
+
+To restore, stop the server, make an empty database and load the dump, put
+`server.env` and the members folder back, and start:
+
+```sh
+createdb virga && pg_restore --no-owner -d virga virga-2026-12-28.dump
+pnpm virga doctor && pnpm virga server start
+```
+
+An upgrade is `git pull && git submodule update && pnpm install && pnpm build`,
+then a restart. On start the Desk brings its tables to the version the code
+expects (`desk_schema`), in one transaction, while other servers on the same
+database wait. `pnpm virga doctor` says beforehand which version the database
+is at and where it will move. A database that a newer Virga already moved on
+is refused rather than misread: run the newer Virga, or restore the backup
+taken before it. Take a backup before every upgrade.
+
+A server stopped at any moment (even `kill -9`) loses no work: every Desk
+write is one transaction, and what it asks of Projects and platforms waits in
+the effects queue until a server has done it. After a restart, a running
+Work's thread picks up where it was, and a reply that was owed is posted.

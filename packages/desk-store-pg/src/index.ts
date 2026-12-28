@@ -551,3 +551,20 @@ export const deskStorePg = {
 }
 
 export const name = '@virga/desk-store-pg'
+
+/**
+ * Whether the database at `url` answers, and the Desk's schema version there
+ * (`undefined` before the first start made the tables). Reads only.
+ */
+export async function probeDeskDatabase(url: string): Promise<{ version?: number }> {
+  const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 5_000 })
+  try {
+    await pool.query('select 1')
+    const { rows } = await pool.query(`select to_regclass('desk_schema') is not null as present`)
+    if (rows[0] === undefined || column(rows[0], 'present') !== true) return {}
+    const versions = await pool.query('select version from desk_schema where id = 1')
+    return versions.rows[0] === undefined ? {} : { version: Number(column(versions.rows[0], 'version')) }
+  } finally {
+    await pool.end()
+  }
+}
