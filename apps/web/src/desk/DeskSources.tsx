@@ -254,7 +254,7 @@ export function DeskSources({ data }: { data: DeskData }) {
                 <div className="d-card-head">
                   <span className="d-card-title">{KIND_TITLE[source.kind] ?? source.kind}</span>
                   <span className="d-card-sub">{source.name}</span>
-                  <span className="d-card-state">{source.enabled ? (connection ?? 'Webhook') : 'Paused'}</span>
+                  <span className="d-card-state">{source.enabled ? (owner ? connection ?? 'Webhook' : 'Listening') : 'Paused'}</span>
                 </div>
                 <p className="d-card-text">Hears {sentence(listensTo(source))}.</p>
                 {CARD_NOTE[source.kind] && <p className="d-card-note">{CARD_NOTE[source.kind]}</p>}
