@@ -90,6 +90,8 @@ select.d-field {
 .d-savebar .grow { flex: 1; min-width: 200px; font-size: var(--d-text-sm); color: var(--d-text-2); }
 
 @media (max-width: 760px) {
+  .d-card-head { flex-wrap: wrap; row-gap: 2px; }
+  .d-card-head .d-card-sub { white-space: normal; flex-basis: 100%; order: 3; }
   .d-line-row, .d-line-row.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .d-line-row > :last-child { justify-self: start; }
   .d-savebar { bottom: env(safe-area-inset-bottom); }

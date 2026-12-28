@@ -18,7 +18,10 @@ function contactSubjects(contact: DeskContact): Set<string> {
 
 function sourceLabel(sources: readonly DeskSource[], sourceId: string): string {
   const source = sources.find(entry => entry.id === sourceId)
-  return source ? `${KIND_TITLE[source.kind] ?? source.kind} ${source.name}` : sourceId
+  if (!source) return sourceId
+  const kind = KIND_TITLE[source.kind] ?? source.kind
+  // "Acme Slack" already says Slack; don't say it twice.
+  return source.name.toLowerCase().includes(kind.toLowerCase()) ? source.name : `${kind} ${source.name}`
 }
 
 interface Draft {

@@ -320,7 +320,14 @@ textarea.d-field { resize: none; line-height: 1.5; }
   .d-brand span { display: none; }
   .d-btn, .d-menu-item { min-height: 40px; }
   .d-btn.icon { width: 40px; }
+  /* The sheet's grip: a short soft bar that says it can be pulled down. */
+  .d-sheet-grip { display: block; height: 18px; flex: none; touch-action: none; position: relative; }
+  .d-sheet-grip::before { content: ""; position: absolute; left: 50%; top: 8px; width: 36px; height: 4px; margin-left: -18px; border-radius: var(--d-radius-full); background: var(--d-border-strong); }
+  .d-panel-head { touch-action: none; }
+  .d-panel.dragging { transition: none; animation: none; }
+  .d-panel:not(.dragging) { transition: transform var(--d-med) var(--d-ease); }
 }
+.d-sheet-grip { display: none; }
 @keyframes d-sheet-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* Jump (Ctrl+K / ⌘K): one raised field over the screen, matches below it. */

@@ -1,6 +1,6 @@
 import { Jump } from './Jump'
 import { ArrowLeft, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { DeskSnapshot, DeskWorkView } from '@virga/client/desk'
 import { deskYourTurn } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
@@ -57,9 +57,29 @@ function Panel({ route, data }: { route: DeskRoute; data: DeskData }) {
     : route.page === 'sources' ? <DeskSources data={data} />
     : route.page === 'people' ? <DeskPeople data={data} />
     : <DeskRules data={data} />
+  // On a phone the panel is a sheet: pulling its head down past a short way closes it.
+  const pull = useRef<{ y: number; id: number } | undefined>(undefined)
+  const [drag, setDrag] = useState(0)
+  const sheet = () => window.matchMedia('(max-width: 760px)').matches
+  const onDown = (event: PointerEvent<HTMLElement>) => {
+    if (!sheet() || event.pointerType === 'mouse' || (event.target instanceof HTMLElement && event.target.closest('a, button'))) return
+    pull.current = { y: event.clientY, id: event.pointerId }
+  }
+  const onMove = (event: PointerEvent<HTMLElement>) => {
+    if (pull.current?.id === event.pointerId) setDrag(Math.max(0, event.clientY - pull.current.y))
+  }
+  const onUp = (event: PointerEvent<HTMLElement>) => {
+    if (pull.current?.id !== event.pointerId) return
+    const far = event.clientY - pull.current.y > 90
+    pull.current = undefined
+    setDrag(0)
+    if (far) data.go({ page: 'today' })
+  }
   return (
-    <aside ref={ref} tabIndex={-1} className={`d-panel${widePage(route.page) ? ' wide' : ''}`} aria-label={heading}>
-      <header className="d-panel-head">
+    <aside ref={ref} tabIndex={-1} className={`d-panel${widePage(route.page) ? ' wide' : ''}${drag ? ' dragging' : ''}`} aria-label={heading}
+      style={drag ? { transform: `translateY(${drag}px)` } : undefined}>
+      <div className="d-sheet-grip" aria-hidden onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
+      <header className="d-panel-head" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
         {route.page === 'work' && route.workId
           ? <a className="d-btn quiet" href={deskHash({ page: 'work' })}><ArrowLeft size={16} aria-hidden />All work</a>
           : <h2 className="d-panel-title">{heading}</h2>}
