@@ -359,6 +359,9 @@ export interface PolicyRecord {
   savedAt: number
 }
 
+/** The Source id of Work the owner asks the Desk for in its own conversation; no Source record has it. */
+export const DESK_SOURCE = 'desk'
+
 export type DecisionOutcome = 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast'
 
 /** The coordinator's judgement of one written rule for an inferred request. */
@@ -845,6 +848,12 @@ export abstract class DeskService extends Service {
   /** The coordinator has the candidate: its deadline starts now. */
   abstract candidateDelivered(deskId: string, assessmentId: string): Promise<void>
   abstract route(deskId: string, decisions: readonly RouteDecision[]): Promise<RouteResult[]>
+  /**
+   * Work the owner asked the Desk for in its own conversation: a Work like the rest (Mandate,
+   * budget, slot, meter, page), asked by the owner, with no outside place to reply to. `text` is
+   * the owner's words as they wrote them; `by` their account.
+   */
+  abstract startOwnWork(deskId: string, input: { title: string; scope: string; text: string; by: string }): Promise<WorkView>
 
   /** The Work a Thread runs, if any. */
   abstract workOfThread(deskId: string, threadId: string): Promise<WorkView | undefined>

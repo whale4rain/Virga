@@ -3,6 +3,7 @@ import type { Context } from '@tnega/core'
 import {
   limitsOf,
   DESK_EFFECTS,
+  DESK_SOURCE,
   DeskError,
   DeskService,
   deskEffectKey,
@@ -694,8 +695,38 @@ class DeskEngine extends DeskService {
     return { signalId: signal.id, ok: true, decisionId: decision.id, ...(workId ? { workId } : {}) }
   }
 
+  async startOwnWork(deskId: string, input: { title: string; scope: string; text: string; by: string }): Promise<WorkView> {
+    const title = input.title.trim()
+    const scope = input.scope.trim()
+    const text = input.text.trim()
+    if (!title || !scope || !text) throw new DeskError('a Work needs a title, a scope and the owner\'s words', 'DESK_INVALID')
+    const view = await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      const policy = await tx.policy()
+      if (!policy) throw new DeskError(`Desk ${deskId} has no Policy`, 'DESK_NOT_FOUND')
+      const now = this.now()
+      const id = randomUUID()
+      // The owner's own ask: a Topic of its own on the Desk, nothing outside to reply to.
+      const topic: Topic = { id: randomUUID(), deskId, sourceId: DESK_SOURCE, externalKey: `ask:${id}`, title, replyPaths: [], queued: [] }
+      const signal: Signal = {
+        id, deskId, sourceId: DESK_SOURCE, externalId: `ask:${id}`, at: now, actor: { id: input.by || desk.owner, name: 'the Desk\'s owner', bot: false },
+        addressed: 'direct', body: { text }, topicIds: [topic.id], meta: {},
+      }
+      await tx.putTopic(topic)
+      await tx.insertSignal(signal)
+      const work = await this.accept(tx, policy, signal, topic, 'explicit', { signalId: id, outcome: 'accept', title, scope }, undefined, [],
+        `The person who owns this Desk asked for this in the Desk's conversation. Report back there; there is no outside place to reply to.\n${text}`)
+      const decision: Decision = { id: randomUUID(), deskId, topicId: topic.id, outcome: 'accept', signalIds: [id], reason: 'the owner asked the Desk', policyVersion: policy.version, workId: work.id, at: now }
+      await tx.putDecision(decision)
+      await tx.putDisposition(id, { kind: 'decided', decisionId: decision.id, outcome: 'accept' })
+      return await this.view(tx, work)
+    })
+    this.kick()
+    return view
+  }
+
   /** Accept is atomic: the Work, its Mandate, its Follow, its first Assignment and its acknowledgement. */
-  private async accept(tx: DeskTx, policy: PolicyRecord, signal: Signal, topic: Topic, strength: 'explicit' | 'inferred', input: Extract<RouteDecision, { outcome: 'accept' }>, grantedBy: string | undefined, rules: string[]): Promise<Work> {
+  private async accept(tx: DeskTx, policy: PolicyRecord, signal: Signal, topic: Topic, strength: 'explicit' | 'inferred', input: Extract<RouteDecision, { outcome: 'accept' }>, grantedBy: string | undefined, rules: string[], firstInput?: string): Promise<Work> {
     const now = this.now()
     const work: Work = {
       id: randomUUID(), deskId: tx.deskId, title: input.title.trim(),
@@ -706,7 +737,7 @@ class DeskEngine extends DeskService {
       origin: { signalId: signal.id, signalIds: [signal.id], topicId: topic.id },
       replyPaths: [...topic.replyPaths],
       // On the Desk's clock, like every later Input: the stage compares it with reports, and the platform's clock may differ.
-      inputs: [{ id: randomUUID(), kind: 'signal', signalId: signal.id, text: renderSignal(signal, topic), at: now }],
+      inputs: [{ id: randomUUID(), kind: 'signal', signalId: signal.id, text: firstInput ?? renderSignal(signal, topic), at: now }],
       createdAt: now,
     }
     await tx.putWork(work)
@@ -1081,7 +1112,8 @@ class DeskEngine extends DeskService {
     const day = new Date(this.now()).toISOString().slice(0, 10)
     const outcome = `${day}: "${work.title}" ${input.outcome}${input.reason ? ` (${input.reason})` : ''}`
     const contacts = (await tx.desk())?.contacts
-    await this.noteIn(tx, { subject: personSubject(contacts, work.mandate.askedBy.sourceId, work.mandate.askedBy.actor.id), text: `${outcome}${work.latestReport?.kind === 'ready' ? `. Its report: ${work.latestReport.text}` : ''}`, by: 'desk', workId: work.id })
+    // The owner's own asks say nothing about an outside person.
+    if (work.mandate.askedBy.sourceId !== DESK_SOURCE) await this.noteIn(tx, { subject: personSubject(contacts, work.mandate.askedBy.sourceId, work.mandate.askedBy.actor.id), text: `${outcome}${work.latestReport?.kind === 'ready' ? `. Its report: ${work.latestReport.text}` : ''}`, by: 'desk', workId: work.id })
     for (const ruleId of work.mandate.rules) await this.noteIn(tx, { subject: ruleSubject(ruleId), text: `${day}: "${work.title}" ${input.outcome}`, by: 'desk', workId: work.id })
     delete work.ask
     await tx.putWork(work)
