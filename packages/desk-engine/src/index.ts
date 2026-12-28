@@ -431,6 +431,7 @@ class DeskEngine extends DeskService {
       delete work.ask
       // Its last report was about the run that ended.
       delete work.latestReport
+      work.resumedBy = signal.id
       await this.addInput(tx, work, { kind: 'signal', signalId: signal.id, text: renderSignal(signal, topic) })
       await this.startAssignment(tx, work)
       owned.push(work.id)
@@ -929,6 +930,8 @@ class DeskEngine extends DeskService {
       // It reports after what it was given: those Inputs are read.
       for (const entry of work.inputs) if (entry.deliveredAt !== undefined) entry.readAt ??= at
       recordReport(work, { kind: input.kind, text: input.text, ...(input.question ? { question: input.question } : {}), at })
+      // It reported on the run: it took up the message that started it again.
+      delete work.resumedBy
       if (input.question?.trim()) work.ask = { question: input.question.trim(), at }
       else delete work.ask
       await tx.putWork(work)
@@ -1025,6 +1028,12 @@ class DeskEngine extends DeskService {
       }
       work.handedBack = [...(work.handedBack ?? []), signalId]
       await tx.putWork(work)
+      // The message that started a finished Work again was not its business: it is finished again,
+      // instead of running on with nothing to do.
+      if (work.resumedBy === signalId) {
+        delete work.resumedBy
+        await this.end(tx, work, { by: threadId, outcome: 'completed', reason: 'the message that reopened it was handed back' })
+      }
       const others = current.workIds.filter(id => id !== work.id)
       // Another Work still owns it: it is that Work's to decide.
       const next: Disposition = others.length > 0
