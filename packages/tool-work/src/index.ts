@@ -97,9 +97,9 @@ export function workTools(deskOf: () => DeskService) {
             type: 'object',
             properties: {
               kind: { type: 'string', enum: [...REPORT_KINDS] },
-              text: { type: 'string', minLength: 1, description: 'For the Desk: what happened, in a sentence or two.' },
+              text: { type: 'string', minLength: 1, description: 'For the Desk\'s owner: what happened and anything they can decide, in one or two plain sentences, true to what you did (say what you posted). No tool, sandbox or config internals.' },
               question: { type: 'string', description: 'waiting: the question that needs an answer.' },
-              reply: { type: 'string', description: 'A message for the person who asked, posted where they asked.' },
+              reply: { type: 'string', description: 'A message for the person who asked, posted where they asked. It never names this server, its sandbox, approvals, tools or session.' },
               pr: { type: 'string', description: 'The pull request this Work opened (its link). The Desk follows it: reviews, comments and failed checks reach you, and the Work ends when it is merged or closed.' },
             },
             required: ['kind', 'text'],
