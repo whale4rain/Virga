@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@virga/desk'
+import { CHECKOUT_DEPTH, checkoutRepository } from './checkout.js'
 import type { OutgoingMessage, SendResult, SignalSink, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
 import { GithubPoller, type PollMemory } from './poll.js'
 
@@ -41,10 +42,23 @@ export interface SourceGithubOptions {
    * (a test's mock server).
    */
   apiBase?: string
+  /**
+   * Where a Work's repository is cloned from. By default it follows
+   * `apiBase`: `https://github.com` for GitHub, the host of a GitHub
+   * Enterprise API (`https://ghe.example/api/v3` -> `https://ghe.example`).
+   */
+  cloneBase?: string
   fetch?: typeof fetch
   /** How often a polling Source asks; tests make it short. */
   pollMs?: number
   now?(): number
+}
+
+/** The web address repositories are cloned from, for an API address. */
+export function githubCloneBase(apiBase: string): string {
+  const url = new URL(apiBase)
+  if (url.hostname === 'api.github.com') return 'https://github.com'
+  return `${url.protocol}//${url.host}`
 }
 
 export const GITHUB_API = 'https://api.github.com'
@@ -337,6 +351,12 @@ function githubKind(options: SourceGithubOptions): SourceKind {
     validate: githubConfig,
     name: config => githubConfig(config).repo,
     topicRef: githubTopicRef,
+    async checkout(source: SourceRecord, input: { dir: string; branch: string }): Promise<string> {
+      const { repo } = githubConfig(source.config)
+      const token = await options.token(source)
+      await checkoutRepository({ repo, dir: input.dir, branch: input.branch, ...(token ? { token } : {}), cloneBase: options.cloneBase ?? githubCloneBase(apiBase) })
+      return `the GitHub repository ${repo}, cloned with its last ${CHECKOUT_DEPTH} commits, on a new branch ${input.branch}. Work there; push that branch and open the pull request with gh.`
+    },
     listens: config => githubConfig(config).connection === 'poll',
     async listen(source: SourceRecord, sink: SignalSink, signal: AbortSignal): Promise<void> {
       const config = githubConfig(source.config)
@@ -400,5 +420,7 @@ export const sourceGithub = {
     ctx.fiber.effect(() => ctx.get('sources').register(githubKind(options)), 'desk-source-github')
   },
 }
+
+export { checkoutRepository, CHECKOUT_DEPTH, type CheckoutInput } from './checkout.js'
 
 export const name = '@virga/source-github'

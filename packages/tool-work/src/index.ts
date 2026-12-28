@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import type { DeskService, ReportKind } from '@virga/desk'
+import { isWorkBrief, type DeskService, type ReportKind } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -51,10 +51,17 @@ function flag(input: Record<string, unknown>, name: string): boolean {
  */
 const deskOnly = (): ToolApproval => ({ need: 'none' })
 
+/** What a Desk's threads are told besides the host's thread prompt; it only speaks of Desk Works. */
+export const DESK_WORK_INSTRUCTIONS = `In a Desk, a thread whose brief starts with "[Desk work ...]" runs one Work for someone outside this project. That person sees only what you post with work_ack and work_report, in the conversation they asked in. The Desk's owner hears from you only through work_report too: a report with kind "blocked" or "failed", or a question without a reply, tells them it needs them. Other messages in this thread reach no one in time. Follow the brief's "How to run this Work". Do the work yourself in this thread: do not spawn threads for it, and ask the person who asked through work_report with kind "waiting", not through the owner. For a Desk Work this replaces the general thread steps where they differ: skip the opening read_project unless the brief points to earlier work, your result goes out with work_report (do not use send_project_message or send_thread_message), and toward the person who asked you speak as Virga, in the first person.`
+
 /** The extension; the Desk is looked up when a project mounts. */
 export function workTools(deskOf: () => DeskService) {
   return {
     name: 'desk-work-tools',
+    instructions: (record: { kind?: string }) => record.kind === 'desk' ? { thread: DESK_WORK_INSTRUCTIONS } : undefined,
+    // A Work's result reaches the person on the Desk screen; its thread's
+    // reports only join the coordinator's context and never start a turn.
+    quietReports: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal),
     apply(ctx: Context, project: DeskProjectTarget): void {
       if (project.record.kind !== 'desk') return
       const deskId = project.record.id

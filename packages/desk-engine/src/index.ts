@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import {
+  ackOfNewest,
   limitsOf,
   DESK_EFFECTS,
   DeskError,
@@ -762,7 +763,10 @@ class DeskEngine extends DeskService {
   }
 
   private async addInput(tx: DeskTx, work: Work, input: { kind: 'signal' | 'note' | 'notice'; signalId?: string; text: string }): Promise<void> {
-    const entry = { id: randomUUID(), kind: input.kind, text: input.text, at: this.now(), ...(input.signalId ? { signalId: input.signalId } : {}) }
+    // A message from outside is stamped after every ack of its Work (their queue times can run a
+    // little ahead of the clock), so none of them counts as its acknowledgement.
+    const acked = input.kind === 'signal' ? (await tx.outbox(work.id)).filter(message => message.purpose === 'ack').map(message => message.queuedAt + 1) : []
+    const entry = { id: randomUUID(), kind: input.kind, text: input.text, at: Math.max(this.now(), ...acked), ...(input.signalId ? { signalId: input.signalId } : {}) }
     work.inputs.push(entry)
     await tx.putWork(work)
     const latest = (await tx.assignmentsOf(work.id)).at(-1)
@@ -917,6 +921,10 @@ class DeskEngine extends DeskService {
     const message = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
+      // One acknowledgement per message from outside: a second one (the coordinator's ack and
+      // then the thread's) only repeats "on it" to the person who asked.
+      const earlier = ackOfNewest(work, await tx.outbox(work.id))
+      if (earlier) throw new DeskError(`already acknowledged ("${earlier.text}"); post nothing more until there is a result or a question`, 'DESK_INVALID')
       const topic = await tx.topic(work.origin.topicId)
       const queued = topic ? await this.queueReply(tx, work, topic, 'ack', text.trim()) : undefined
       if (!queued) throw new DeskError('the Work’s Topic has no reply path', 'DESK_INVALID')
@@ -952,10 +960,24 @@ class DeskEngine extends DeskService {
         const own = (await tx.followsOf(work.id)).some(follow => follow.own && !follow.closed)
         if (!own) await this.end(tx, work, { by: threadId, outcome: 'completed' })
       }
+      // A question that went out with a reply is for the person who asked, not the owner.
+      const forOwner = input.kind === 'blocked' || input.kind === 'failed' || (work.ask !== undefined && !input.reply?.trim())
+      if (!work.ended && forOwner) await this.needsYou(tx, work, input.kind === 'failed' ? 'failed' : input.kind === 'blocked' ? 'is stuck' : 'has a question for you')
       return await this.view(tx, work)
     })
     this.kick()
     return view
+  }
+
+  /**
+   * Tells the person a Work needs them: its thread's reports never reach the
+   * coordinator, so the Desk says it, once per report. In the Desk's own
+   * words, no outside text (the title may come from an issue): the Work's
+   * page has the detail.
+   */
+  private async needsYou(tx: DeskTx, work: Work, what: string): Promise<void> {
+    const at = work.latestReport?.at ?? this.now()
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `needs:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, text: `A Work ${what}. Open it to see what it needs from you.` } })
   }
 
   async follow(deskId: string, threadId: string, input: FollowInput): Promise<Follow> {
@@ -1410,6 +1432,7 @@ class DeskEngine extends DeskService {
       recordReport(work, { kind: 'blocked', text: `Stopped: ${why}.`, question: 'Run it again with a fresh budget, or stop it?', at })
       work.ask = { question: 'Run it again with a fresh budget, or stop it?', at }
       await tx.putWork(work)
+      await this.needsYou(tx, work, 'went over its budget')
       if (latest.threadId) await tx.enqueue({ kind: DESK_EFFECTS.halt, key: deskEffectKey(tx.deskId, 'halt', latest.id), payload: { deskId: tx.deskId, workId: work.id, threadId: latest.threadId } })
       latest.status = 'ended'
       latest.endedAt = at

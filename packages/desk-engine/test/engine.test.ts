@@ -154,6 +154,27 @@ it('hears a mention on GitHub, accepts it as a Work, and replies there in order'
   expect((await engine.outbox('desk-1')).every(message => message.status === 'sent' && message.externalId)).toBe(true)
 })
 
+it('acknowledges each message from outside once', async () => {
+  const { engine, github, hook, settle } = await desk()
+  await hook({ repo: REPO, number: 21, login: 'alice', body: '@tnega-bot please fix the flaky test', id: 2101 })
+  await settle()
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Fix flaky test', scope: 'Fix it.', ack: 'Looking at the flaky test.' }])
+  await settle()
+  // The coordinator acknowledged it: the thread's own ack would only say "on it" again.
+  await expect(engine.ack('desk-1', 'thread-1', 'On it!')).rejects.toThrow(/already acknowledged \("Looking at the flaky test\."\)/)
+  // Replies queued in the same millisecond run their queue times ahead of the clock; a new
+  // message on the conversation in that same millisecond may still be acknowledged, once.
+  await engine.report('desk-1', 'thread-1', { kind: 'progress', text: 'p', reply: 'Found the timer.' })
+  await engine.report('desk-1', 'thread-1', { kind: 'progress', text: 'p', reply: 'Testing a fix.' })
+  await hook({ repo: REPO, number: 21, login: 'alice', body: 'Also the Windows job, please.', id: 2102 })
+  await settle()
+  await engine.ack('desk-1', 'thread-1', 'Adding the Windows job.')
+  await expect(engine.ack('desk-1', 'thread-1', 'And again.')).rejects.toThrow(/already acknowledged/)
+  await settle()
+  expect(github.comments.map(comment => comment.body)).toEqual(['Looking at the flaky test.', 'Found the timer.', 'Testing a fix.', 'Adding the Windows job.'])
+})
+
 it('stores a redelivered webhook once and refuses bad signatures and unknown hooks', async () => {
   const { engine, source, hook, settle } = await desk()
   const first = await hook({ repo: REPO, number: 1, login: 'alice', body: '@tnega-bot hi', id: 42 })

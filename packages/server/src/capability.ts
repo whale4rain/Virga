@@ -65,6 +65,8 @@ export interface DeskCapabilitySpec {
   sql?: SqlClient
   /** GitHub's REST API, when not `https://api.github.com` (GitHub Enterprise; a test's mock). */
   githubApiBase?: string
+  /** Where a Work's repository is cloned from, when not the web address that goes with `githubApiBase` (a test's local repositories). */
+  githubCloneBase?: string
   /** How often the engine's pass runs; default 2 s. */
   passMs?: number
   /** The Project host of a folder: the same one the HTTP routes use. */
@@ -126,6 +128,7 @@ export const deskCapability: Plugin = {
         return desk ? await spec.githubToken(desk.workspace) : undefined
       },
       ...(spec.githubApiBase ? { apiBase: spec.githubApiBase } : {}),
+      ...(spec.githubCloneBase ? { cloneBase: spec.githubCloneBase } : {}),
     })
     const folderSecret = async (source: SourceRecord, name: string): Promise<string | undefined> => {
       const desk = await ctx.get('desk', false)?.desk(source.deskId)

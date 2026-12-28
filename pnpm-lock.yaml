@@ -151,6 +151,45 @@ importers:
         specifier: workspace:*
         version: link:../source-slack
 
+  packages/desk-eval:
+    dependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../../tnega/packages/agent
+      '@tnega/approval-host':
+        specifier: workspace:*
+        version: link:../../tnega/packages/approval-host
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../tnega/packages/core
+      '@tnega/effects-pg':
+        specifier: workspace:*
+        version: link:../../tnega/packages/control/effects-pg
+      '@tnega/home':
+        specifier: workspace:*
+        version: link:../../tnega/packages/home
+      '@tnega/llm':
+        specifier: workspace:*
+        version: link:../../tnega/packages/llm
+      '@tnega/project-host':
+        specifier: workspace:*
+        version: link:../../tnega/packages/project/host
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../tnega/packages/web-kit
+      '@virga/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@virga/server':
+        specifier: workspace:*
+        version: link:../server
+      undici:
+        specifier: 7.29.1
+        version: 7.29.1
+
   packages/desk-routes:
     dependencies:
       '@tnega/core':
@@ -226,6 +265,9 @@ importers:
       '@virga/desk':
         specifier: workspace:*
         version: link:../desk
+      '@virga/sources':
+        specifier: workspace:*
+        version: link:../sources
       '@virga/tool-desk-route':
         specifier: workspace:*
         version: link:../tool-desk-route
@@ -245,9 +287,6 @@ importers:
       '@virga/desk-store-pg':
         specifier: workspace:*
         version: link:../desk-store-pg
-      '@virga/sources':
-        specifier: workspace:*
-        version: link:../sources
 
   packages/policy:
     dependencies:

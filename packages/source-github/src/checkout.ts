@@ -1,0 +1,79 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdir, rename, rm, stat } from 'node:fs/promises'
+import { devNull } from 'node:os'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
+
+const exec = promisify(execFile)
+
+function hasClone(dir: string): Promise<boolean> {
+  return stat(join(dir, '.git')).then(() => true, () => false)
+}
+
+/** How deep a Work's clone goes: enough history to read recent changes, quick to fetch. */
+export const CHECKOUT_DEPTH = 50
+
+export interface CheckoutInput {
+  /** `owner/name`. */
+  repo: string
+  /** Where the clone goes; made if missing. A folder that already has a clone is kept as it is. */
+  dir: string
+  /** The branch the Work starts on. */
+  branch: string
+  /** The token to read the repository with; it is sent as a header and never written into the clone. */
+  token?: string
+  /** Where repositories are cloned from: `https://github.com` by default. */
+  cloneBase?: string
+}
+
+/**
+ * Clones a repository for a Work: shallow, on a new branch, with `origin`
+ * set to the plain address so the token stays out of `.git/config`. Answers
+ * whether it made the clone now (`false`: one was there already).
+ */
+export async function checkoutRepository(input: CheckoutInput): Promise<boolean> {
+  if (!/^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/u.test(input.repo)) throw new TypeError(`${input.repo} is not owner/name`)
+  if (!/^[\w./-]+$/u.test(input.branch) || input.branch.startsWith('-')) throw new TypeError(`${input.branch} is not a branch name`)
+  if (await hasClone(input.dir)) return false
+  const url = `${(input.cloneBase ?? 'https://github.com').replace(/\/+$/u, '')}/${input.repo}.git`
+  // Only the Source's token may reach the repository: no credential helper, askpass or config of
+  // the server's own user (they could clone what the Source's token cannot).
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull }
+  delete env.GIT_ASKPASS
+  delete env.SSH_ASKPASS
+  // Settings the server passes git through its environment (a proxy's CA) are kept; ours go after them.
+  const extra: Array<[string, string]> = [['credential.helper', '']]
+  // The token reaches git through its environment, never argv (which other users can read) or a file.
+  if (input.token) extra.push([`http.${url}.extraHeader`, `Authorization: Basic ${Buffer.from(`x-access-token:${input.token}`).toString('base64')}`])
+  const first = Number(process.env.GIT_CONFIG_COUNT) || 0
+  for (const [index, [key, value]] of extra.entries()) {
+    env[`GIT_CONFIG_KEY_${first + index}`] = key
+    env[`GIT_CONFIG_VALUE_${first + index}`] = value
+  }
+  env.GIT_CONFIG_COUNT = String(first + extra.length)
+  // Each attempt clones into its own folder, so two launches of one Work never undo each other.
+  const partial = `${input.dir}.partial-${randomUUID().slice(0, 8)}`
+  await mkdir(dirname(input.dir), { recursive: true })
+  try {
+    await exec('git', ['clone', '--quiet', '--depth', String(CHECKOUT_DEPTH), '--no-tags', url, partial], { env, timeout: 120_000, windowsHide: true })
+    await exec('git', ['checkout', '--quiet', '-b', input.branch], { cwd: partial, timeout: 30_000, windowsHide: true })
+    // A folder left without a clone (a clone that was removed) is ours to replace.
+    if (!await hasClone(input.dir)) await rm(input.dir, { recursive: true, force: true })
+    try {
+      await rename(partial, input.dir)
+    } catch (error) {
+      // Another launch finished first: its clone stands.
+      if (await hasClone(input.dir)) {
+        await rm(partial, { recursive: true, force: true })
+        return false
+      }
+      throw error
+    }
+  } catch (error) {
+    await rm(partial, { recursive: true, force: true })
+    // git prints the URL it failed on, never the header: the message is safe to show.
+    throw new Error(`could not clone ${input.repo}: ${error instanceof Error ? error.message.split('\n').slice(0, 3).join(' ') : String(error)}`, { cause: error })
+  }
+  return true
+}

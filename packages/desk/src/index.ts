@@ -804,6 +804,27 @@ export interface PolicyReplay {
   notReady: Array<{ ruleId: string; reason: string }>
 }
 
+/** The line a Work's thread brief starts with; also how a launch finds the thread again. */
+export function workMarker(workId: string): string {
+  return `[Desk work ${workId}]`
+}
+
+/** Whether a thread's goal is a Work's brief (see {@link workMarker}). */
+export function isWorkBrief(goal: string): boolean {
+  return /^\[Desk work [^\]\s]+\]/u.test(goal)
+}
+
+/**
+ * The acknowledgement already queued for a Work's newest message from
+ * outside, if there is one: each such message is acknowledged once. A new
+ * outside message is stamped after every ack of its Work, so an earlier ack
+ * never counts for it.
+ */
+export function ackOfNewest(work: Pick<Work, 'inputs'>, outbox: readonly OutboxMessage[]): OutboxMessage | undefined {
+  const newest = Math.max(0, ...work.inputs.filter(input => input.kind === 'signal').map(input => input.at))
+  return outbox.find(message => message.purpose === 'ack' && message.status !== 'dropped' && message.queuedAt >= newest)
+}
+
 /** The key every Desk effect uses: starts with the Desk, so two Desks never share one. */
 export function deskEffectKey(deskId: string, ...parts: readonly string[]): string {
   return [deskId, ...parts].join(':')
