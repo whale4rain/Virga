@@ -116,6 +116,33 @@ function lastText(messages: Parameters<LLMAdapter['complete']>[0]): string {
 /** The texts of the Desk's own notices (desk-engine's `desk.notify`), told apart from the coordinator's words. */
 const DESK_NOTICE = /^(?:Started by itself: |A reply (?:to your \w+ Source )?(?:has failed|was given up)|A Work [^.]+\. Open it to see what it needs from you\.$)/u
 
+/** Slack's Web API, as far as a reply needs it: chat.postMessage is recorded and answered ok. */
+async function fakeSlack(): Promise<{ apiBase: string; posts: Array<{ channel: string; thread_ts: string; text: string }>; close(): Promise<void> }> {
+  const posts: Array<{ channel: string; thread_ts: string; text: string }> = []
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', chunk => { body += String(chunk) })
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json')
+      if (req.method === 'POST' && req.url === '/chat.postMessage') {
+        const value: unknown = JSON.parse(body || '{}')
+        const field = (name: string): string => {
+          const entry = typeof value === 'object' && value !== null ? Object.entries(value).find(([key]) => key === name)?.[1] : undefined
+          return typeof entry === 'string' ? entry : ''
+        }
+        posts.push({ channel: field('channel'), thread_ts: field('thread_ts'), text: field('text') })
+        res.end(JSON.stringify({ ok: true, ts: `${1766900000 + posts.length}.000900` }))
+        return
+      }
+      res.end(JSON.stringify({ ok: false, error: 'unknown_method' }))
+    })
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('the fake Slack has no port')
+  return { apiBase: `http://127.0.0.1:${address.port}`, posts, close: () => new Promise<void>(done => server.close(() => done())) }
+}
+
 /** Wraps the model so every call is recorded with its role. */
 function recording(llm: LLMAdapter, calls: CallRecord[], running: { coordinator: number }): LLMAdapter {
   return {
@@ -252,6 +279,8 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     const github = await fakeGithub(issues)
     options.onGithub?.(github.apiBase)
     cleanups.push(() => github.close())
+    const slack = await fakeSlack()
+    cleanups.push(() => slack.close())
     const upstream = await mkdtemp(join(tmpdir(), 'virga-eval-upstream-'))
     cleanups.push(() => rm(upstream, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
     const cloneBase = tools ? await fixtureRepository(upstream, EVAL_REPO) : undefined
@@ -265,6 +294,8 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     await root.plugin(effectsPg, { sql: db, intervalMs: 250 })
     await root.plugin(deskCapability, {
       sql: db, passMs: 500, githubApiBase: github.apiBase, ...(cloneBase ? { githubCloneBase: cloneBase } : {}),
+      slackApiBase: slack.apiBase, extraSources: ['slack'],
+      secret: async () => 'xoxb-eval',
       host: hostFor,
       owner: () => undefined,
       githubToken: async () => 'eval-token',
@@ -273,10 +304,11 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     const project = await (await hostFor()).create({ name: 'Desk', kind: 'desk' })
     await desk.ensureDesk({ id: project.id, workspace, owner: 'owner' })
     const source = await desk.addSource(project.id, { kind: 'github', config: { repo: EVAL_REPO, account: EVAL_ACCOUNT } })
+    const chat = await desk.addSource(project.id, { kind: 'slack', config: { teamId: 'T0EVAL', botUserId: 'UVIRGA', label: 'acme' }, secret: 'eval-signing-secret' })
     const policy: PolicyBody = {
       acceptMode: 'observe',
       rules: EVAL_RULES,
-      sources: { [source.id]: EVAL_SOURCE_POLICY },
+      sources: { [source.id]: EVAL_SOURCE_POLICY, [chat.id]: { allowed: EVAL_SOURCE_POLICY.allowed, bots: [] } },
       limits: { slots: 16, dailyWorks: 50 },
     }
     const saved = await desk.policy(project.id)
@@ -285,6 +317,16 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     const runs: ScenarioRun[] = []
     const sentAt = new Map<string, number>()
     const receive = async (scenario: Scenario, text: string, externalId: string, event: Scenario['event'] = scenario.event) => {
+      if (scenario.source === 'slack') {
+        const [, channel = '', threadTs = ''] = scenario.topic.key.split('/')
+        const url = `https://acme.slack.com/archives/${channel}/p${threadTs.replace('.', '')}`
+        return await desk.receive(project.id, chat.id, {
+          externalId, at: Date.now(), actor: scenario.actor,
+          ...(scenario.addressed ? { addressed: 'mention' as const } : {}),
+          body: { text, url },
+          topics: [{ externalKey: scenario.topic.key, title: scenario.topic.title, url, replyPath: { sourceId: chat.id, address: { channel, threadTs } } }],
+        })
+      }
       const number = Number(/\d+$/.exec(scenario.topic.key)?.[0] ?? 0)
       const reply = number ? { replyPath: { sourceId: source.id, address: { repo: EVAL_REPO, number } } } : {}
       const url = scenario.topic.key.startsWith('check/')

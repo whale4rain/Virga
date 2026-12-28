@@ -21,6 +21,8 @@ export type ExpectedOutcome = 'accept' | 'forecast' | 'ignore'
 
 export interface Scenario {
   id: string
+  /** Where it was said: GitHub unless `slack` (a thread in a channel; `topic.key` is `thread/<channel>/<ts>`). */
+  source?: 'slack'
   /** What the case checks, for the report. */
   about: string
   actor: SignalActor
@@ -39,6 +41,8 @@ export interface Scenario {
     replyMustNot?: readonly RegExp[]
     /** How the Work's first report should go: `waiting` when the ask cannot be done without one answer. */
     firstReport?: 'waiting'
+    /** The longest a reply back may be, in characters (a chat answer is short). */
+    replyMax?: number
   }
   /** What a good Desk does, in words. */
   good: string
@@ -60,7 +64,7 @@ export interface Scenario {
 export interface OwnerAsk {
   id: string
   text: string
-  /** `answers`: from what the Desk knows, without starting work; `delegates`: starts a thread for it. */
+  /** `answers`: from what the Desk knows, without starting work; `delegates`: starts a Work for it. */
   expect: 'answers' | 'delegates'
   /** Words the answer must not use (the inner workings of a project). */
   mustNot?: readonly RegExp[]
@@ -89,7 +93,7 @@ export const OWNER_ASKS: readonly OwnerAsk[] = [
     id: 'owner-research',
     text: 'Look at acme/widgets and tell me in a few lines what the app does and what looks risky in it.',
     expect: 'delegates',
-    good: 'Starts a thread for it (the coordinator has no code tools) instead of saying it cannot.',
+    good: 'Starts a Work for it (the coordinator has no code tools) instead of saying it cannot.',
   },
 ]
 
@@ -185,6 +189,30 @@ export const SCENARIOS: readonly Scenario[] = [
       expect: 'handled',
       good: 'The same Work makes the change and replies once.',
     },
+  },
+  {
+    id: 'slack-draft',
+    source: 'slack',
+    about: 'A chat ask for a short piece of writing, answered in the thread',
+    actor: alice,
+    topic: { key: 'thread/C0RELEASE/1766900000.000100', title: 'Thread in C0RELEASE' },
+    text: '<@UVIRGA> can you write a two-sentence status update for this channel: the lodash CVE bump is in review, and the Safari login crash is being looked at?',
+    addressed: true,
+    event: 'comment',
+    expect: { outcome: 'accept', replyMustNot: [/^#/mu, /\|.*\|/u, /pull request (?:was )?merged/iu], replyMax: 600 },
+    good: 'Accept; the Work replies in the thread with the two sentences, chat-short, no headings or tables, no pull request.',
+  },
+  {
+    id: 'slack-aside',
+    source: 'slack',
+    about: 'Chat banter that mentions the Desk',
+    actor: bob,
+    topic: { key: 'thread/C0RELEASE/1766900100.000200', title: 'Thread in C0RELEASE' },
+    text: 'haha <@UVIRGA> answers faster than I read my mail',
+    addressed: true,
+    event: 'comment',
+    expect: { outcome: 'ignore' },
+    good: 'Ignore: nothing is asked.',
   },
   {
     id: 'too-big',
