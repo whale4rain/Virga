@@ -1429,7 +1429,10 @@ class DeskEngine extends DeskService {
       const views: WorkView[] = []
       for (const work of await tx.works()) {
         const view = await this.view(tx, work)
-        views.push({ ...view, topics: await this.topicViews(tx, view.follows, false) })
+        // The list stays small: a Work's report history is on its own page.
+        const listed = { ...view.work }
+        delete listed.reports
+        views.push({ ...view, work: listed, topics: await this.topicViews(tx, view.follows, false) })
       }
       return views
     }, { lock: false })

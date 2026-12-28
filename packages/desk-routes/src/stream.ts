@@ -11,6 +11,8 @@ export interface StreamClient {
   write(chunk: string): unknown
   end(): unknown
   on(event: 'close', listener: () => void): unknown
+  /** The client is gone (it may hang up before the stream opens). */
+  readonly destroyed: boolean
 }
 
 interface Watched {
@@ -48,7 +50,15 @@ export class DeskStreams {
 
   /** Opens a stream on `res`; it ends when the client goes or {@link close} runs. */
   async open(deskId: string, res: StreamClient): Promise<void> {
+    // Heard from the start: a client that hangs up while the revision is read must not stay watched.
+    let gone = res.destroyed
+    res.on('close', () => {
+      gone = true
+      this.leave(deskId, res)
+    })
+    if (gone) return
     const revision = await this.desk.revision(deskId)
+    if (gone || res.destroyed) return
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache, no-transform',
@@ -57,7 +67,6 @@ export class DeskStreams {
     })
     // A dropped stream comes back in 2 s (the browser's EventSource reconnects by itself).
     res.write('retry: 2000\n\n')
-    frame(res, { revision })
     let watched = this.desks.get(deskId)
     if (!watched) {
       const timer = setInterval(() => { void this.poll(deskId) }, this.pollMs)
@@ -65,9 +74,10 @@ export class DeskStreams {
       watched = { clients: new Set(), sent: revision, timer }
       this.desks.set(deskId, watched)
     }
+    // A write sent to the other screens while this one read its revision is not missed.
     watched.sent = Math.max(watched.sent, revision)
+    frame(res, { revision: watched.sent })
     watched.clients.add(res)
-    res.on('close', () => this.leave(deskId, res))
   }
 
   private leave(deskId: string, res: StreamClient): void {

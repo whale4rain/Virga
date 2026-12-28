@@ -143,12 +143,13 @@ class PgDeskTx implements DeskTx {
   }
 
   async insertSignal(signal: Signal): Promise<boolean> {
-    this.touched.add('signals')
     const rows = await this.rows(
       `insert into desk_signal (id, desk_id, source_id, external_id, at, data) values ($1, $2, $3, $4, $5, $6)
        on conflict (desk_id, source_id, external_id) do nothing returning id`,
       [signal.id, this.deskId, signal.sourceId, signal.externalId, iso(signal.at), signal],
     )
+    // A redelivered webhook stores nothing and changes nothing a screen shows.
+    if (rows.length > 0) this.touched.add('signals')
     return rows.length > 0
   }
 

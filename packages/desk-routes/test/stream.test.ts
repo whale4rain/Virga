@@ -9,11 +9,12 @@ function response() {
   const written: string[] = []
   let ended = false
   const res = {
+    destroyed: false,
     emit: (event: string) => emitter.emit(event),
     on: (event: 'close', listener: () => void) => emitter.on(event, listener),
     writeHead: () => undefined,
     write: (chunk: string) => { written.push(chunk); return true },
-    end: () => { ended = true; emitter.emit('close') },
+    end: () => { ended = true; res.destroyed = true; emitter.emit('close') },
   }
   const frames = () => written.filter(chunk => chunk.startsWith('event: desk')).map(chunk => JSON.parse(chunk.split('data: ')[1] ?? '{}') as unknown)
   return { res, frames, ended: () => ended }
@@ -67,4 +68,23 @@ it('stops polling a Desk when its last screen goes, and ends every stream on clo
   expect(b.ended()).toBe(true)
   expect(streams.size).toBe(0)
   expect(desk.listeners.size).toBe(0)
+})
+
+it('does not keep a client that hung up before its stream opened', async () => {
+  const desk = fakeDesk()
+  let release: () => void = () => undefined
+  const slow = { ...desk.service, revision: () => new Promise<number>(done => { release = () => done(2) }) }
+  const streams = new DeskStreams(slow, 10)
+  const gone = response()
+  const opening = streams.open('d1', gone.res)
+  gone.res.destroyed = true
+  gone.res.emit('close')
+  release()
+  await opening
+  expect(streams.size).toBe(0)
+  const late = response()
+  late.res.destroyed = true
+  await streams.open('d1', late.res)
+  expect(streams.size).toBe(0)
+  streams.close()
 })

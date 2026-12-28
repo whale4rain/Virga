@@ -478,8 +478,10 @@ export const REPORT_HISTORY = 50
 
 /** Sets a Work's latest report and adds it to its history. */
 export function recordReport(work: Work, report: Report): void {
+  // A Work from before history was kept starts it with the report it had.
+  const earlier = work.reports ?? (work.latestReport ? [work.latestReport] : [])
   work.latestReport = report
-  work.reports = [...(work.reports ?? []), report].slice(-REPORT_HISTORY)
+  work.reports = [...earlier, report].slice(-REPORT_HISTORY)
 }
 
 export type WorkEndOutcome = 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'

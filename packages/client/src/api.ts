@@ -106,8 +106,9 @@ export function createDeskClient(options: DeskClientOptions = {}) {
         }
         if (signal.aborted) return
         await new Promise<void>(done => {
-          const timer = setTimeout(done, retryMs)
-          signal.addEventListener('abort', () => { clearTimeout(timer); done() }, { once: true })
+          const stop = () => { clearTimeout(timer); done() }
+          const timer = setTimeout(() => { signal.removeEventListener('abort', stop); done() }, retryMs)
+          signal.addEventListener('abort', stop, { once: true })
         })
       }
     },
@@ -135,13 +136,18 @@ export async function readDeskFrames(body: ReadableStream<Uint8Array>, onChange:
     const change = deskChange(data)
     if (change) onChange(change)
   }
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const frames = buffer.split(/\r?\n\r?\n/u)
-    buffer = frames.pop() ?? ''
-    for (const frame of frames) take(frame)
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const frames = buffer.split(/\r?\n\r?\n/u)
+      buffer = frames.pop() ?? ''
+      for (const frame of frames) take(frame)
+    }
+  } finally {
+    // A listener that throws closes this connection before the next one opens.
+    await reader.cancel().catch(() => undefined)
   }
 }
 
