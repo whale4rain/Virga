@@ -65,8 +65,9 @@ export function workTools(deskOf: () => DeskService) {
     name: 'desk-work-tools',
     instructions: (record: { kind?: string }) => record.kind === 'desk' ? { thread: DESK_WORK_INSTRUCTIONS } : undefined,
     // A Work's result reaches the person on the Desk screen; its thread's
-    // reports only join the coordinator's context and never start a turn.
-    quietReports: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal),
+    // reports never start a coordinator turn
+    // and never join its context: desk_read shows the Works when the person asks.
+    quietReports: (record: { kind?: string }, thread: { goal: string }): 'unread' | false => record.kind === 'desk' && isWorkBrief(thread.goal) ? 'unread' : false,
     // A Work talks only through the Desk's tools: the project's coordination tools would only grow each request.
     hiddenTools: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal) ? WORK_HIDDEN_TOOLS : undefined,
     apply(ctx: Context, project: DeskProjectTarget): void {
