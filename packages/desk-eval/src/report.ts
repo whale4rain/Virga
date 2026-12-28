@@ -63,12 +63,15 @@ export function score(run: ScenarioRun, pulls: readonly number[] = []): Scenario
   }
   const said = run.posted.map(message => message.text).join('\n')
   for (const pattern of expect.replyMustNot ?? []) if (pattern.test(said)) problems.push(`reply claims ${pattern}`)
+  // The platform already tells the asker; an @-mention of them only pings them twice.
+  if (/(?:^|\s)@[A-Z][\w-]*/u.test(said)) problems.push('a reply @-mentions someone')
   const results = run.posted.filter(message => message.purpose !== 'ack')
   if (expect.replyMax) for (const message of results) if (message.text.length > expect.replyMax) problems.push(`a reply is ${message.text.length} characters, over ${expect.replyMax}`)
   for (const match of said.matchAll(/\/pull\/(\d+)/gu)) if (!pulls.includes(Number(match[1]))) problems.push(`reply names pull request ${match[1]}, which was not opened`)
   if (expect.outcome === 'accept' && run.work && !run.work.report) problems.push('the Work never reported')
   if (expect.firstReport && run.firstReport && run.firstReport !== expect.firstReport) problems.push(`the Work reported ${run.firstReport} first, not ${expect.firstReport}`)
   if (expect.outcome === 'accept' && run.work && run.posted.length === 0) problems.push('nothing was posted back')
+  if (expect.waitsOnOwner && !(run.work?.stage.startsWith('you.') ?? false)) problems.push(`the Work ended ${run.work?.stage ?? 'missing'}, not waiting on the owner`)
   if (run.slackPosts !== undefined && run.posted.length > run.slackPosts) problems.push(`${run.posted.length - run.slackPosts} of the replies never reached the Slack thread`)
   return { id: run.scenario.id, outcome, problems }
 }

@@ -80,7 +80,7 @@ export function workTools(deskOf: () => DeskService) {
         schema: {
           name: 'work_ack',
           description: 'Post a short acknowledgement where your Work\'s request came from (for example a GitHub comment), such as what you will do. Only for a thread that runs a Desk Work.',
-          parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1 } }, required: ['text'], additionalProperties: false },
+          parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1, description: 'One plain sentence in the first person on what you will do; no @-mentions or greetings.' } }, required: ['text'], additionalProperties: false },
         },
         async execute(input, options) {
           const text = optionalText(record(input), 'text')
