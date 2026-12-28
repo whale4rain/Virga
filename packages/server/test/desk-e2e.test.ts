@@ -76,6 +76,8 @@ const scripted: LLMAdapter = {
 
 /** A server as `tnega server start` composes it: sign-in, the control loop and the Desk on one database. */
 async function server() {
+  // The Desk folders' remembered secrets, as the server's vault keeps them.
+  const vault = new Map<string, string>()
   const github = await mockGithub()
   cleanups.push(() => github.close())
   const membersRoot = await mkdtemp(join(tmpdir(), 'tnega-desk-members-'))
@@ -113,6 +115,9 @@ async function server() {
       return principal ? { accountId: principal.accountId, workspace: join(membersRoot, principal.login) } : undefined
     },
     githubToken: async () => 'gh-token',
+    secret: async (workspace: string, name: string) => vault.get(`${workspace}\0${name}`),
+    rememberSecret: async (workspace: string, name: string, value: string) => { vault.set(`${workspace}\0${name}`, value) },
+    forgetSecret: async (workspace: string, name: string) => vault.delete(`${workspace}\0${name}`),
     findAccount: async (loginOrId: string) => {
       const account = await root.get('accounts').findAccount(loginOrId)
       return account ? { id: account.id, name: account.name, disabled: account.disabled } : undefined
@@ -139,7 +144,7 @@ async function server() {
     const body = await reply.json() as { token: string }
     return body.token
   }
-  return { root, url, github, signIn, hostFor, membersRoot }
+  return { root, url, github, signIn, hostFor, membersRoot, vault }
 }
 
 it('hears a GitHub mention, runs it as a Work in a thread, and replies on the issue', async () => {
@@ -451,4 +456,26 @@ it('streams a frame to an open Desk screen when its Desk changes, and only to th
 
   // Stopping the server ends the streams instead of holding shutdown open.
   await root.fiber.dispose()
+})
+
+it('keeps a key the owner types for a Source in their Desk folder, and never shows it back', async () => {
+  const { url, signIn, vault, membersRoot } = await server()
+  const kai = await signIn('kai-keys', 'member')
+  const as = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
+  const list = async () => (await (await fetch(`${url}/api/desk/keys`, { headers: as(kai) })).json() as { keys: Array<{ name: string; saved: boolean }> }).keys
+  expect(await list()).toEqual([expect.objectContaining({ name: 'GITHUB_TOKEN', saved: false, kinds: ['github'] })])
+  const put = (name: string, body: unknown) => fetch(`${url}/api/desk/keys/${name}`, { method: 'PUT', headers: as(kai), body: JSON.stringify(body) })
+  expect((await put('GITHUB_TOKEN', { value: '  ' })).status).toBe(400)
+  expect((await put('GITHUB_TOKEN', { value: 'a\nb' })).status).toBe(400)
+  // Only keys a Source on this server uses: Slack is not on here.
+  expect((await put('SLACK_BOT_TOKEN', { value: 'xoxb-1' })).status).toBe(404)
+  expect((await put('PATH', { value: '/bin' })).status).toBe(404)
+  expect((await put('GITHUB_TOKEN', { value: ' ghp_secret ' })).status).toBe(200)
+  expect(vault.get(`${join(membersRoot, 'kai-keys')}\0GITHUB_TOKEN`)).toBe('ghp_secret')
+  const shown = await fetch(`${url}/api/desk/keys`, { headers: as(kai) }).then(response => response.text())
+  expect(shown).not.toContain('ghp_secret')
+  expect(await list()).toEqual([expect.objectContaining({ name: 'GITHUB_TOKEN', saved: true })])
+  expect(await fetch(`${url}/api/desk/keys/GITHUB_TOKEN`, { method: 'DELETE', headers: as(kai) }).then(response => response.json())).toEqual({ ok: true })
+  expect(await list()).toEqual([expect.objectContaining({ saved: false })])
+  expect((await fetch(`${url}/api/desk/keys`)).status).toBe(401)
 })

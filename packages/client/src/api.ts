@@ -2,7 +2,7 @@ import { ApiError, errorFrom } from '@tnega/client/api'
 import { TNEGA_PROTOCOL } from '@tnega/client/types'
 import { conversationFromSnapshot, parseFrame, type ConversationState } from './conversation.js'
 import { DESK_AREAS, type DeskArea, type DeskChange } from './desk.js'
-import type { DeskMember, DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+import type { DeskKey, DeskMember, DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 
 export { ApiError }
 
@@ -69,6 +69,11 @@ export function createDeskClient(options: DeskClientOptions = {}) {
     /** What a draft Policy would have changed on recorded messages (default: the last week); nothing is saved. */
     deskReplayPolicy: (policy: DeskPolicy['body'], since?: number) =>
       call<{ replay: DeskPolicyReplay }>(desk('/policy/replay'), { method: 'POST', body: { policy, ...(since !== undefined ? { since } : {}) } }),
+    /** The keys this server's Sources use, and whether each is saved in the Desk's folder (the owner). */
+    deskKeys: (signal?: AbortSignal) => call<{ keys: DeskKey[] }>(desk('/keys'), { signal }),
+    /** Keep a key the owner typed (`GITHUB_TOKEN`, `SLACK_BOT_TOKEN`, …); it is never shown back. */
+    deskSaveKey: (name: string, value: string) => call<{ ok: true }>(desk(`/keys/${id(name)}`), { method: 'PUT', body: { value } }),
+    deskForgetKey: (name: string) => call<{ ok: boolean }>(desk(`/keys/${id(name)}`), { method: 'DELETE' }),
     /** Messages for you from people who may not ask tnega. */
     deskRelays: (signal?: AbortSignal) => call<{ relays: DeskRelay[] }>(desk('/relays'), { signal }),
     /** Do it and reply (tnega takes it as your request), just reply with `text`, or ignore it. */

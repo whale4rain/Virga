@@ -33,6 +33,8 @@ function fakeHost(overrides: Partial<ServerExtensionHost> = {}, settings: Record
     projectHost: () => Promise.reject(new Error('no project host in this test')) as Promise<ProjectHost>,
     member: () => undefined,
     secret: async () => undefined,
+    rememberSecret: async () => undefined,
+    forgetSecret: async () => false,
     setting: name => settings[name],
     addProjectExtensions: extensions => {
       added.push(...extensions)

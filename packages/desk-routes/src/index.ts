@@ -39,6 +39,9 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   (`{ name, accounts: [{ sourceId, actorId }] }`), `PUT` / `DELETE /api/desk/contacts/<id>`.
  * - `GET /api/desk/memory?subject=<subject>` (all without one), `POST /api/desk/memory`
  *   (`{ subject, text }`, the owner's note), `DELETE /api/desk/memory/<id>`.
+ * - `GET /api/desk/keys` (the owner): the keys this server's Sources use and
+ *   whether each is saved, never a value; `PUT /api/desk/keys/<NAME>` (`{ value }`)
+ *   keeps one in the Desk folder's secrets, `DELETE` forgets it.
  * - `GET /api/desk/stream` (`?desk=<id>` for a shared one): Server-Sent Events,
  *   `event: desk` with `{ revision, areas? }` whenever the Desk changes, so a
  *   screen refetches what changed instead of polling. See `stream.ts`.
@@ -81,6 +84,15 @@ export interface DeskRoutesConfig {
    * can use it. Absent: everyone who reaches the routes.
    */
   available?(req: IncomingMessage): boolean
+  /**
+   * The keys the Desk's Sources use, kept in its folder's remembered secrets.
+   * Values go in and never come out: the list says only whether one is saved.
+   */
+  keys?: {
+    list(deskId: string): Promise<Array<{ name: string; title: string; kinds: string[]; saved: boolean }>>
+    set(deskId: string, name: string, value: string): Promise<void>
+    forget(deskId: string, name: string): Promise<boolean>
+  }
   /** How often `GET /api/desk/stream` looks for writes made on other servers; default 3 s. */
   streamPollMs?: number
 }
@@ -131,6 +143,7 @@ const RELAYS = '/api/desk/relays/'
 const CONTACTS = '/api/desk/contacts/'
 const MEMORY = '/api/desk/memory/'
 const MEMBERS = '/api/desk/members/'
+const KEYS = '/api/desk/keys/'
 
 /** `<prefix><id>` or `<prefix><id>/<action>`; ids are opaque and never hold a slash. */
 function pathParts(pathname: string, prefix: string): { id: string; action?: string } {
@@ -351,6 +364,29 @@ export const deskRoutes = {
       await desk.forget(deskId, id)
       sendJson(res, 200, { ok: true })
     })
+    const keys = config.keys
+    if (keys) {
+      handle('GET', '/api/desk/keys', 'exact', async (req, res) => {
+        sendJson(res, 200, { keys: await keys.list(await signedIn(req, 'owner')) })
+      })
+      handle('PUT', KEYS, 'prefix', async (req, res, url) => {
+        const deskId = await signedIn(req, 'owner')
+        const { id, action } = pathParts(url.pathname, KEYS)
+        if (action) throw new HttpError(404, 'not found')
+        const body = await readJsonBody(req, 16 * 1024)
+        const value = typeof body.value === 'string' ? body.value.trim() : ''
+        if (!value) throw new HttpError(400, 'value must be the key')
+        if (/[\r\n]/u.test(value)) throw new HttpError(400, 'a key is one line')
+        await keys.set(deskId, id, value)
+        sendJson(res, 200, { ok: true })
+      })
+      handle('DELETE', KEYS, 'prefix', async (req, res, url) => {
+        const deskId = await signedIn(req, 'owner')
+        const { id, action } = pathParts(url.pathname, KEYS)
+        if (action) throw new HttpError(404, 'not found')
+        sendJson(res, 200, { ok: await keys.forget(deskId, id) })
+      })
+    }
     const streams = new DeskStreams(desk, config.streamPollMs)
     ctx.fiber.effect(() => () => streams.close(), 'desk streams')
     handle('GET', '/api/desk/stream', 'exact', async (req, res, url) => {
