@@ -93,6 +93,11 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 - **People**: people you know first, sharing the Desk last.
 - A Work says when a reply on its thread is not getting through, or was given up.
 
+## Stop in plain view
+
+While a Work runs, **Stop** sits at the end of its state line (it still asks first), as on other
+agent task pages; once it waits or ends, Stop and Run again live in the `…` menu.
+
 ## Screen readers
 
 - axe finds nothing on any page or scene, light or dark, phone or wide (hash links read as skip

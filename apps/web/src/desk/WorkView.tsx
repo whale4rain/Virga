@@ -122,7 +122,7 @@ export function useWorkDetail(workId: string, now: number) {
 /**
  * One Work on the panel (desk.md, "One Work"): its state, its question with
  * an answer field, what it is doing, its pull requests, where it came from
- * and what was said since. Stop and Run again wait under the `…` menu.
+ * and what was said since. Stop sits beside its state while it runs; otherwise Stop and Run again wait under the `…` menu.
  */
 export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const { detail, missing, error: loadError, load } = useWorkDetail(workId, data.now)
@@ -175,15 +175,13 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const threadId = detail.assignment?.threadId
   const steps = threadId ? data.conversation.state?.threads[threadId]?.checklist : undefined
 
+  const stop = async () => {
+    if (await confirmDialog({ title: 'Stop this work?', message: 'Its thread stops now. You can run it again later.', confirmLabel: 'Stop', danger: true })) await act(() => api.deskStopWork(workId))
+  }
   const menu: MenuEntry[] = []
   if (canRetry) menu.push({ kind: 'item', label: 'Run again', onSelect: () => void act(() => api.deskRetryWork(workId)) })
-  if (!ended) {
-    menu.push({
-      kind: 'item', label: 'Stop this work', danger: true, onSelect: () => void (async () => {
-        if (await confirmDialog({ title: 'Stop this work?', message: 'Its thread stops now. You can run it again later.', confirmLabel: 'Stop', danger: true })) await act(() => api.deskStopWork(workId))
-      })(),
-    })
-  }
+  // While it runs, Stop is in plain view beside its state (desk.md, "Work"); otherwise it waits in the menu.
+  if (!ended && kind !== 'working') menu.push({ kind: 'item', label: 'Stop this work', danger: true, onSelect: () => void stop() })
   if (where?.url) menu.push({ kind: 'item', label: `Open ${topicLabel(where)}`, onSelect: () => window.open(where.url, '_blank', 'noopener') })
 
   const send = async () => {
@@ -204,6 +202,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           <span>{stageLabel(detail)}</span>
           <span className="d-dot-sep" aria-hidden>·</span>
           <span>{askedInDesk(detail) ? originLine(detail) : <>{askerName(detail)} on {where?.url ? <a href={where.url} target="_blank" rel="noreferrer">{topicLabel(where)}</a> : topicLabel(where)}</>}</span>
+          {!ended && kind === 'working' && <button type="button" className="d-btn quiet small d-work-stop" disabled={busy} onClick={() => void stop()}>Stop</button>}
         </p>
       </header>
 

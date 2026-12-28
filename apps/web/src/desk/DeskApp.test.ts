@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DeskForecast, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { HostContext, type Host } from '../lib/host'
+import { ConfirmHost } from '../lib/dialogs'
 import { DeskApp } from './DeskApp'
 import type { DeskRoute } from './model'
 
@@ -308,4 +309,20 @@ it('finds a work by its title once the list is long', async () => {
   const panel = within(screen.getByRole('complementary', { name: 'Work' }))
   expect(panel.getByText('Rotate the deploy key')).toBeTruthy()
   expect(panel.queryByText('Bump package 4')).toBeNull()
+})
+
+it('keeps Stop in plain view while a work runs, and asks before stopping', async () => {
+  const { ask, ...rest } = asking.work
+  expect(ask).toBeTruthy()
+  const running: DeskWorkDetail = { ...asking, stage: 'tnega.working', group: 'tnega', topics: asking.topics ?? [], work: rest }
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [running] })
+  vi.spyOn(api, 'deskWork').mockResolvedValue({ work: running })
+  const stop = vi.spyOn(api, 'deskStopWork').mockResolvedValue({ work: running })
+  render(createElement(ConfirmHost))
+  show({ page: 'work', workId: 'w1' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+  const dialog = (await screen.findByText('Stop this work?')).parentElement
+  expect(dialog?.tagName).toBe('DIALOG')
+  if (dialog) fireEvent.click(within(dialog).getByText('Stop', { selector: 'button' }))
+  await waitFor(() => expect(stop).toHaveBeenCalledWith('w1'))
 })

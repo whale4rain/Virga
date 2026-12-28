@@ -55,6 +55,7 @@
 .d-work-state { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--d-text-sm); color: var(--d-text-2); }
 .d-work-state.yours > span:nth-child(2) { color: var(--d-attention); font-weight: 500; }
 .d-work-state .d-signal-time { display: none; }
+.d-work-state .d-work-stop { margin-left: auto; }
 .d-dot-sep { color: var(--d-text-3); }
 
 .d-section { display: flex; flex-direction: column; gap: 10px; }
