@@ -235,17 +235,22 @@ class DeskThreads {
     }
   }
 
-  async notify(deskId: string, key: string, text: string): Promise<void> {
+  /**
+   * A notice for the owner in the Desk's conversation. It comes from the Desk, not the coordinator,
+   * and names the thread of the Work it is about, so the screen can link it.
+   */
+  async notify(deskId: string, key: string, text: string, workId?: string): Promise<void> {
     const project = await this.project(deskId)
     if (!project) return
-    const coordinator = agentAddress(project.record.coordinatorId)
+    const threadId = workId ? (await this.ctx.get('desk').work(deskId, workId))?.assignment?.threadId : undefined
     await project.box.send({
       messageId: messageId('notify', key),
-      sender: coordinator,
+      sender: agentAddress(DESK_SENDER),
       recipients: [USER_ADDRESS],
       placement: { kind: 'main' },
       kind: 'agent-reply',
       text,
+      ...(threadId ? { threadId } : {}),
     })
   }
 
@@ -455,7 +460,8 @@ export const deskThreads = {
         await adapter.meter(text(effect.payload, 'deskId'), text(effect.payload, 'workId'), text(effect.payload, 'assignmentId'))
       }),
       effects.handle(DESK_EFFECTS.notify, async effect => {
-        await adapter.notify(text(effect.payload, 'deskId'), effect.key, text(effect.payload, 'text'))
+        const workId = effect.payload.workId
+        await adapter.notify(text(effect.payload, 'deskId'), effect.key, text(effect.payload, 'text'), typeof workId === 'string' && workId ? workId : undefined)
       }),
       effects.handle(DESK_EFFECTS.candidate, async effect => {
         await adapter.candidate(text(effect.payload, 'deskId'), text(effect.payload, 'assessmentId'))

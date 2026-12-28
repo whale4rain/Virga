@@ -138,11 +138,16 @@ it('ends the meter of an Assignment that is no longer running', async () => {
   expect(await effects.schedules(DESK_METER)).toEqual([])
 })
 
-it('tells the owner in the Desk conversation, once per effect', async () => {
-  const { effects, sent } = await setup()
+it('tells the owner in the Desk conversation as the Desk, once per effect, naming the Work\'s thread', async () => {
+  const { ctx, effects, sent } = await setup()
   await effects.enqueue({ kind: DESK_EFFECTS.notify, key: 'desk-1:notify:work-9', payload: { deskId: 'desk-1', text: 'Started by itself: "Fix CI".' } })
   await effects.tick()
-  expect(sent).toEqual([expect.objectContaining({ sender: { kind: 'agent', id: 'coord' }, recipients: [{ kind: 'user', id: 'user' }], placement: { kind: 'main' }, kind: 'agent-reply', text: 'Started by itself: "Fix CI".' })])
+  expect(sent).toEqual([expect.objectContaining({ sender: { kind: 'agent', id: 'desk' }, recipients: [{ kind: 'user', id: 'user' }], placement: { kind: 'main' }, kind: 'agent-reply', text: 'Started by itself: "Fix CI".' })])
+  expect(sent[0]).not.toHaveProperty('threadId')
+  const { workId } = await running(ctx)
+  await effects.enqueue({ kind: DESK_EFFECTS.notify, key: 'desk-1:notify:reply', payload: { deskId: 'desk-1', workId, text: 'A reply has failed 3 times.' } })
+  await effects.tick()
+  expect(sent.at(-1)).toMatchObject({ sender: { kind: 'agent', id: 'desk' }, kind: 'agent-reply', threadId: 'thread-1' })
 })
 
 it('records a run that stopped without a report, once, and tells the person', async () => {
