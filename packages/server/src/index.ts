@@ -9,6 +9,7 @@ import { virgaWeb } from './web.js'
 
 export * from './capability.js'
 export * from './web.js'
+export * from './health.js'
 
 const SOURCE_TITLES: Record<DeskExtraSource, string> = { slack: 'Slack', feishu: 'Feishu', lark: 'Lark', mail: 'Mail', calendar: 'Calendar' }
 
@@ -70,6 +71,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         console.warn(`[virga] the Desk is off: ${missing}`)
         return
       }
+      const publicUrl = host.setting('TNEGA_PUBLIC_URL')
       const githubApiBase = options.githubApiBase ?? githubApiFrom(host.setting('VIRGA_GITHUB_API'))
       const extraSources = deskSourcesFrom(host.setting('VIRGA_SOURCES') ?? host.setting('TNEGA_DESK_SOURCES'))
       // Before the engine starts: a Desk effect from before a restart may make a Project host at once.
@@ -92,6 +94,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         rememberSecret: (workspace: string, name: string, value: string) => host.rememberSecret(workspace, name, value),
         forgetSecret: (workspace: string, name: string) => host.forgetSecret(workspace, name),
         extraSources,
+        ...(publicUrl ? { publicUrl } : {}),
       }
       await ctx.plugin(deskCapability, spec)
       const webRoot = options.webRoot ?? defaultWebRoot()

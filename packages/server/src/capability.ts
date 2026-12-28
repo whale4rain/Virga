@@ -16,6 +16,7 @@ import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
+import { deskHealth } from './health.js'
 import { deskRouteTools } from '@virga/tool-desk-route'
 import { workTools } from '@virga/tool-work'
 
@@ -78,6 +79,15 @@ export interface DeskCapabilitySpec {
   /** Remembers a key the owner typed on the Desk screen in the Desk's folder; absent, keys are set elsewhere only. */
   rememberSecret?(workspace: string, name: string, value: string): Promise<void>
   forgetSecret?(workspace: string, name: string): Promise<boolean>
+  /** The server's public URL (`TNEGA_PUBLIC_URL`): whether platforms can reach its webhooks. */
+  publicUrl?: string
+}
+
+/** The keys a Source needs to work: the kind's, and Socket Mode's app token. */
+export function keysFor(source: SourceRecord): string[] {
+  const names = DESK_KEYS.filter(key => key.kinds.includes(source.kind) && key.name !== SLACK_APP_TOKEN_SECRET).map(key => key.name)
+  if (source.kind === 'slack' && source.config.connection === 'socket') names.push(SLACK_APP_TOKEN_SECRET)
+  return names
 }
 
 /** The keys a Desk's Sources write or listen with, and the Source kinds each is for. */
@@ -187,6 +197,13 @@ export const deskCapability: Plugin = {
         return out
       },
       ...(spec.findAccount ? { findAccount: spec.findAccount } : {}),
+      ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
+      health: (deskId: string) => deskHealth(ctx, deskId, {
+        host: spec.host,
+        secret: async (workspace: string, name: string) => name === GITHUB_TOKEN_SECRET ? await spec.githubToken(workspace) : await spec.secret?.(workspace, name),
+        keyFor: keysFor,
+        ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
+      }),
       ...(spec.rememberSecret && spec.forgetSecret && spec.secret ? { keys: deskKeys(ctx, spec.secret, spec.rememberSecret, spec.forgetSecret) } : {}),
     })
   },

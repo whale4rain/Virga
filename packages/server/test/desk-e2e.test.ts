@@ -478,4 +478,14 @@ it('keeps a key the owner types for a Source in their Desk folder, and never sho
   expect(await fetch(`${url}/api/desk/keys/GITHUB_TOKEN`, { method: 'DELETE', headers: as(kai) }).then(response => response.json())).toEqual({ ok: true })
   expect(await list()).toEqual([expect.objectContaining({ saved: false })])
   expect((await fetch(`${url}/api/desk/keys`)).status).toBe(401)
+
+  // The health list names what keeps the Desk from working.
+  const health = async () => await (await fetch(`${url}/api/desk/health`, { headers: as(kai) })).json() as { ok: boolean; checks: Array<{ id: string; ok: boolean; title: string }> }
+  expect(await health()).toMatchObject({ ok: false, checks: expect.arrayContaining([expect.objectContaining({ id: 'sources', ok: false })]) })
+  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(kai), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/keys', account: 'tnega-bot' } }) })
+  const { source } = await added.json() as { source: { id: string } }
+  const checks = (await health()).checks
+  expect(checks.find(check => check.id === `reach:${source.id}`)).toMatchObject({ ok: false, title: 'acme/keys cannot reach this server' })
+  expect(checks.find(check => check.id === 'model')).toMatchObject({ ok: true })
+  expect(checks.find(check => check.id === 'replies')).toMatchObject({ ok: true })
 })

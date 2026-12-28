@@ -140,6 +140,16 @@ export interface DeskReply {
   queuedAt: number
 }
 
+/** One line of `GET /api/desk/health`: what keeps the Desk from working, and what to do. */
+export interface DeskCheck {
+  id: string
+  ok: boolean
+  title: string
+  detail?: string
+  fix?: string
+  sourceId?: string
+}
+
 /** A key a Source writes or listens with (`GET /api/desk/keys`): whether it is saved, never its value. */
 export interface DeskKey {
   name: string
@@ -156,6 +166,8 @@ export interface DeskSource {
   enabled: boolean
   createdAt: number
   hookPath?: string
+  /** The whole webhook address, when the server knows its public URL. */
+  hookUrl?: string
 }
 
 export interface DeskPolicy {
