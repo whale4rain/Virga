@@ -38,6 +38,8 @@ beforeEach(() => {
   vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [asking] })
   vi.spyOn(api, 'deskForecast').mockResolvedValue(forecast)
   vi.spyOn(api, 'deskRelays').mockResolvedValue({ relays: [] })
+  vi.spyOn(api, 'deskConversation').mockResolvedValue({ coordinatorId: 'coord', cursor: 0, messages: [], threads: {}, decisions: [], thinking: false, live: '' })
+  vi.spyOn(api, 'followDeskConversation').mockReturnValue(() => undefined)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -54,7 +56,7 @@ it('shows what needs you in the conversation and the Work panel, and asks tnega'
   fireEvent.change(screen.getByRole('textbox', { name: 'Ask tnega' }), { target: { value: 'Upgrade the docs build to Node 24' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await waitFor(() => expect(send).toHaveBeenCalledWith('/srv/members/mia', 'desk-1', 'Upgrade the docs build to Node 24'))
-  expect(await screen.findByText(/tnega answers here/)).toBeTruthy()
+  expect(await screen.findByText('Upgrade the docs build to Node 24')).toBeTruthy()
 })
 
 it('answers a Work\'s question on the panel, and talks to the open Work from the composer', async () => {

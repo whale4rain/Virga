@@ -1,0 +1,113 @@
+import { useState } from 'react'
+import { conversationItems, type ConversationDecision, type ConversationState } from '@virga/client/conversation'
+import type { DeskWorkView } from '@virga/client/desk'
+import { deskWorkTouched } from '@virga/client/desk'
+import { Markdown } from '../ui/Markdown'
+import { Bead, Signal } from '../ui/Signal'
+import { deskHash, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, askerName } from './model'
+
+function dayOf(at: number, now: number): string {
+  const day = new Date(at)
+  const today = new Date(now)
+  const start = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const days = Math.round((start(today) - start(day)) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return day.toLocaleDateString('en-US', { weekday: 'long' })
+  return day.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+}
+
+function clock(at: number): string {
+  return new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+}
+
+/** Where a Work came from, in a few words: "You asked", "Dana on #infra", "A rule, on pull request #224". */
+function fromLine(view: DeskWorkView): string {
+  const where = topicLabel(originTopic(view))
+  if (view.work.mandate.strength === 'inferred') return `A rule took it on · ${where}`
+  return `${askerName(view)} on ${where}`
+}
+
+/** A Work where it started (desk.md: "a Work chip"): signal, title, one grey line, and it opens on the panel. */
+export function WorkChip({ view, now }: { view: DeskWorkView; now: number }) {
+  const kind = signalOf(view)
+  return (
+    <a className={`d-chip${kind === 'you' ? ' yours' : ''}`} href={deskHash({ page: 'work', workId: view.work.id })} aria-label={`${view.work.title}, ${stageLabel(view)}. Open`}>
+      <span className="d-chip-text">
+        <span className="d-chip-title">{view.work.title}</span>
+        <span className="d-chip-line">{view.stage === 'tnega.working' || view.stage === 'you.answer' || view.stage === 'you.review' ? rowLine(view) : `${stageLabel(view)} · ${fromLine(view)}`}</span>
+      </span>
+      <Signal kind={kind} label={stageLabel(view)} time={shortTime(deskWorkTouched(view), now)} />
+      <span className="d-chip-open" aria-hidden>Open</span>
+    </a>
+  )
+}
+
+/** A choice tnega put to you (a decision card): the question, then each option with what it does. */
+export function DecisionMoment({ decision, onChoose }: { decision: ConversationDecision; onChoose: (choice: number) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+  const choose = async (choice: number) => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await onChoose(choice)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+      setBusy(false)
+    }
+  }
+  return (
+    <article className="d-moment" aria-label={`tnega asks: ${decision.question}`}>
+      <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span>tnega asks you</p>
+      <p className="d-moment-text">{decision.question}</p>
+      <div className="d-options" role="group" aria-label="Your choice">
+        {decision.options.map((option, index) => (
+          <button key={option.label} type="button" className={`d-option${index === decision.recommended ? ' recommended' : ''}`} disabled={busy}
+            aria-label={`${option.label}${index === decision.recommended ? ', recommended' : ''}: ${option.consequence}`} onClick={() => void choose(index)}>
+            <span className="d-option-label">{option.label}{index === decision.recommended && <span className="d-option-tag">Recommended</span>}</span>
+            {option.consequence && <span className="d-option-line">{option.consequence}</span>}
+          </button>
+        ))}
+      </div>
+      {decision.reason && <p className="d-meta">{decision.reason}</p>}
+      {error && <p className="d-error" role="alert">{error}</p>}
+    </article>
+  )
+}
+
+/**
+ * The conversation's messages (desk.md, "The conversation"): your words in a
+ * bubble, tnega's as plain text with markdown, a Work chip where each Work
+ * started, a day line when the day changes, and tnega's answer as it comes.
+ */
+export function Timeline({ state, works, now }: { state: ConversationState; works: readonly DeskWorkView[]; now: number }) {
+  const byId = new Map(works.map(view => [view.work.id, view]))
+  const since = state.messages[0]?.createdAt ?? now
+  // Works older than the conversation's first message stay in Work; the chat starts where its words do.
+  const shown = works.filter(view => view.work.createdAt >= since - 60_000).map(view => ({ id: view.work.id, createdAt: view.work.createdAt }))
+  const items = conversationItems(state, shown)
+  let lastDay = ''
+  return (
+    <ol className="d-timeline" aria-label="Messages">
+      {items.map(item => {
+        const day = dayOf(item.at, now)
+        const divider = day !== lastDay ? <li key={`day-${item.id}`} className="d-day" aria-hidden><span>{day}</span></li> : null
+        lastDay = day
+        const body = item.kind === 'you'
+          ? <li key={item.id} className="d-msg you"><div className="d-bubble">{item.text}</div><span className="d-msg-time">{clock(item.at)}</span></li>
+          : item.kind === 'tnega'
+            ? <li key={item.id} className="d-msg tnega"><Markdown text={item.text} /><span className="d-msg-time">{clock(item.at)}</span></li>
+            : <li key={item.id} className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} />)}</li>
+        return divider ? [divider, body] : body
+      })}
+      {state.thinking && (
+        <li className="d-msg tnega live" aria-live="polite">
+          {state.live
+            ? <Markdown text={state.live} />
+            : <p className="d-thinking"><span className="d-signal d-signal-working"><Bead /></span>{state.activity ? state.activity : 'Thinking'}</p>}
+        </li>
+      )}
+    </ol>
+  )
+}

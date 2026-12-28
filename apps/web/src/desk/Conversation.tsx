@@ -1,6 +1,8 @@
 import { Check } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
+import { useConversation } from '../lib/conversation'
+import { DecisionMoment, Timeline } from './Timeline'
 import type { DeskData } from './DeskApp'
 import { Composer, type ComposerScope } from './Composer'
 import { Moments, useRelays } from './Moments'
@@ -48,12 +50,39 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   const { desk, role } = data.snapshot
   const member = role === 'member'
   const counts = turnCounts(data.works)
-  const firstRun = data.snapshot.sources.length === 0 && data.works.length === 0 && !member
+  const conversation = useConversation(desk.workspace, desk.id, !member)
+  const said = (conversation.state?.messages.length ?? 0) > 0
+  const firstRun = data.snapshot.sources.length === 0 && data.works.length === 0 && !member && !said
+  const scroller = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+
+  // Keep the newest words in view while the reader is at the bottom; leave them be once they scroll up.
+  const onScroll = () => {
+    const element = scroller.current
+    if (element) pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
+  }
+  const size = (conversation.state?.messages.length ?? 0) + (conversation.state?.live.length ?? 0) + (conversation.state?.decisions.length ?? 0)
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (element && pinned.current) element.scrollTop = element.scrollHeight
+  }, [size, conversation.state?.thinking])
+  // On opening, start at the newest words.
+  const opened = Boolean(conversation.state)
+  useEffect(() => {
+    const element = scroller.current
+    if (opened && element) element.scrollTop = element.scrollHeight
+  }, [opened])
 
   const sendToDesk = async (text: string): Promise<boolean> => {
     try {
-      await api.sendToDesk(desk.workspace, desk.id, text)
-      setNotice({ ok: true, text: 'Sent. tnega answers here; new work shows up in Work.' })
+      const result = await api.sendToDesk(desk.workspace, desk.id, text)
+      pinned.current = true
+      if (conversation.state) {
+        conversation.sent(text, result.messageId, result.createdAt)
+        setNotice(undefined)
+      } else {
+        setNotice({ ok: true, text: 'Sent. tnega answers in the conversation; new work shows up in Work.' })
+      }
       return true
     } catch (caught) {
       setNotice({ ok: false, text: caught instanceof Error ? caught.message : String(caught) })
@@ -78,13 +107,23 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
 
   return (
     <section className="d-chat" aria-label="Conversation">
-      <div className="d-chat-scroll">
+      <div className="d-chat-scroll" ref={scroller} onScroll={onScroll}>
         <div className="d-chat-column">
           <header className="d-hello">
             <h1 className="d-greeting">{greeting(new Date(data.now).getHours())}</h1>
             <p className="d-hello-line">{firstRun ? 'tnega listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts)}</p>
           </header>
           {firstRun && <FirstRun data={data} />}
+          {conversation.error && !conversation.state && (
+            <div className="d-notice err" role="alert"><div className="grow"><strong>Could not read the conversation</strong><span>{conversation.error}</span></div><button type="button" className="d-btn" onClick={() => void conversation.reload()}>Try again</button></div>
+          )}
+          {conversation.state && <Timeline state={conversation.state} works={data.works} now={data.now} />}
+          {conversation.state?.decisions.map(decision => (
+            <DecisionMoment key={decision.id} decision={decision} onChoose={async choice => {
+              await api.deskDecide(desk.workspace, desk.id, decision.id, choice)
+              await conversation.reload()
+            }} />
+          ))}
           {relayError && relays.length === 0 && <div className="d-notice err" role="alert"><div className="grow"><span>Could not read messages for you: {relayError}</span></div></div>}
           <Moments data={data} relays={relays} openWorkId={openWork?.id} onRelayDone={signalId => setRelays(current => current.filter(entry => entry.signalId !== signalId))} />
         </div>

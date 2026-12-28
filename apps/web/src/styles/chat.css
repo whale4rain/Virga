@@ -148,3 +148,79 @@
   .d-chat-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
   .d-first-run li { flex-wrap: wrap; }
 }
+
+/* Messages ------------------------------------------------------------------------ */
+
+.d-timeline { list-style: none; display: flex; flex-direction: column; gap: 18px; }
+.d-day { display: flex; justify-content: center; padding: 6px 0 0; }
+.d-day span { font-size: var(--d-text-xs); color: var(--d-text-3); font-weight: 500; }
+.d-msg { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.d-msg.you { align-items: flex-end; }
+.d-bubble {
+  max-width: min(80%, 560px);
+  padding: 9px 14px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--d-tile);
+  font-size: var(--d-text-md);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.d-msg-time { font-size: var(--d-text-xs); color: var(--d-text-3); opacity: 0; transition: opacity var(--d-fast); }
+.d-msg:hover .d-msg-time, .d-msg:focus-within .d-msg-time { opacity: 1; }
+.d-msg.works { gap: 6px; }
+
+.d-md { font-size: var(--d-text-md); line-height: 1.65; display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.d-md ul, .d-md ol { padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+.d-md strong { font-weight: 600; }
+.d-md-h { font-weight: 600; }
+.d-md code { font-family: var(--d-mono); font-size: 0.88em; background: var(--d-tile); border-radius: var(--d-radius-xs); padding: 1px 5px; }
+.d-md pre { background: var(--d-sunken); border-radius: var(--d-radius-md); padding: 12px 14px; overflow-x: auto; }
+.d-md pre code { background: none; padding: 0; font-size: var(--d-text-xs); line-height: 1.6; }
+.d-md blockquote { padding-left: 12px; box-shadow: inset 2px 0 0 var(--d-border-strong); color: var(--d-text-2); }
+.d-md a { color: inherit; text-decoration: underline; text-decoration-color: var(--d-border-strong); text-underline-offset: 3px; }
+
+.d-thinking { display: flex; align-items: center; gap: 8px; color: var(--d-text-3); font-size: var(--d-text-sm); }
+
+/* A Work chip: a filled tile that opens the Work on the panel. */
+.d-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--d-radius-md);
+  background: var(--d-tile);
+  color: var(--d-text);
+  text-decoration: none;
+  max-width: 560px;
+  transition: background var(--d-fast);
+}
+.d-chip:hover { background: var(--d-active); }
+.d-chip-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.d-chip-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-chip.yours .d-chip-title { font-weight: 600; }
+.d-chip-line { font-size: var(--d-text-xs); color: var(--d-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-chip-open { font-size: var(--d-text-xs); color: var(--d-text-3); font-weight: 500; }
+
+/* A decision: each option a lifted row; the recommended one in ink. */
+.d-options { display: flex; flex-direction: column; gap: 6px; }
+.d-option {
+  font: inherit;
+  text-align: left;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: var(--d-radius-md);
+  background: var(--d-surface);
+  color: var(--d-text);
+  box-shadow: var(--d-shadow-raised);
+  transition: background var(--d-fast);
+}
+.d-option:hover { background: var(--d-sunken); }
+.d-option:disabled { opacity: 0.5; cursor: default; }
+.d-option-label { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.d-option-tag { font-size: var(--d-text-xs); font-weight: 500; color: var(--d-text-3); }
+.d-option-line { font-size: var(--d-text-sm); color: var(--d-text-2); }

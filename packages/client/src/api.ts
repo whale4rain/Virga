@@ -1,5 +1,6 @@
 import { ApiError, errorFrom } from '@tnega/client/api'
 import { TNEGA_PROTOCOL } from '@tnega/client/types'
+import { conversationFromSnapshot, parseFrame, type ConversationState } from './conversation.js'
 import type { DeskMember, DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 
 export { ApiError }
@@ -85,7 +86,75 @@ export function createDeskClient(options: DeskClientOptions = {}) {
     /** Say something in the Desk's own conversation (its Project's main timeline). */
     sendToDesk: (workspace: string, deskId: string, text: string) =>
       call<{ messageId: string; createdAt: number }>(`/api/projects/${id(deskId)}/messages?${new URLSearchParams({ workspace }).toString()}`, { method: 'POST', body: { text } }),
+    /** The Desk's conversation: its Project's main timeline, its threads and open decision cards. */
+    deskConversation: async (workspace: string, deskId: string, signal?: AbortSignal): Promise<ConversationState> => {
+      const snapshot = await call<unknown>(`/api/projects/${id(deskId)}?${new URLSearchParams({ workspace }).toString()}`, { signal })
+      const state = conversationFromSnapshot(snapshot)
+      if (!state) throw new Error('The Desk\'s conversation could not be read')
+      return state
+    },
+    /** Answer one of tnega's decision cards with the option at `choice`. */
+    deskDecide: (workspace: string, deskId: string, decisionId: string, choice: number) =>
+      call<unknown>(`/api/projects/${id(deskId)}/decisions/${id(decisionId)}?${new URLSearchParams({ workspace }).toString()}`, { method: 'POST', body: { choice } }),
+    /**
+     * Follow the conversation's change stream from `after`, reconnecting with
+     * backoff when it drops. `onFrame` gets each frame's JSON; returns a stop function.
+     */
+    followDeskConversation: (workspace: string, deskId: string, after: number, onFrame: (frame: unknown) => void, onConnection?: (connected: boolean) => void): (() => void) => {
+      const controller = new AbortController()
+      let cursor = after
+      let retry = 0
+      const connect = async (): Promise<void> => {
+        while (!controller.signal.aborted) {
+          try {
+            const query = new URLSearchParams({ workspace, after: String(cursor) })
+            const response = await (options.fetch ?? globalThis.fetch)(`${base}/api/projects/${id(deskId)}/stream?${query.toString()}`, {
+              headers: { 'x-tnega-client': '1', accept: 'text/event-stream' },
+              signal: controller.signal,
+            })
+            if (!response.ok || !response.body) throw new Error(`stream answered ${response.status}`)
+            onConnection?.(true)
+            retry = 0
+            const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+            let buffer = ''
+            for (;;) {
+              const { done, value } = await reader.read()
+              if (done) break
+              buffer += value
+              const frames = buffer.split(/\r?\n\r?\n/u)
+              buffer = frames.pop() ?? ''
+              for (const raw of frames) {
+                const frame = parseFrame(raw)
+                if (frame === undefined) continue
+                const seen = frameCursor(frame)
+                if (seen !== undefined) cursor = Math.max(cursor, seen)
+                onFrame(frame)
+              }
+            }
+          } catch {
+            if (controller.signal.aborted) return
+          }
+          onConnection?.(false)
+          retry = Math.min(retry + 1, 5)
+          await new Promise(resolve => setTimeout(resolve, 500 * 2 ** retry))
+        }
+      }
+      void connect()
+      return () => controller.abort()
+    },
   }
+}
+
+/** The message cursor a frame carries: a message's `seq`, or a snapshot's `cursor`. */
+function frameCursor(frame: unknown): number | undefined {
+  if (frame === null || typeof frame !== 'object') return undefined
+  const entry = Object.fromEntries(Object.entries(frame))
+  if (entry.type === 'message' && typeof entry.seq === 'number') return entry.seq
+  if (entry.type === 'snapshot' && entry.snapshot !== null && typeof entry.snapshot === 'object') {
+    const cursor = Object.fromEntries(Object.entries(entry.snapshot)).cursor
+    return typeof cursor === 'number' ? cursor : undefined
+  }
+  return undefined
 }
 
 export type DeskClient = ReturnType<typeof createDeskClient>
