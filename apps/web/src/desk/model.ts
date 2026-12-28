@@ -244,3 +244,57 @@ export function budgetLine(budget: { tokens: number; minutes: number }, spent?: 
   if (!spent) return `${tokens(budget.tokens)} tokens, ${budget.minutes} minutes`
   return `${tokens(spent.tokens)} of ${tokens(budget.tokens)} tokens, ${Math.round(spent.minutes)} of ${budget.minutes} minutes`
 }
+
+/** A Work's one signal (desk.md, "Signals"): rust when it is your move, ink while tnega works, else a time. */
+export function signalOf(view: DeskWorkView): 'you' | 'working' | 'idle' {
+  if (view.group === 'you') return 'you'
+  if (view.group === 'tnega') return 'working'
+  return 'idle'
+}
+
+/** The groups of All work: who has the ball. */
+export const GROUP_TITLE: Record<DeskWorkView['group'], string> = {
+  you: 'Your turn',
+  tnega: 'tnega is on it',
+  others: 'Waiting on others',
+  done: 'Done',
+}
+
+/** `now`, `5m`, `3h`, `Tue`, `Oct 3`: the time a row shows (tnega's app, "Signals"). */
+export function shortTime(at: number, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const date = new Date(at)
+  if (hours < 24 * 6) return date.toLocaleDateString('en-US', { weekday: 'short' })
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
+/** How a panel page is named in its header and in the page title. */
+export const PAGE_TITLE: Record<DeskPage, string> = {
+  today: 'Desk',
+  work: 'Work',
+  forecast: 'Forecast',
+  sources: 'Sources',
+  people: 'People',
+  rules: 'Rules',
+}
+
+/** Pages that need room: they open the panel wide. */
+export function widePage(page: DeskPage): boolean {
+  return page === 'sources' || page === 'people' || page === 'rules' || page === 'forecast'
+}
+
+/** For the line under the greeting: your turn (a review too), tnega's, and nothing "ready" apart. */
+export function turnCounts(views: readonly DeskWorkView[]): Record<DeskLane, number> {
+  const counts: Record<DeskLane, number> = { needs: 0, working: 0, ready: 0, others: 0, done: 0 }
+  for (const view of views) {
+    if (view.group === 'you') counts.needs += 1
+    else if (view.group === 'tnega') counts.working += 1
+    else if (view.group === 'others') counts.others += 1
+    else counts.done += 1
+  }
+  return counts
+}

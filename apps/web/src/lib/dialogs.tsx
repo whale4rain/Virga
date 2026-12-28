@@ -43,7 +43,7 @@ export function ConfirmHost() {
   }
   if (!pending) return null
   return (
-    <dialog ref={ref} className="desk-dialog" aria-labelledby="desk-dialog-title" onCancel={event => { event.preventDefault(); close(false) }}>
+    <dialog ref={ref} className="desk-dialog d-tokens" aria-labelledby="desk-dialog-title" onCancel={event => { event.preventDefault(); close(false) }}>
       <h2 id="desk-dialog-title">{pending.title}</h2>
       {pending.message && <p>{pending.message}</p>}
       <div className="desk-dialog-actions">

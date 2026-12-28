@@ -1,0 +1,135 @@
+/*
+ * The Desk's tokens (docs/design/desk.md, "Look"): tnega's Paper tones under
+ * Virga's own `--d-*` names, scoped to `.desk`. Light and dark change
+ * together; `desk-contrast.test.ts` holds the text contrast floor.
+ */
+
+.desk,
+.d-tokens {
+  --d-bg: #f3f1ec;
+  --d-side: #f3f1ec;
+  --d-surface: #ffffff;
+  --d-raised: #ffffff;
+  --d-sunken: #f7f5f1;
+  --d-tile: #f2efe9;
+  --d-hover: rgba(27, 27, 25, 0.05);
+  --d-active: rgba(27, 27, 25, 0.085);
+  --d-border: #e9e5de;
+  --d-border-strong: #cfcac0;
+  --d-text: #1b1b19;
+  --d-text-2: #57554f;
+  --d-text-3: #686660;
+  --d-inverse: #fbfaf8;
+  --d-accent: #1b1b19;
+  --d-accent-hover: #33322e;
+  --d-accent-soft: #ece9e3;
+  --d-attention: #a9390c;
+  --d-attention-soft: #f6ebe4;
+  --d-success: #2f6b3f;
+  --d-success-soft: #e3eee5;
+  --d-warn: #85540c;
+  --d-warn-soft: #f4ead8;
+  --d-danger: #a3271f;
+  --d-danger-soft: #f6e1de;
+  --d-focus: #1b1b19;
+  --d-selection: rgba(180, 65, 14, 0.14);
+  --d-scrim: rgba(27, 27, 25, 0.28);
+  --d-shadow-raised: 0 1px 2px rgba(27, 27, 25, 0.06), 0 4px 14px rgba(27, 27, 25, 0.07);
+  --d-shadow-float: 0 2px 6px rgba(27, 27, 25, 0.08), 0 16px 40px rgba(27, 27, 25, 0.14);
+  --d-shadow-surface: 0 0 0 0.5px rgba(27, 27, 25, 0.06), 0 1px 3px rgba(27, 27, 25, 0.04);
+
+  /* Water beads (desk.md, "Signals"): the tones tnega's Paper draws. */
+  --d-bead-you-hi: #e08a5e;
+  --d-bead-you-mid: #a9390c;
+  --d-bead-you-rim: #7a2606;
+  --d-bead-work-hi: #77746d;
+  --d-bead-work-mid: #2a2926;
+  --d-bead-work-rim: #111110;
+  --d-bead-light: #ffffff;
+  --d-bead-shadow: rgba(27, 27, 25, 0.12);
+
+  /* The soft cloud, tnega's mark: ink on light, paper on dark. */
+  --d-cloud-top: #3a3935;
+  --d-cloud-bottom: #1b1b19;
+  --d-cloud-lip: rgba(255, 255, 255, 0.22);
+
+  --d-font: "Geist Variable", "Noto Sans SC Variable", ui-sans-serif, system-ui, sans-serif;
+  --d-serif: "Fraunces Variable", "Noto Sans SC Variable", Georgia, serif;
+  --d-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+
+  --d-text-xs: 12px;
+  --d-text-sm: 13px;
+  --d-text-md: 14.5px;
+  --d-text-lg: 16px;
+  --d-text-xl: 20px;
+  --d-text-2xl: 24px;
+  --d-text-3xl: 34px;
+
+  --d-titlebar-h: 48px;
+  --d-gap: 8px;
+  --d-row-h: 32px;
+  --d-button-h: 34px;
+  --d-button-h-sm: 28px;
+  --d-field-h: 36px;
+  --d-radius-xs: 6px;
+  --d-radius-sm: 8px;
+  --d-radius-md: 10px;
+  --d-radius-lg: 14px;
+  --d-radius-surface: 12px;
+  --d-radius-composer: 22px;
+  --d-radius-full: 999px;
+  --d-reading: 720px;
+  --d-panel-w: 440px;
+  --d-panel-wide: 640px;
+
+  --d-fast: 120ms;
+  --d-med: 200ms;
+  --d-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root[data-theme="dark"] .desk,
+:root[data-theme="dark"] .d-tokens {
+  --d-bg: #151412;
+  --d-side: #151412;
+  --d-surface: #1d1c19;
+  --d-raised: #252420;
+  --d-sunken: #191816;
+  --d-tile: #262521;
+  --d-hover: rgba(236, 233, 226, 0.055);
+  --d-active: rgba(236, 233, 226, 0.09);
+  --d-border: #2e2d29;
+  --d-border-strong: #45433d;
+  --d-text: #ece9e2;
+  --d-text-2: #b3afa6;
+  --d-text-3: #99958c;
+  --d-inverse: #151412;
+  --d-accent: #ece9e2;
+  --d-accent-hover: #ffffff;
+  --d-accent-soft: rgba(236, 233, 226, 0.09);
+  --d-attention: #e2834f;
+  --d-attention-soft: rgba(226, 131, 79, 0.14);
+  --d-success: #8cc79a;
+  --d-success-soft: rgba(140, 199, 154, 0.12);
+  --d-warn: #e8bd72;
+  --d-warn-soft: rgba(232, 189, 114, 0.12);
+  --d-danger: #f08a7e;
+  --d-danger-soft: rgba(240, 138, 126, 0.12);
+  --d-focus: #ece9e2;
+  --d-selection: rgba(226, 131, 79, 0.22);
+  --d-scrim: rgba(0, 0, 0, 0.5);
+  --d-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.3);
+  --d-shadow-float: 0 2px 8px rgba(0, 0, 0, 0.4), 0 18px 44px rgba(0, 0, 0, 0.5);
+  --d-shadow-surface: 0 0 0 0.5px rgba(255, 255, 255, 0.04);
+
+  --d-bead-you-hi: #f2b48c;
+  --d-bead-you-mid: #d9763f;
+  --d-bead-you-rim: #8f3e14;
+  --d-bead-work-hi: #f7f4ee;
+  --d-bead-work-mid: #bdb8ae;
+  --d-bead-work-rim: #6f6b63;
+  --d-bead-shadow: rgba(0, 0, 0, 0.5);
+
+  --d-cloud-top: #ffffff;
+  --d-cloud-bottom: #d9d5cc;
+  --d-cloud-lip: rgba(255, 255, 255, 0.6);
+}

@@ -1,12 +1,15 @@
-import { ArrowLeft, List, Plus, Radio, Shield, Sun, Telescope, Users } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeskSnapshot, DeskWorkView } from '@virga/client/desk'
+import { deskYourTurn } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { useHost } from '../lib/host'
 import { useTheme } from '../lib/theme'
-import { deskHash, lanes, laneCounts, lightOf, type DeskPage, type DeskRoute } from './model'
-import { ASK_FIELD_ID, DeskToday } from './DeskToday'
-import { DeskWorkList, DeskWorkPage } from './DeskWork'
+import { deskHash, PAGE_TITLE, widePage, type DeskRoute } from './model'
+import { Conversation } from './Conversation'
+import { TitleBar } from './TitleBar'
+import { WorkList } from './WorkList'
+import { WorkView } from './WorkView'
 import { DeskForecast } from './DeskForecast'
 import { DeskSources } from './DeskSources'
 import { DeskRules } from './DeskRules'
@@ -25,33 +28,52 @@ export interface DeskData {
   now: number
 }
 
-const PAGES: ReadonlyArray<{ page: DeskPage; label: string; icon: ReactNode }> = [
-  { page: 'today', label: 'Today', icon: <Sun size={16} aria-hidden /> },
-  { page: 'work', label: 'Work', icon: <List size={16} aria-hidden /> },
-  { page: 'forecast', label: 'Forecast', icon: <Telescope size={16} aria-hidden /> },
-  { page: 'sources', label: 'Sources', icon: <Radio size={16} aria-hidden /> },
-  { page: 'people', label: 'People', icon: <Users size={16} aria-hidden /> },
-  { page: 'rules', label: 'Rules', icon: <Shield size={16} aria-hidden /> },
-]
-
-/** The tnega cloud, as the super-agent designs draw it. */
-function DeskMark() {
+/** A page the Desk shows before it has read anything: a title, a line and one way on. */
+function Standalone({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <svg viewBox="0 0 28 20" aria-hidden>
-      <path d="M8 18a6 6 0 0 1-.6-11.97A7 7 0 0 1 20.6 5.2 5.5 5.5 0 1 1 21.5 18z" />
-      <circle cx="11" cy="11.5" r="1.6" />
-      <circle cx="17" cy="11.5" r="1.6" />
-    </svg>
+    <div className="desk">
+      <div className="d-standalone">
+        <h1 className="d-greeting">{title}</h1>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** The panel (desk.md, "Frame"): All work, one Work, or a How I work page, with Back and Close. */
+function Panel({ route, data }: { route: DeskRoute; data: DeskData }) {
+  const ref = useRef<HTMLElement>(null)
+  const work = route.workId ? data.works.find(view => view.work.id === route.workId) : undefined
+  const heading = route.page === 'work' && route.workId ? (work?.work.title ?? 'Work') : PAGE_TITLE[route.page]
+  // Move focus to the panel when what it shows changes, so keyboard and screen reader users follow.
+  useEffect(() => { ref.current?.focus({ preventScroll: true }) }, [route.page, route.workId])
+  const body = route.page === 'work'
+    ? (route.workId ? <WorkView key={route.workId} data={data} workId={route.workId} /> : <WorkList works={data.works} now={data.now} />)
+    : route.page === 'forecast' ? <DeskForecast data={data} />
+    : route.page === 'sources' ? <DeskSources data={data} />
+    : route.page === 'people' ? <DeskPeople data={data} />
+    : <DeskRules data={data} />
+  return (
+    <aside ref={ref} tabIndex={-1} className={`d-panel${widePage(route.page) ? ' wide' : ''}`} aria-label={heading}>
+      <header className="d-panel-head">
+        {route.page === 'work' && route.workId
+          ? <a className="d-btn quiet" href={deskHash({ page: 'work' })}><ArrowLeft size={16} aria-hidden />All work</a>
+          : <h2 className="d-panel-title">{heading}</h2>}
+        <span className="grow" />
+        <a className="d-btn quiet icon" href={deskHash({ page: 'today' })} aria-label="Close" title="Close (Esc)"><X size={16} aria-hidden /></a>
+      </header>
+      <div className="d-panel-body">{body}</div>
+    </aside>
   )
 }
 
 /**
- * The Desk screen (`#desk…`): everything tnega heard and took on for the
- * signed-in person, in the super-agent app's own look. It reads the Desk API
+ * The Desk screen (docs/design/desk.md): the conversation with tnega as home,
+ * and the panel beside it for work and How I work. It reads the Desk API
  * every few seconds while open.
  */
 export function DeskApp({ route }: { route: DeskRoute }) {
-  useTheme()
+  const theme = useTheme()
   const host = useHost()
   const [snapshot, setSnapshot] = useState<DeskSnapshot | undefined>()
   const [works, setWorks] = useState<DeskWorkView[]>([])
@@ -100,76 +122,60 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     location.hash = deskHash(next)
   }, [])
 
-  const recent = useMemo(() => lanes(works, 3).flatMap(group => group.works).slice(0, 8), [works])
-  const needs = laneCounts(works).needs
+  const panelOpen = route.page !== 'today'
+  // Escape closes the panel, unless a menu, dialog or field handled it first.
+  useEffect(() => {
+    if (!panelOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (document.querySelector('dialog[open]')) return
+      go({ page: 'today' })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [panelOpen, go])
+
+  useEffect(() => {
+    const work = route.workId ? works.find(view => view.work.id === route.workId) : undefined
+    document.title = work ? `${work.work.title} · Desk` : route.page === 'today' ? 'Desk' : `${PAGE_TITLE[route.page]} · Desk`
+  }, [route.page, route.workId, works])
 
   if (!host.desk) {
     return (
+      <Standalone title="The Desk is not on here">
+        <p className="d-hello-line">The Desk runs on a tnega server started with <span className="d-mono">virga server start</span>, for people signed in to it.</p>
+        <p><a className="d-btn primary" href="/">Go to tnega</a></p>
+      </Standalone>
+    )
+  }
+
+  if (!snapshot) {
+    if (error) {
+      return (
+        <Standalone title={signedOut ? 'You are signed out' : 'The Desk did not answer'}>
+          <p className="d-hello-line">{error}</p>
+          <p>{signedOut ? <a className="d-btn primary" href="/">Sign in</a> : <button type="button" className="d-btn primary" onClick={() => void reload()}>Try again</button>}</p>
+        </Standalone>
+      )
+    }
+    return (
       <div className="desk">
-        <main className="desk-main">
-          <div className="desk-page">
-            <h1 className="desk-title">The Desk is not on here</h1>
-            <p className="desk-lede">The Desk runs on a tnega server started with <span className="mono">virga server start</span>, for people signed in to it. Sign in on the server's page first.</p>
-            <p><a className="desk-btn" href="/"><ArrowLeft size={14} aria-hidden />Back to tnega</a></p>
-          </div>
-        </main>
+        <div className="d-standalone" role="status"><span className="d-skeleton w40" /><span className="d-skeleton w60" /><span className="visually-hidden">Reading your Desk</span></div>
       </div>
     )
   }
 
-  const data: DeskData | undefined = snapshot ? { snapshot, works, reload, go, now } : undefined
-  const page = !data
-    ? <div className="desk-page">{error ? <div className="desk-notice err" role="alert"><div className="grow"><strong>Could not read the Desk</strong><span>{error}</span></div>{signedOut ? <a className="desk-btn" href="/">Sign in</a> : <button type="button" className="desk-btn" onClick={() => void reload()}>Try again</button>}</div> : <p className="desk-empty" role="status">Reading your Desk…</p>}</div>
-    : route.page === 'today' ? <DeskToday data={data} />
-    : route.page === 'work' ? (route.workId ? <DeskWorkPage key={route.workId} data={data} workId={route.workId} /> : <DeskWorkList data={data} />)
-    : route.page === 'forecast' ? <DeskForecast data={data} />
-    : route.page === 'sources' ? <DeskSources data={data} />
-    : route.page === 'people' ? <DeskPeople data={data} />
-    : <DeskRules data={data} />
+  const data: DeskData = { snapshot, works, reload, go, now }
+  const openWork = route.page === 'work' && route.workId ? works.find(view => view.work.id === route.workId) : undefined
 
   return (
-    <div className="desk">
-      <nav className="desk-nav" aria-label="Desk">
-        <div className="desk-brand"><DeskMark /><span>tnega</span></div>
-        {snapshot && (snapshot.desks?.length ?? 0) > 1 && (
-          <label className="desk-switch">
-            <span className="visually-hidden">Desk</span>
-            <select className="desk-field" aria-label="Desk" value={snapshot.desk.id}
-              onChange={event => {
-                const choice = snapshot.desks?.find(entry => entry.id === event.target.value)
-                chooseDesk(choice?.role === 'member' ? choice.id : undefined)
-                void reload()
-              }}>
-              {snapshot.desks?.map(entry => <option key={entry.id} value={entry.id}>{entry.role === 'owner' ? 'Your Desk' : `${entry.name}'s Desk`}</option>)}
-            </select>
-          </label>
-        )}
-        {snapshot?.role !== 'member' && <a className="desk-btn desk-ask-link" href="#desk" aria-label="Ask tnega" onClick={() => setTimeout(() => document.getElementById(ASK_FIELD_ID)?.focus(), 0)}><Plus size={16} aria-hidden />Ask tnega</a>}
-        {PAGES.map(entry => (
-          <a key={entry.page} className="desk-link" href={deskHash({ page: entry.page })} aria-current={route.page === entry.page ? 'page' : undefined}
-            aria-label={entry.page === 'today' && needs ? `Today, ${needs} need you` : entry.label}>
-            {entry.icon}<span className="grow">{entry.label}</span>
-            {entry.page === 'today' && needs > 0 && <span className="count" aria-hidden>{needs}</span>}
-          </a>
-        ))}
-        {recent.length > 0 && <div className="desk-nav-head">Recent work</div>}
-        {recent.map(view => (
-          <a key={view.work.id} className="desk-link" href={deskHash({ page: 'work', workId: view.work.id })} aria-current={route.workId === view.work.id ? 'page' : undefined}>
-            <span className={`desk-light ${lightOf(view)}`} aria-hidden /><span className="grow">{view.work.title}</span>
-          </a>
-        ))}
-        <div className="desk-nav-foot">
-          <a className="desk-link" href="/"><ArrowLeft size={16} aria-hidden /><span className="grow">Back to tnega</span></a>
-        </div>
-      </nav>
-      <main className="desk-main" aria-live="off">{page}</main>
-      <nav className="desk-tabs" aria-label="Desk pages">
-        {PAGES.map(entry => (
-          <a key={entry.page} className="desk-tab" href={deskHash({ page: entry.page })} aria-current={route.page === entry.page ? 'page' : undefined}>
-            {entry.icon}<span>{entry.label}</span>
-          </a>
-        ))}
-      </nav>
+    <div className={`desk${panelOpen ? ' panel-open' : ''}`}>
+      <TitleBar data={data} route={route} theme={theme} yourTurn={deskYourTurn(works)} onSwitchDesk={() => void reload()} />
+      {error && <div className="d-offline" role="status">Lost touch with the server. Trying again… <span className="d-meta">{error}</span></div>}
+      <div className="d-body">
+        <Conversation data={data} openWork={openWork ? { id: openWork.work.id, title: openWork.work.title } : undefined} />
+        {panelOpen && <Panel route={route} data={data} />}
+      </div>
     </div>
   )
 }

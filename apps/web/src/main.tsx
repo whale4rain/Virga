@@ -9,7 +9,11 @@ import '@fontsource-variable/geist/wght.css'
 import '@fontsource-variable/noto-sans-sc/wght.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
 import '@fontsource-variable/fraunces/opsz.css'
-import './styles/desk.css'
+import './styles/tokens.css'
+import './styles/frame.css'
+import './styles/chat.css'
+import './styles/work.css'
+import './styles/pages.css'
 
 /** The page the URL names (`#desk…`); Today for anything else. */
 export function routeOf(hash: string): DeskRoute {

@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 /**
- * The Desk keeps its own tokens (desk.css, the super-agent designs' look), so
+ * The Desk keeps its own tokens (tokens.css, tnega's Paper tones), so
  * it holds the same floor as the app's palettes: body text 7:1, every text
  * colour and status colour 4.5:1, on every surface, light and dark.
  */
-const css = readFileSync(new URL('./desk.css', import.meta.url), 'utf8')
+const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 
 function tokens(selector: RegExp): Record<string, string> {
   const block = css.match(selector)?.[1] ?? ''
@@ -27,20 +27,20 @@ function contrast(a: string, b: string): number {
 }
 
 const THEMES: Array<[string, Record<string, string>]> = [
-  ['light', tokens(/^\.desk \{([\s\S]*?)\n\}/mu)],
-  ['dark', tokens(/^:root\[data-theme="dark"\] \.desk \{([\s\S]*?)\n\}/mu)],
+  ['light', tokens(/^\.desk,\n\.d-tokens \{([\s\S]*?)\n\}/mu)],
+  ['dark', tokens(/^:root\[data-theme="dark"\] \.desk,\n:root\[data-theme="dark"\] \.d-tokens \{([\s\S]*?)\n\}/mu)],
 ]
 
 describe.each(THEMES)('the Desk, %s', (_name, t) => {
   it('defines its surfaces and text', () => {
-    for (const token of ['bg', 'side', 'surface', 'sunken', 'text', 'text-2', 'text-3', 'accent', 'inverse', 'success', 'warn', 'danger']) expect(t[token], token).toMatch(/^#/)
+    for (const token of ['bg', 'side', 'surface', 'raised', 'sunken', 'tile', 'text', 'text-2', 'text-3', 'accent', 'inverse', 'success', 'warn', 'danger']) expect(t[token], token).toMatch(/^#/)
   })
 
   it('keeps body text at 7:1 and every text and status colour at 4.5:1 on every surface', () => {
-    for (const surface of ['bg', 'side', 'surface', 'sunken']) {
+    for (const surface of ['bg', 'side', 'surface', 'raised', 'sunken', 'tile']) {
       const on = t[surface] ?? ''
       expect(contrast(t.text ?? '', on), `text on ${surface}`).toBeGreaterThanOrEqual(7)
-      for (const role of ['text-2', 'text-3', 'success', 'warn', 'danger']) {
+      for (const role of ['text-2', 'text-3', 'attention', 'success', 'warn', 'danger']) {
         expect(contrast(t[role] ?? '', on), `${role} on ${surface}`).toBeGreaterThanOrEqual(4.5)
       }
     }

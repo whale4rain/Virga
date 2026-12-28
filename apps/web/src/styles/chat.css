@@ -1,0 +1,150 @@
+/* The conversation (docs/design/desk.md, "The conversation"). */
+
+.d-chat-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.d-chat-column { width: 100%; max-width: var(--d-reading); margin: 0 auto; padding: 0 28px; }
+.d-chat-scroll > .d-chat-column { padding-top: 56px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 24px; }
+.d-chat-foot { flex: none; padding-bottom: 18px; }
+.d-chat-foot .d-chat-column { display: flex; flex-direction: column; gap: 10px; }
+
+.d-hello { display: flex; flex-direction: column; gap: 8px; }
+.d-greeting { font-family: var(--d-serif); font-weight: 400; font-size: var(--d-text-3xl); line-height: 1.15; letter-spacing: -0.01em; font-variation-settings: "opsz" 72; }
+.d-hello-line { font-size: var(--d-text-lg); color: var(--d-text-2); max-width: 52ch; }
+.d-member-line { padding: 10px 4px; }
+
+/* First run: three steps on filled tiles. */
+.d-first-run { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.d-first-run li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--d-radius-md);
+  background: var(--d-tile);
+}
+.d-step-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--d-surface);
+  font-size: var(--d-text-xs);
+  font-weight: 600;
+  color: var(--d-text-2);
+}
+.d-first-run li.done .d-step-mark { background: var(--d-accent); color: var(--d-inverse); }
+.d-first-run li.done .d-step-title { color: var(--d-text-2); }
+.d-step-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.d-step-title { font-weight: 500; font-size: var(--d-text-md); }
+
+/* Moments: your move, each a filled tile with a rust bead. */
+.d-moments { display: flex; flex-direction: column; gap: 10px; }
+.d-moment {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-radius: var(--d-radius-lg);
+  background: var(--d-tile);
+}
+.d-moment-head { display: flex; align-items: center; gap: 8px; font-size: var(--d-text-sm); color: var(--d-text-2); font-weight: 500; flex-wrap: wrap; }
+.d-moment-head a { color: var(--d-text); text-decoration: none; font-weight: 600; }
+.d-moment-head a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.d-moment-text { font-size: var(--d-text-md); line-height: 1.55; overflow-wrap: anywhere; }
+.d-moment .d-field { background: var(--d-surface); box-shadow: none; }
+.d-moment .d-field:focus { box-shadow: inset 0 0 0 1.5px var(--d-focus); }
+.d-inline-answer { display: flex; flex-direction: column; gap: 8px; }
+
+.d-quote-text,
+.d-quote p {
+  font-size: var(--d-text-md);
+  line-height: 1.55;
+  color: var(--d-text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.d-quote-text::before, .d-quote p::before { content: "“"; }
+.d-quote-text::after, .d-quote p::after { content: "”"; }
+
+/* The composer: a raised shell (no outline), scope word, field, Send. */
+.d-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "scope scope" "field send";
+  align-items: end;
+  gap: 4px 8px;
+  padding: 10px 10px 10px 16px;
+  border-radius: var(--d-radius-composer);
+  background: var(--d-raised);
+  box-shadow: var(--d-shadow-raised);
+  transition: box-shadow var(--d-fast);
+}
+.d-composer:focus-within { box-shadow: var(--d-shadow-raised), 0 0 0 1.5px var(--d-border-strong); }
+.d-composer-scope { grid-area: scope; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.d-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: var(--d-text-xs);
+  font-weight: 500;
+  color: var(--d-text-2);
+  padding: 1px 4px 1px 8px;
+  border-radius: var(--d-radius-full);
+  background: var(--d-active);
+  min-height: 22px;
+}
+.d-scope:not(.work) { padding-right: 8px; }
+.d-scope-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-scope-clear {
+  border: 0;
+  background: transparent;
+  color: var(--d-text-3);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.d-scope-clear:hover { background: var(--d-active); color: var(--d-text); }
+.d-composer textarea {
+  grid-area: field;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--d-text-md);
+  line-height: 1.5;
+  color: var(--d-text);
+  resize: none;
+  min-height: 30px;
+  padding: 4px 0;
+}
+.d-composer textarea::placeholder { color: var(--d-text-3); }
+.d-send {
+  grid-area: send;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: var(--d-accent);
+  color: var(--d-inverse);
+  cursor: pointer;
+  transition: background var(--d-fast), opacity var(--d-fast);
+}
+.d-send:hover { background: var(--d-accent-hover); }
+.d-send:disabled { opacity: 0.25; cursor: default; }
+
+@media (max-width: 760px) {
+  .d-chat-column { padding: 0 16px; }
+  .d-chat-scroll > .d-chat-column { padding-top: 28px; }
+  .d-greeting { font-size: 28px; }
+  .d-hello-line { font-size: var(--d-text-md); }
+  .d-chat-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .d-first-run li { flex-wrap: wrap; }
+}

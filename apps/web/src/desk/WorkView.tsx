@@ -1,0 +1,216 @@
+import { GitPullRequest, MoreHorizontal } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import type { DeskInput, DeskWorkDetail } from '@virga/client/desk'
+import { api, ApiError } from '../lib/api'
+import { confirmDialog } from '../lib/dialogs'
+import { Menu, type MenuEntry } from '../ui/Menu'
+import { Signal } from '../ui/Signal'
+import type { DeskData } from './DeskApp'
+import { deskWorkTouched } from '@virga/client/desk'
+import { askerName, budgetLine, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, topicLabel } from './model'
+
+const INPUT_WHO: Record<DeskInput['kind'], string> = {
+  signal: 'New message',
+  note: 'You',
+  notice: 'The Desk',
+}
+
+/** What a note, a notice or a quoted message says, without the Desk's frame line. */
+function inputText(input: DeskInput): string {
+  return input.text.replace(/^The person who owns this Desk wrote to you:\n/, '')
+}
+
+export function when(at: number): string {
+  return new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+/** Reads one Work, again with each refresh of the Desk. */
+export function useWorkDetail(workId: string, now: number) {
+  const [detail, setDetail] = useState<DeskWorkDetail | undefined>()
+  const [missing, setMissing] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+  const load = useCallback(async () => {
+    try {
+      const result = await api.deskWork(workId)
+      setDetail(result.work)
+      setMissing(false)
+      setError(undefined)
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 404) setMissing(true)
+      else setError(caught instanceof Error ? caught.message : String(caught))
+    }
+  }, [workId])
+  useEffect(() => { void load() }, [load, now])
+  return { detail, missing, error, load }
+}
+
+/**
+ * One Work on the panel (desk.md, "One Work"): its state, its question with
+ * an answer field, what it is doing, its pull requests, where it came from
+ * and what was said since. Stop and Run again wait under the `…` menu.
+ */
+export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
+  const { detail, missing, error: loadError, load } = useWorkDetail(workId, data.now)
+  const [answer, setAnswer] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+
+  const act = async (run: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await run()
+      await Promise.all([load(), data.reload()])
+      return true
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (missing) {
+    return (
+      <div className="d-empty">
+        <p className="d-empty-title">This work is gone</p>
+        <p>It may have been removed from the Desk. <a href="#desk/work">See all work</a></p>
+      </div>
+    )
+  }
+  if (!detail) {
+    return loadError
+      ? <div className="d-notice err" role="alert"><div className="grow"><strong>Could not read this work</strong><span>{loadError}</span></div><button type="button" className="d-btn" onClick={() => void load()}>Try again</button></div>
+      : <div className="d-loading" role="status"><span className="d-skeleton w60" /><span className="d-skeleton w90" /><span className="d-skeleton w40" /><span className="visually-hidden">Reading this work</span></div>
+  }
+
+  const work = detail.work
+  const mandate = work.mandate
+  const where = originTopic(detail) ?? detail.topics.find(topic => topic.id === work.origin.topicId)
+  const rules = data.snapshot.policy.body.rules
+  const ruleNames = mandate.rules.map(id => rules.find(rule => rule.id === id)?.text ?? id)
+  const ended = Boolean(work.ended)
+  const canRetry = work.ended?.outcome === 'stopped' || detail.stage === 'you.failed' || detail.stage === 'you.blocked' || detail.stage === 'you.delivery'
+  const source = data.snapshot.sources.find(entry => entry.id === mandate.askedBy.sourceId)
+  const pulls = ownPullRequests(detail)
+  const kind = signalOf(detail)
+  const history = work.inputs.filter(input => input.signalId !== work.origin.signalId)
+
+  const menu: MenuEntry[] = []
+  if (canRetry) menu.push({ kind: 'item', label: 'Run again', onSelect: () => void act(() => api.deskRetryWork(workId)) })
+  if (!ended) {
+    menu.push({
+      kind: 'item', label: 'Stop this work', danger: true, onSelect: () => void (async () => {
+        if (await confirmDialog({ title: 'Stop this work?', message: 'Its thread stops now. You can run it again later.', confirmLabel: 'Stop', danger: true })) await act(() => api.deskStopWork(workId))
+      })(),
+    })
+  }
+  if (where?.url) menu.push({ kind: 'item', label: `Open ${topicLabel(where)}`, onSelect: () => window.open(where.url, '_blank', 'noopener') })
+
+  const send = async () => {
+    const text = answer.trim()
+    if (!text) return
+    if (await act(() => api.deskTellWork(workId, text))) setAnswer('')
+  }
+
+  return (
+    <article className="d-work" aria-labelledby="d-work-title">
+      <header className="d-work-head">
+        <div className="d-work-title-row">
+          <h2 id="d-work-title" className="d-work-title">{work.title}</h2>
+          {menu.length > 0 && <Menu label="More for this work" button={<MoreHorizontal size={16} aria-hidden />} className="d-btn quiet icon" entries={menu} />}
+        </div>
+        <p className={`d-work-state${kind === 'you' ? ' yours' : ''}`}>
+          <Signal kind={kind} label={stageLabel(detail)} time={shortTime(deskWorkTouched(detail), data.now)} />
+          <span>{stageLabel(detail)}</span>
+          <span className="d-dot-sep" aria-hidden>·</span>
+          <span>{askerName(detail)} on {where?.url ? <a href={where.url} target="_blank" rel="noreferrer">{topicLabel(where)}</a> : topicLabel(where)}</span>
+        </p>
+      </header>
+
+      {work.ask && (
+        <section className="d-moment" aria-label="Its question">
+          <p className="d-moment-head">It asks you</p>
+          <p className="d-moment-text">{work.ask.question}</p>
+          <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
+              <label htmlFor="d-work-answer" className="visually-hidden">Your answer</label>
+              <textarea id="d-work-answer" className="d-field" rows={2} value={answer} placeholder="Your answer"
+                onChange={event => setAnswer(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} />
+              <div className="d-actions">
+                <button type="submit" className="d-btn primary" disabled={!answer.trim() || busy}>Send answer</button>
+              </div>
+            </form>
+        </section>
+      )}
+
+      {work.delivery && (
+        <div className="d-notice err" role="alert"><div className="grow"><strong>Its thread could not be reached</strong><span>{work.delivery.error}</span></div>
+          <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>Run again</button></div>
+      )}
+      {(error ?? loadError) && <div className="d-notice err" role="alert"><div className="grow"><span>{error ?? loadError}</span></div></div>}
+
+      {(work.latestReport || work.ended) && (
+        <section className="d-section" aria-labelledby="d-work-now">
+          <h3 id="d-work-now" className="d-section-head">{ended ? 'How it ended' : 'Latest'}</h3>
+          {work.latestReport && <p className="d-prose">{work.latestReport.text}<span className="d-when"> · {when(work.latestReport.at)}</span></p>}
+          {work.ended && <p className="d-meta">{stageLabel(detail)} {when(work.ended.at)}{work.ended.reason ? ` · ${work.ended.reason}` : ''}</p>}
+        </section>
+      )}
+
+      {pulls.length > 0 && (
+        <section className="d-section" aria-labelledby="d-work-pulls">
+          <h3 id="d-work-pulls" className="d-section-head">Pull requests</h3>
+          {pulls.map(pull => {
+            const label = topicLabel(pull).replace(/^pull request/, 'Pull request')
+            const state = pull.closed ? (pull.closed.outcome === 'merged' ? 'Merged' : 'Closed') : 'Open'
+            const body = (
+              <>
+                <GitPullRequest size={16} aria-hidden className="d-tile-icon" />
+                <span className="d-tile-text"><span className="d-tile-title">{pull.title ?? label}</span><span className="d-tile-line">{pull.title ? `${label} · ` : ''}{state}</span></span>
+              </>
+            )
+            return pull.url
+              ? <a key={pull.id} className="d-tile" href={pull.url} target="_blank" rel="noreferrer" aria-label={`${pull.title ?? label}, ${state}, on GitHub`}>{body}</a>
+              : <div key={pull.id} className="d-tile">{body}</div>
+          })}
+        </section>
+      )}
+
+      <section className="d-section" aria-labelledby="d-work-origin">
+        <h3 id="d-work-origin" className="d-section-head">Where it came from</h3>
+        {detail.origin && (
+          <blockquote className="d-quote">
+            <p>{detail.origin.text}</p>
+            <footer>{detail.origin.actor.name ?? detail.origin.actor.id} · {when(detail.origin.at)}</footer>
+          </blockquote>
+        )}
+        <dl className="d-facts">
+          <dt>Asked by</dt>
+          <dd>{askerName(detail)}{source ? <>, in {source.name}</> : null}</dd>
+          <dt>Allowed by</dt>
+          <dd>{mandate.strength === 'explicit'
+            ? (mandate.grantedBy ? 'You took it up after it was set aside' : 'They asked tnega by name')
+            : `${ruleNames.length ? ruleNames.map(name => `“${name}”`).join(', ') : 'A rule'}`}<span className="d-when"> · rules v{mandate.policyVersion}</span></dd>
+          <dt>Scope</dt>
+          <dd>{mandate.scope}</dd>
+          {mandate.budget && <><dt>Budget</dt><dd>{budgetLine(mandate.budget, work.spent)}</dd></>}
+        </dl>
+      </section>
+
+      {history.length > 0 && (
+        <section className="d-section" aria-labelledby="d-work-history">
+          <h3 id="d-work-history" className="d-section-head">Since then</h3>
+          <ol className="d-history">
+            {history.map(input => (
+              <li key={input.id}>
+                <p className="d-meta">{INPUT_WHO[input.kind]} · {when(input.at)}{input.readAt ? ' · read' : input.deliveredAt ? ' · delivered' : ''}</p>
+                <p className={input.kind === 'signal' ? 'd-quote-text' : 'd-prose'}>{inputText(input)}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </article>
+  )
+}

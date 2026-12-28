@@ -16,4 +16,9 @@ export default tseslint.config(
       },
     },
   },
+  {
+    // Node scripts: the PR screenshots run Node, and their init script runs in the page.
+    files: ['apps/web/scripts/**/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', localStorage: 'readonly' } },
+  },
 )

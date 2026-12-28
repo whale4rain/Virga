@@ -1,0 +1,90 @@
+# The Desk screen (2026-12)
+
+How Virga's screen (`apps/web`, served at `/virga/`) looks and behaves. Code follows this file;
+change it in the same PR as a change to a rule.
+
+Sources: the super-agent "relations" canvas (11-20, `reports/super-agent/relations/`), which Ocean
+Rain called "what I want", and its "Scribble for real" row; the look of tnega's own app
+(`tnega/docs/design/app.md`, Paper), so the Desk reads as part of the same product. Models: Claude's
+app (one calm conversation, a side panel for the thing you work on), Slack's side panel (work behind
+a button, beside the chat), Linear's inbox (who has the ball, one line per item).
+
+## Idea
+
+**You talk. It handles. It tells you when it's your move.**
+
+- One conversation with tnega is home. It never goes away and keeps its scroll.
+- Work comes onto a **panel** beside it. You open it; tnega never moves you.
+- Only what needs you asks for attention. Everything else is a time.
+
+## Frame
+
+- One 48 px title bar: the mark and "Desk" (a Desk switch when shared Desks exist), then at the right
+  Search (`⌘K` / `Ctrl+K`), the **Work** button with how many need you, and the account menu.
+- Below it, two work surfaces on the warm frame, 8 px apart and 8 px from the edges:
+  the **conversation** (white, 12 px corners) and, when open, the **panel** (white, 440 px, up to 46%).
+- The panel holds one thing at a time: **All work**, **one Work**, or a **How I work** page
+  (Sources, People, Rules, Forecast). Its header has Back when there is history and Close.
+- Routes: `#desk` (conversation), `#desk/work` (All work open), `#desk/work/<id>` (a Work open),
+  `#desk/sources|people|rules|forecast` (that page open). Esc closes the panel.
+- Phone (≤ 760 px): the conversation fills the screen; the panel is a full-height sheet over it with
+  Back / Close in its header. The title bar keeps the mark, Work and the menu.
+
+## The conversation
+
+- At the top, the greeting (serif, "Good afternoon") and one line of what waits and runs. On the
+  first run, three steps instead (connect a Source, say who may ask, ask something).
+- Messages from the Desk's Project main timeline: your words in a filled bubble on the right;
+  tnega's words as plain text on the left, with markdown. No avatars, no agent bubbles.
+- When tnega starts a Work, the message carries a **Work chip** (filled tile: signal, title, one grey
+  line, Open). The chip opens the Work on the panel.
+- Outside-world messages (`signal` envelopes) are not shown as chat; they arrive as Work or as a
+  moment below.
+- **Moments** sit after the last message, above the composer: messages for you (relays: Do it and
+  reply / Just reply / Ignore) and Works asking a question (answer inline). They are the only
+  rust in the conversation.
+- The composer is a raised shell: a scope word on the left ("To tnega", or "To <Work>" while a Work
+  is on the panel, with × to go back to tnega), the field, Send. Enter sends, Shift+Enter breaks.
+- While tnega answers, its live text streams in; before the first word a quiet "Thinking" line.
+
+## Work
+
+- **All work** groups by who has the ball: **Your turn** (rust label), **tnega is on it**,
+  **Waiting on others**, **Done** (folded to one line with a count). Each row: signal, title
+  (bold when it is your turn), one grey line (the question, else the latest report), time.
+- **One Work**: title and one state line; the question with an answer field when it asks; then
+  what it is doing (its thread's checklist when there is one, else the latest report); its pull
+  requests as filled tiles; where it came from (quoted origin, who asked, which rule allowed it);
+  your notes and new messages, oldest first; Stop / Run again under a `…` menu. Replies go
+  through the composer (its scope is the Work) so there is one place to type.
+
+## How I work
+
+Sources, People, Rules and Forecast open on the panel too (wide: 640 px). Each is a short page:
+a title, one grey line on what it is for, then filled cards. Saving rules uses one save bar.
+
+## Signals
+
+The same as tnega's app: a **water bead** (`Bead`), rust only for "needs you" (a failure too),
+an ink bead that wobbles while working (still under `prefers-reduced-motion`), otherwise the time
+since it changed in the third grey. The state word is for screen readers and tooltips. Never a flat
+round dot, never a filled status pill.
+
+## Look
+
+- Paper tones (`--d-*` in `styles/tokens.css`): warm frame `--d-bg`, white surfaces, ink
+  `--d-accent` for the one thing to press, three text greys, `--d-attention` (rust) only for
+  "needs you". Light and dark change together; `desk-contrast.test.ts` keeps 7:1 body text and
+  4.5:1 for every text role on every surface.
+- Geist for words, Fraunces only for the greeting, JetBrains Mono for code.
+- No one-pixel outlines on components: cards are filled tiles, buttons are filled, the composer and
+  menus are raised on a soft shadow. Dividers between list rows may stay.
+- Words before icons; icons are lucide, few, and never alone without an `aria-label`.
+- Four layers per part: glance (name + one signal), summary (one grey line), actions (hover or
+  focus; always on touch), detail (when opened).
+- Motion: 120 / 200 ms, everything respects `prefers-reduced-motion`.
+
+## Preview
+
+`pnpm --filter @virga/web preview:fixtures` runs the screen on made-up data (`fixtures/`), no
+server needed; `node apps/web/scripts/shots.mjs` takes the screenshots used in PRs.

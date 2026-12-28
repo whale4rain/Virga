@@ -1,0 +1,90 @@
+/* Work on the panel (docs/design/desk.md, "Work"). */
+
+.d-work-list { display: flex; flex-direction: column; gap: 18px; }
+.d-work-group { display: flex; flex-direction: column; }
+.d-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--d-text-xs);
+  font-weight: 600;
+  color: var(--d-text-3);
+  padding: 0 10px 6px;
+}
+.d-group-head.yours { color: var(--d-attention); }
+.d-group-head .n { font-weight: 400; color: var(--d-text-3); font-variant-numeric: tabular-nums; }
+.d-group-head.fold {
+  font: inherit;
+  font-size: var(--d-text-xs);
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--d-radius-xs);
+  min-height: 28px;
+  padding: 0 10px;
+  width: fit-content;
+}
+.d-group-head.fold:hover { background: var(--d-hover); color: var(--d-text-2); }
+.d-chevron { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin-left: 2px; transition: transform var(--d-fast); }
+.d-group-head.fold[aria-expanded="true"] .d-chevron { transform: rotate(45deg); }
+
+.d-work-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: var(--d-radius-sm);
+  color: var(--d-text);
+  text-decoration: none;
+}
+.d-work-row:hover { background: var(--d-hover); }
+.d-work-row[aria-current="page"] { background: var(--d-active); }
+.d-work-row .d-signal, .d-work-row .d-signal-time { margin-top: 3px; }
+.d-work-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.d-work-row-title { font-size: var(--d-text-md); font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-work-row.yours .d-work-row-title { font-weight: 600; }
+.d-work-row-line { font-size: var(--d-text-sm); color: var(--d-text-2); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.d-work-row.yours .d-work-row-line { -webkit-line-clamp: 2; }
+
+/* One Work. */
+.d-work { display: flex; flex-direction: column; gap: 24px; padding-top: 4px; }
+.d-work-head { display: flex; flex-direction: column; gap: 8px; }
+.d-work-title-row { display: flex; align-items: flex-start; gap: 8px; }
+.d-work-title { flex: 1; font-size: var(--d-text-xl); font-weight: 600; line-height: 1.3; letter-spacing: -0.005em; overflow-wrap: anywhere; }
+.d-work-state { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--d-text-sm); color: var(--d-text-2); }
+.d-work-state.yours > span:nth-child(2) { color: var(--d-attention); font-weight: 500; }
+.d-work-state .d-signal-time { display: none; }
+.d-dot-sep { color: var(--d-text-3); }
+
+.d-section { display: flex; flex-direction: column; gap: 10px; }
+.d-section-head { font-size: var(--d-text-xs); font-weight: 600; color: var(--d-text-3); }
+.d-prose { font-size: var(--d-text-md); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.d-when { color: var(--d-text-3); font-size: var(--d-text-xs); }
+
+.d-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--d-radius-md);
+  background: var(--d-tile);
+  color: var(--d-text);
+  text-decoration: none;
+}
+a.d-tile:hover { background: var(--d-active); }
+.d-tile-icon { color: var(--d-text-2); flex: none; }
+.d-tile-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.d-tile-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-tile-line { font-size: var(--d-text-xs); color: var(--d-text-3); }
+
+.d-quote { padding: 12px 14px; border-radius: var(--d-radius-md); background: var(--d-sunken); display: flex; flex-direction: column; gap: 6px; }
+.d-quote footer { font-size: var(--d-text-xs); color: var(--d-text-3); }
+
+.d-facts { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 6px 14px; font-size: var(--d-text-sm); }
+.d-facts dt { color: var(--d-text-3); }
+.d-facts dd { color: var(--d-text); overflow-wrap: anywhere; }
+
+.d-history { list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.d-history li { display: flex; flex-direction: column; gap: 4px; }
+.d-history .d-quote-text { padding-left: 12px; box-shadow: inset 2px 0 0 var(--d-border-strong); }

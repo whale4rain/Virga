@@ -1,0 +1,139 @@
+/*
+ * How I work pages (Sources, Rules, People, Forecast) inside the panel. These
+ * classes are the pages' own until they are rebuilt on the panel's parts;
+ * they follow the same look: filled cards, filled buttons, no outlines.
+ */
+
+.desk-page { display: flex; flex-direction: column; gap: 24px; padding-top: 4px; }
+.desk-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.desk-head > div { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 6px; }
+.d-panel .desk-title { display: none; }
+.desk-title { font-size: var(--d-text-xl); font-weight: 600; }
+.desk-lede { color: var(--d-text-2); max-width: 60ch; }
+.desk-h2 { font-size: var(--d-text-md); font-weight: 600; }
+.desk-entry { display: flex; flex-direction: column; gap: 4px; }
+.desk-empty { color: var(--d-text-3); padding: 8px 0; }
+
+.desk-btn {
+  font: inherit;
+  font-size: var(--d-text-sm);
+  font-weight: 500;
+  border: 0;
+  background: var(--d-accent-soft);
+  color: var(--d-text);
+  border-radius: var(--d-radius-sm);
+  padding: 0 12px;
+  min-height: var(--d-button-h-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background var(--d-fast);
+}
+.desk-btn:hover { background: var(--d-active); }
+.desk-btn.primary { background: var(--d-accent); color: var(--d-inverse); }
+.desk-btn.primary:hover { background: var(--d-accent-hover); }
+.desk-btn.quiet { background: transparent; color: var(--d-text-2); }
+.desk-btn.quiet:hover { background: var(--d-hover); }
+.desk-btn.danger { background: var(--d-danger); color: var(--d-inverse); }
+.desk-btn.small { min-height: 24px; padding: 0 8px; font-size: var(--d-text-xs); }
+.desk-btn:disabled { opacity: 0.45; cursor: default; }
+
+.desk-field {
+  font: inherit;
+  font-size: var(--d-text-sm);
+  color: var(--d-text);
+  background: var(--d-tile);
+  border: 0;
+  border-radius: var(--d-radius-sm);
+  padding: 7px 10px;
+  min-height: var(--d-field-h);
+  width: 100%;
+}
+.desk-field:focus { outline: none; background: var(--d-surface); box-shadow: inset 0 0 0 1.5px var(--d-focus); }
+.desk-card .desk-field { background: var(--d-surface); }
+textarea.desk-field { resize: vertical; min-height: 72px; line-height: 1.5; }
+select.desk-field {
+  width: auto;
+  appearance: none;
+  padding-right: 28px;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--d-text-3) 50%), linear-gradient(135deg, var(--d-text-3) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.desk-seg { display: inline-flex; background: var(--d-tile); border-radius: var(--d-radius-sm); padding: 3px; gap: 2px; }
+.desk-seg button { font: inherit; font-size: var(--d-text-sm); border: 0; background: transparent; color: var(--d-text-2); border-radius: var(--d-radius-xs); padding: 0 12px; min-height: 26px; cursor: pointer; }
+.desk-seg button[aria-checked="true"] { background: var(--d-surface); color: var(--d-text); font-weight: 500; box-shadow: var(--d-shadow-raised); }
+
+.desk-card { background: var(--d-tile); border-radius: var(--d-radius-md); padding: 14px 16px; }
+.desk-notice { display: flex; align-items: flex-start; gap: 12px; border-radius: var(--d-radius-md); padding: 10px 14px; background: var(--d-tile); }
+.desk-notice.err { background: var(--d-danger-soft); }
+.desk-notice.ok { background: var(--d-success-soft); }
+.desk-notice .grow { display: flex; flex-direction: column; gap: 4px; }
+
+.desk-pill { font-size: var(--d-text-xs); color: var(--d-text-3); white-space: nowrap; }
+.desk-pill.ok { color: var(--d-success); }
+.desk-pill.warn { color: var(--d-warn); }
+.desk-quote { padding-left: 12px; box-shadow: inset 2px 0 0 var(--d-border-strong); color: var(--d-text-2); overflow-wrap: anywhere; }
+.desk-why { display: flex; align-items: center; gap: 6px; font-size: var(--d-text-xs); color: var(--d-text-3); flex-wrap: wrap; }
+.desk-actions { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.desk-wrap { overflow-wrap: anywhere; word-break: break-all; }
+
+.desk-lane-group { display: flex; flex-direction: column; gap: 2px; }
+.desk-lane { display: flex; align-items: center; gap: 8px; font-size: var(--d-text-xs); font-weight: 600; color: var(--d-text-3); padding: 4px 0; }
+.desk-lane .n { font-weight: 400; }
+.desk-lane .desk-light { display: none; }
+.desk-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; align-items: start; }
+.desk-row > .desk-light { display: none; }
+.desk-row + .desk-row { box-shadow: inset 0 1px 0 var(--d-border); }
+.desk-row-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.desk-row-title { font-weight: 500; font-size: var(--d-text-md); }
+.desk-row-line { color: var(--d-text-2); overflow-wrap: anywhere; }
+.desk-row-age { font-size: var(--d-text-xs); color: var(--d-text-3); white-space: nowrap; }
+
+.desk-rule-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: start; }
+.desk-bar { display: inline-flex; gap: 2px; margin-right: 8px; vertical-align: middle; }
+.desk-bar span { width: 10px; height: 10px; border-radius: 3px; background: var(--d-active); }
+.desk-bar span.r { background: var(--d-success); }
+.desk-bar span.w { background: var(--d-danger); }
+
+.desk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.desk-source { display: flex; flex-direction: column; gap: 8px; }
+.desk-source-head { display: flex; align-items: center; gap: 8px; }
+.desk-source-head .name { font-weight: 600; }
+.desk-listen { display: flex; flex-wrap: wrap; gap: 6px; }
+.desk-listen span { font-size: var(--d-text-xs); background: var(--d-surface); border-radius: var(--d-radius-xs); padding: 2px 8px; color: var(--d-text-2); }
+.desk-form { display: flex; flex-direction: column; gap: 10px; }
+.desk-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--d-text-sm); color: var(--d-text-2); }
+.desk-form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.desk-form-row > * { flex: 1; min-width: 160px; }
+.desk-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.desk-secret { font-family: var(--d-mono); font-size: var(--d-text-xs); background: var(--d-surface); border-radius: var(--d-radius-xs); padding: 6px 8px; overflow-wrap: anywhere; user-select: all; }
+.desk-admission { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: center; }
+.desk-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--d-text-sm); color: var(--d-text-2); }
+.desk-savebar { position: sticky; bottom: -28px; display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin: 0 -4px; background: var(--d-raised); border-radius: var(--d-radius-md); box-shadow: var(--d-shadow-float); flex-wrap: wrap; }
+.desk-savebar .grow { flex: 1; min-width: 200px; font-size: var(--d-text-sm); color: var(--d-text-2); }
+
+/* Confirm dialog (lib/dialogs.tsx): a raised card on a dimmed page. */
+.desk-dialog {
+  max-width: 420px;
+  padding: 22px;
+  border: 0;
+  border-radius: var(--d-radius-lg);
+  background: var(--d-raised);
+  color: var(--d-text);
+  font-family: var(--d-font);
+  box-shadow: var(--d-shadow-float);
+}
+.desk-dialog::backdrop { background: var(--d-scrim); }
+.desk-dialog h2 { margin: 0 0 8px; font-size: var(--d-text-lg); }
+.desk-dialog p { margin: 0 0 18px; color: var(--d-text-2); }
+.desk-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+@media (max-width: 760px) {
+  .desk-admission { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

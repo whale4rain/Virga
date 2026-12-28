@@ -43,31 +43,34 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 const show = (route: DeskRoute, host: Host = HOST) => render(createElement(HostContext.Provider, { value: host }, createElement(DeskApp, { route })))
 
-it('shows what needs you on Today, and sends a request to the Desk', async () => {
+it('shows what needs you in the conversation and the Work panel, and asks tnega', async () => {
   const send = vi.spyOn(api, 'sendToDesk').mockResolvedValue({ messageId: 'm1', createdAt: 1 })
-  show({ page: 'today' })
-  expect(await screen.findAllByRole('link', { name: 'Bump Playwright to 1.58' })).toHaveLength(2)
-  expect(screen.getByText('Hold the bump, or pin the two tests?')).toBeTruthy()
-  expect(screen.getByText('alice asked on issue #212')).toBeTruthy()
+  show({ page: 'work' })
+  expect(await screen.findAllByRole('link', { name: /Bump Playwright to 1\.58/ })).not.toHaveLength(0)
+  expect(screen.getByRole('heading', { name: /Your turn/ })).toBeTruthy()
+  expect(screen.getAllByText('Hold the bump, or pin the two tests?')).toHaveLength(2)
   expect(screen.getByText('One thing waits for you.')).toBeTruthy()
-  expect(await screen.findByText(/1 thing it would have taken on waits/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Work, 1 needs you' })).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'Ask tnega' }), { target: { value: 'Upgrade the docs build to Node 24' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await waitFor(() => expect(send).toHaveBeenCalledWith('/srv/members/mia', 'desk-1', 'Upgrade the docs build to Node 24'))
-  expect(await screen.findByText(/Sent to your Desk/)).toBeTruthy()
+  expect(await screen.findByText(/tnega answers here/)).toBeTruthy()
 })
 
-it('answers a Work\'s question from its page', async () => {
+it('answers a Work\'s question on the panel, and talks to the open Work from the composer', async () => {
   const detail: DeskWorkDetail = { ...asking, topics: asking.topics ?? [], origin: { actor: { id: 'alice', bot: false }, text: '@tnega-bot bump Playwright', at: 1 } }
   vi.spyOn(api, 'deskWork').mockResolvedValue({ work: detail })
   const tell = vi.spyOn(api, 'deskTellWork').mockResolvedValue({ work: asking })
   show({ page: 'work', workId: 'w1' })
   expect(await screen.findByRole('heading', { name: 'Bump Playwright to 1.58' })).toBeTruthy()
   expect(screen.getByText('@tnega-bot bump Playwright')).toBeTruthy()
-  expect(screen.getByText('Explicit request, no rule needed · rules version 4')).toBeTruthy()
+  expect(screen.getByText('They asked tnega by name')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Pin them.' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
   await waitFor(() => expect(tell).toHaveBeenCalledWith('w1', 'Pin them.'))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message Bump Playwright to 1.58' }), { target: { value: 'Also bump the docs.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(tell).toHaveBeenCalledWith('w1', 'Also bump the docs.'))
 })
 
 it('marks a forecast right, and changes whether rules may act', async () => {
@@ -125,7 +128,7 @@ it('shows a message for you on Today, and answers it with a reply', async () => 
   fireEvent.change(screen.getByLabelText('Your reply'), { target: { value: 'On it tomorrow.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
   await waitFor(() => expect(answer).toHaveBeenCalledWith('sig-9', 'reply', 'On it tomorrow.'))
-  await waitFor(() => expect(screen.queryByText('Messages for you')).toBeNull())
+  await waitFor(() => expect(screen.queryByText('Dana Lee · Slack, Thread in C1')).toBeNull())
 })
 
 it('links a suggested person, and says names give no permission', async () => {
@@ -222,7 +225,7 @@ it('gives every add-source field a pattern the browser can compile', async () =>
 it('sends a signed-out person to sign in instead of trying again', async () => {
   vi.spyOn(api, 'desk').mockRejectedValue(new ApiError(401, 'sign in first'))
   show({ page: 'today' })
-  expect(await screen.findByText(/You are signed out/)).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'You are signed out' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/')
 })
 
@@ -235,12 +238,12 @@ it('opens a shared Desk from the switcher, without asking or changing its Source
   }
   const desk = vi.spyOn(api, 'desk').mockResolvedValueOnce({ ...snapshot, role: 'owner', you: 'acct-mia', desks: shared.desks }).mockResolvedValue(shared)
   show({ page: 'sources' })
-  const switcher = await screen.findByRole('combobox', { name: 'Desk' })
-  expect(screen.getByRole('link', { name: 'Ask tnega' })).toBeTruthy()
-  fireEvent.change(switcher, { target: { value: 'desk-2' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Desk: Desk' }))
+  expect(screen.getByRole('textbox', { name: 'Ask tnega' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: "olga's Desk" }))
   await waitFor(() => expect(desk).toHaveBeenCalledTimes(2))
   expect(localStorage.getItem('virga.desk')).toBe('desk-2')
-  await waitFor(() => expect(screen.queryByRole('link', { name: 'Ask tnega' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Ask tnega' })).toBeNull())
   expect(screen.queryByRole('button', { name: 'Add a source' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull()
   localStorage.removeItem('virga.desk')

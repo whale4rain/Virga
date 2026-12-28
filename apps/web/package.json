@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && vite build",
     "dev": "vite",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "preview:fixtures": "VIRGA_FIXTURES=1 vite --port 5199 --strictPort"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "5.2.8",
