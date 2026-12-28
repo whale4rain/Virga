@@ -997,7 +997,9 @@ class DeskEngine extends DeskService {
       const reply = input.reply?.trim()
       // The owner asked in the Desk's conversation, and the newest message is not from somewhere
       // with its own reply path (a review on a pull request the Work opened): it goes back to them.
-      const own = work.mandate.askedBy.sourceId === DESK_SOURCE && !topic?.replyPaths.length
+      // Its newest input decides: a later note or run-again from the owner is answered to the owner.
+      const newestInput = work.inputs.reduce<Work['inputs'][number] | undefined>((latest, entry) => !latest || entry.at >= latest.at ? entry : latest, undefined)
+      const own = work.mandate.askedBy.sourceId === DESK_SOURCE && !(newestInput?.kind === 'signal' && topic?.replyPaths.length)
       const forOwnerText = own ? reply ?? (input.kind === 'ready' ? input.text.trim() : undefined) : undefined
       if (forOwnerText) {
         await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `own:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, text: forOwnerText } })

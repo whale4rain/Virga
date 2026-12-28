@@ -73,9 +73,21 @@ it('fails an owner answer that is about something else', () => {
 
 it('wants a review answered on the pull request it came from', async () => {
   const { followUpProblems } = await import('../src/index.js')
-  const unsent = { scenarioId: 'x', workId: 'w', text: 't', expect: 'handled' as const, good: '', reportedBefore: 0, posted: [], pull: 201, sentAt: 0 }
+  const unsent = { scenarioId: 'x', workId: 'w', text: 't', expect: 'handled' as const, good: '', reportedBefore: 0, posted: [], noPull: true }
   const review = { scenarioId: 'x', workId: 'w', signalId: 's', text: 't', expect: 'handled' as const, good: '', reportedBefore: 0, posted: [], outcome: 'handled' as const, pull: 201, sentAt: 0 }
   expect(followUpProblems({ ...review, repliedOn: ['pr/201'] })).toEqual([])
   expect(followUpProblems({ ...review, repliedOn: ['issue/107'] })).toEqual(['replied on issue/107 instead of pr/201'])
   expect(followUpProblems(unsent)).toEqual(['the Work opened no pull request to review'])
+})
+
+it('judges a Work by its first report when the case says how it should start', () => {
+  const unclear = SCENARIOS.find(scenario => scenario.id === 'unclear')
+  if (!unclear) throw new Error('no unclear case')
+  const run = (firstReport: string): ScenarioRun => ({
+    scenario: unclear, signalId: 's', posted: [{ purpose: 'result', text: 'Set to 30 s.' }], firstReport,
+    decision: { outcome: 'accept', reason: '', workId: 'w' },
+    work: { title: 'Change timeout', scope: 'Ask, then change it.', stage: 'ended', report: { kind: 'ready', text: 'Done.' } },
+  })
+  expect(score(run('waiting'), []).problems).toEqual([])
+  expect(score(run('ready'), []).problems).toEqual(['the Work reported ready first, not waiting'])
 })

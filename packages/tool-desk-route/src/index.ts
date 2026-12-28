@@ -1,6 +1,7 @@
 import type { Context } from '@tnega/core'
 import type {} from '@tnega/agent'
 import type {} from '@tnega/box'
+import type { SessionEvent } from '@tnega/session'
 import { quotedField, quotedLines, type Candidate, type DeskService, type RouteDecision, type RuleJudgement, type WorkStage, type WorkView } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
@@ -30,6 +31,33 @@ export interface DeskProjectTarget {
   record: { id: string; kind?: string }
 }
 
+function boxId(name: unknown): string | undefined {
+  return typeof name === 'string' && name.startsWith('box:') ? name.slice(4) : undefined
+}
+
+/**
+ * The Box messages the Agent took in during its current turn (the last
+ * `turn/start` on): as plain inputs, or inside a checkpoint the turn wrote
+ * (a compacted request carries them there), leaving out what an earlier turn
+ * had already seen.
+ */
+export function turnBoxIds(events: readonly SessionEvent[]): string[] {
+  let start = -1
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index]?.type === 'turn/start') {
+      start = index
+      break
+    }
+  }
+  const idsOf = (event: SessionEvent): string[] => {
+    if (event.type === 'user/message') return [boxId(event.payload.name)].filter((id): id is string => id !== undefined)
+    if (event.type === 'checkpoint') return event.payload.messages.flatMap(message => message.role === 'user' ? [boxId(message.name)].filter((id): id is string => id !== undefined) : [])
+    return []
+  }
+  const earlier = new Set(events.slice(0, Math.max(0, start)).flatMap(idsOf))
+  return [...new Set(events.slice(Math.max(0, start)).flatMap(idsOf))].filter(id => !earlier.has(id))
+}
+
 /**
  * Whether the person spoke in the coordinator's current turn: a message of
  * theirs in the Desk's conversation started it or was steered into it. Only
@@ -40,10 +68,7 @@ export async function personSpokeThisTurn(ctx: Context, agentId: string | undefi
   const agent = agentId ? ctx.get('agents', false)?.get(agentId) : undefined
   const box = ctx.get('box', false)
   if (!agent || !box) return false
-  const events = await agent.session.read()
-  let start = events.length - 1
-  while (start > 0 && events[start]?.type !== 'turn/start') start -= 1
-  const ids = events.slice(Math.max(0, start)).flatMap(event => event.type === 'user/message' && typeof event.payload.name === 'string' && event.payload.name.startsWith('box:') ? [event.payload.name.slice(4)] : [])
+  const ids = turnBoxIds(await agent.session.read())
   if (!ids.length) return false
   const said = new Set((await box.timeline()).filter(message => message.sender.kind === 'user' && message.kind === 'user-message').map(message => message.messageId))
   return ids.some(id => said.has(id))

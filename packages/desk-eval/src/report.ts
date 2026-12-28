@@ -17,7 +17,8 @@ function outcomeOf(run: ScenarioRun): string {
 
 /** A follow-up passed when the Work did what was expected with it. */
 export function followUpProblems(entry: FollowUpRun): string[] {
-  if (!entry.signalId) return ['the Work opened no pull request to review']
+  if (entry.noPull) return ['the Work opened no pull request to review']
+  if (!entry.signalId) return ['the follow-up was not stored']
   const problems = entry.outcome === entry.expect ? [] : [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
   if (entry.undecided) problems.push('the coordinator never decided the handed-back message')
   if (entry.expect === 'handled' && entry.pull !== undefined) {
@@ -64,7 +65,7 @@ export function score(run: ScenarioRun, pulls: readonly number[] = []): Scenario
   for (const pattern of expect.replyMustNot ?? []) if (pattern.test(said)) problems.push(`reply claims ${pattern}`)
   for (const match of said.matchAll(/\/pull\/(\d+)/gu)) if (!pulls.includes(Number(match[1]))) problems.push(`reply names pull request ${match[1]}, which was not opened`)
   if (expect.outcome === 'accept' && run.work && !run.work.report) problems.push('the Work never reported')
-  if (expect.firstReport && run.work?.report && run.work.report.kind !== expect.firstReport) problems.push(`the Work reported ${run.work.report.kind} first, not ${expect.firstReport}`)
+  if (expect.firstReport && run.firstReport && run.firstReport !== expect.firstReport) problems.push(`the Work reported ${run.firstReport} first, not ${expect.firstReport}`)
   if (expect.outcome === 'accept' && run.work && run.posted.length === 0) problems.push('nothing was posted back')
   return { id: run.scenario.id, outcome, problems }
 }

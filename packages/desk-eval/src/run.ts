@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { workspaceProjectStateRoot } from '@tnega/home'
 import { ProjectHost } from '@tnega/project-host'
 import { webServer } from '@tnega/web-kit'
-import type { DeskService, OutboxMessage, PolicyBody, WorkView } from '@virga/desk'
+import { DESK_SOURCE, type DeskService, type OutboxMessage, type PolicyBody, type WorkView } from '@virga/desk'
 import { deskCapability, deskProjectExtensions } from '@virga/server'
 import { fixtureRepository } from './fixture.js'
 import { EVAL_ACCOUNT, EVAL_REPO, EVAL_RULES, EVAL_SOURCE_POLICY, OWNER_ASKS, type OwnerAsk, type Scenario } from './scenarios.js'
@@ -39,6 +39,8 @@ export interface ScenarioRun {
   signalId?: string
   /** How the Gate took it in, when it did not reach the coordinator. */
   filtered?: string
+  /** The kind of the Work's first report other than progress, as seen while the run went on. */
+  firstReport?: string
   decision?: { outcome: string; reason: string; would?: { title: string; scope: string }; judgements?: Array<{ ruleId: string; applies: boolean; why: string }>; workId?: string }
   /** The Work it started, at the end of the run. */
   work?: { title: string; scope: string; stage: string; report?: { kind: string; text: string; question?: string } }
@@ -66,6 +68,8 @@ export interface FollowUpRun {
   undecided?: boolean
   /** `pr` follow-ups: the pull request it went to, and where the Work's later replies were posted. */
   pull?: number
+  /** A `pr` follow-up with no pull request of the Work's to send it to. */
+  noPull?: boolean
   repliedOn?: string[]
   sentAt?: number
 }
@@ -321,6 +325,8 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       const work = works.find(view => view.work.origin.signalIds.includes(run.signalId ?? ''))
       if (work) {
         run.decision ??= { outcome: 'accept', reason: '', workId: work.work.id }
+        const report = work.work.latestReport
+        if (report && report.kind !== 'progress') run.firstReport ??= report.kind
         run.work = { title: work.work.title, scope: work.work.mandate.scope, stage: work.stage, ...(work.work.latestReport ? { report: { kind: work.work.latestReport.kind, text: work.work.latestReport.text, ...(work.work.latestReport.question ? { question: work.work.latestReport.question } : {}) } } : {}) }
       }
     }
@@ -357,7 +363,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       const before = await desk.work(project.id, workId)
       const pull = followUp.on === 'pr' ? github.pulls.find(entry => entry.head.startsWith(`desk/${workId.slice(0, 8)}`)) : undefined
       if (followUp.on === 'pr' && !pull) {
-        followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, reportedBefore: 0, posted: [] })
+        followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, reportedBefore: 0, posted: [], noPull: true })
         continue
       }
       const target = pull ? { ...run.scenario, topic: { key: `pr/${pull.number}`, title: pull.title } } : run.scenario
@@ -419,7 +425,9 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
         const after = timeline.slice(timeline.findIndex(envelope => envelope.messageId === sent.messageId) + 1)
         const answer = after.filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text).join('\n\n') || undefined
         const tools = calls.slice(from).filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls.map(entry => entry.name))
-        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated: tools.includes('work_start') })
+        // Delegated only when a Work for the owner exists: a refused work_start call does not count.
+        const delegated = (await desk.works(project.id)).some(view => view.work.mandate.askedBy.sourceId === DESK_SOURCE && view.work.createdAt >= askedAt)
+        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated })
       }
     }
 

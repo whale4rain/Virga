@@ -10,6 +10,7 @@
     "@tnega/agent": "workspace:*",
     "@tnega/box": "workspace:*",
     "@tnega/core": "workspace:*",
+    "@tnega/session": "workspace:*",
     "@tnega/tools": "workspace:*",
     "@virga/desk": "workspace:*"
   }

@@ -90,8 +90,8 @@ export function usedSince(events: readonly SessionEvent[], since: number, now: n
   return { tokens, minutes: activeMs / 60_000 }
 }
 
-/** The Desk tools whose success means a turn told the Desk where its Work stands. */
-const DESK_ENDINGS: ReadonlySet<string> = new Set(['work_report', 'signal_hand_back', 'topic_unrelated'])
+/** Desk tools that settle a later message without a new report: handing it back, or calling it unrelated. */
+const DESK_ENDINGS: ReadonlySet<string> = new Set(['signal_hand_back', 'topic_unrelated'])
 
 /**
  * Whether a thread's last turn ended, at least {@link DESK_METER_MS} ago and
@@ -112,9 +112,9 @@ export function stalledRun(events: readonly SessionEvent[], since: number, repor
   // The first turn starts as the brief lands, just before the run is marked started.
   if (end.ts < since || now - end.ts < DESK_METER_MS) return undefined
   if (reportedAt !== undefined && reportedAt >= start) return undefined
-  // A turn that reported or handed its message back through the Desk said what it had to.
-  const said = events.some(event => event.ts >= start && event.type === 'tool/result' && event.payload.ok && DESK_ENDINGS.has(event.payload.name))
-  if (said) return undefined
+  // A turn that only handed a later message back said what it had to, once the Work's own ask had its answer.
+  const settled = reportedAt !== undefined && events.some(event => event.ts >= start && event.type === 'tool/result' && event.payload.ok && DESK_ENDINGS.has(event.payload.name))
+  if (settled) return undefined
   const reason = end.payload.reason
   const error = reason?.kind === 'error' ? reason.error.message : end.payload.error?.message
   return error ? { error } : {}

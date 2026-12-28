@@ -515,6 +515,9 @@ importers:
       '@tnega/core':
         specifier: workspace:*
         version: link:../../tnega/packages/core
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../../tnega/packages/session
       '@tnega/tools':
         specifier: workspace:*
         version: link:../../tnega/packages/tools
