@@ -47,7 +47,9 @@ export function createDeskClient(options: DeskClientOptions = {}) {
     deskShare: (login: string) => call<{ member: DeskMember }>(desk('/members'), { method: 'POST', body: { login } }),
     /** Stop sharing with an account (the owner), or leave a shared Desk (a member, with their own id). */
     deskUnshare: (accountId: string) => call<{ ok: true }>(desk(`/members/${id(accountId)}`), { method: 'DELETE' }),
-    deskWorks: (signal?: AbortSignal) => call<{ works: DeskWorkView[] }>(desk('/works'), { signal }),
+    /** Every open Work and the latest ended ones: 100, or `ended` (up to 1000) when a Done view wants more. */
+    deskWorks: (signal?: AbortSignal, options: { ended?: number } = {}) =>
+      call<{ works: DeskWorkView[] }>(desk(options.ended ? `/works?ended=${Math.min(1000, Math.max(1, Math.floor(options.ended)))}` : '/works'), { signal }),
     deskWork: (workId: string, signal?: AbortSignal) => call<{ work: DeskWorkDetail }>(desk(`/works/${id(workId)}`), { signal }),
     /** Tell a Work's thread something; it reads it on its next turn. */
     deskTellWork: (workId: string, text: string) => call<{ work: DeskWorkView }>(desk(`/works/${id(workId)}/messages`), { method: 'POST', body: { text } }),

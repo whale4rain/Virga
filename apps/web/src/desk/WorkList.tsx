@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { api } from '../lib/api'
 import type { DeskWorkView } from '@virga/client/desk'
 import { deskDock, deskWorkTouched } from '@virga/client/desk'
 import { Signal } from '../ui/Signal'
@@ -19,13 +20,28 @@ export function WorkRow({ view, now, current }: { view: DeskWorkView; now: numbe
   )
 }
 
+/** How many ended Works the server sends unasked, and how many "Show older" reads. */
+const SERVER_DONE = 100
+const OLDER_DONE = 1000
+
 /**
  * All work (desk.md, "Work"): grouped by who has the ball. Your turn first in
  * rust, finished work folded to one line until asked.
  */
 export function WorkList({ works, now, currentId }: { works: readonly DeskWorkView[]; now: number; currentId?: string | undefined }) {
   const [showDone, setShowDone] = useState(false)
-  const groups = deskDock(works, { doneLimit: 50 })
+  const [older, setOlder] = useState<{ works: DeskWorkView[]; error?: string; busy: boolean } | undefined>()
+  // The server sends the latest 100 ended Works; older ones are read when asked for.
+  const all = older ? [...works, ...older.works.filter(view => view.group === 'done' && !works.some(other => other.work.id === view.work.id))] : works
+  const groups = deskDock(all, { doneLimit: older ? OLDER_DONE : SERVER_DONE })
+  const doneCount = works.filter(view => view.group === 'done').length
+  const loadOlder = () => {
+    setOlder({ works: [], busy: true })
+    api.deskWorks(undefined, { ended: OLDER_DONE }).then(
+      result => setOlder({ works: result.works, busy: false }),
+      caught => setOlder({ works: [], busy: false, error: caught instanceof Error ? caught.message : String(caught) }),
+    )
+  }
   if (groups.length === 0) {
     return (
       <div className="d-empty">
@@ -53,6 +69,12 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
                 </h3>
               )}
             {(!done || showDone) && group.works.map(view => <WorkRow key={view.work.id} view={view} now={now} current={view.work.id === currentId} />)}
+            {done && showDone && doneCount >= SERVER_DONE && !older?.works.length && (
+              <div className="d-actions d-more">
+                <button type="button" className="d-btn quiet small" disabled={older?.busy} onClick={loadOlder}>Show older</button>
+                {older?.error && <span className="d-meta" role="alert">{older.error}</span>}
+              </div>
+            )}
           </section>
         )
       })}
