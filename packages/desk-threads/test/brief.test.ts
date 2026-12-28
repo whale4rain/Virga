@@ -19,7 +19,7 @@ const input = { id: 'i1', kind: 'signal' as const, text: 'Alice wrote: please fi
 
 it('names where a GitHub Work was asked and how to get its code', () => {
   const brief = workBrief(view, [input], { origin: { kind: 'github', title: 'Flaky test', url: 'https://github.com/acme/widgets/issues/7' } })
-  expect(brief).toMatch(/^\[Desk work w1\] Fix flaky test/u)
+  expect(brief).toMatch(/^\[Desk work w1\] "Fix flaky test"/u)
   expect(brief).toContain('Asked on github in "Flaky test" ("https://github.com/acme/widgets/issues/7").')
   expect(brief).toContain('clone https://github.com/acme/widgets.git')
   expect(brief).toContain('Alice wrote: please fix')
