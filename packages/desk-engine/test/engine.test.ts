@@ -1182,3 +1182,21 @@ it('lists every open Work and only the latest ended ones', async () => {
   expect((await engine.works('desk-1')).map(view => view.work.id)).toEqual([done, open])
   expect((await engine.works('desk-1', { ended: 0 })).map(view => view.work.id)).toEqual([open])
 })
+
+it('runs what the owner asks the Desk directly as a Work with the Policy\'s budget and nothing to reply to', async () => {
+  const { engine, asked, settle, github } = await desk()
+  await engine.savePolicy('desk-1', { ...(await engine.policy('desk-1')).body, limits: { budget: { tokens: 50_000, minutes: 10 } } }, { by: 'acct-alice' })
+  const view = await engine.startOwnWork('desk-1', { title: 'Summarise Virga', scope: 'Read the README and summarise it.', text: 'summarise whale4rain/Virga', by: 'acct-alice' })
+  expect(view.work).toMatchObject({ title: 'Summarise Virga', replyPaths: [], mandate: { strength: 'explicit', askedBy: { sourceId: 'desk', actor: { id: 'acct-alice' } }, budget: { tokens: 50_000, minutes: 10 } } })
+  expect(view.work.inputs[0]?.text).toContain('owns this Desk asked for this')
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.launch).at(-1)?.payload).toMatchObject({ workId: view.work.id })
+  expect((await engine.works('desk-1')).map(entry => entry.work.id)).toContain(view.work.id)
+  // Its report ends it with nothing posted outside, and no note about an outside person.
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'Virga is the Desk.' })
+  await settle()
+  expect((await engine.work('desk-1', view.work.id))?.work.ended).toMatchObject({ outcome: 'completed' })
+  expect(github.comments).toEqual([])
+  expect(await engine.outbox('desk-1', view.work.id)).toEqual([])
+  await expect(engine.startOwnWork('desk-1', { title: ' ', scope: 'x', text: 'y', by: 'acct-alice' })).rejects.toThrow(/title/)
+})

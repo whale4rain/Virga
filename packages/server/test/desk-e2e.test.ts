@@ -495,7 +495,15 @@ it('keeps a key the owner types for a Source in their Desk folder, and never sho
   const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(kai), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/keys', account: 'tnega-bot' } }) })
   const { source } = await added.json() as { source: { id: string } }
   const checks = (await health()).checks
-  expect(checks.find(check => check.id === `reach:${source.id}`)).toMatchObject({ ok: false, title: 'acme/keys cannot reach this server' })
+  const reach = checks.find(check => check.id === `reach:${source.id}`)
+  expect(reach).toMatchObject({ ok: false, title: 'acme/keys cannot send anything to this server', action: { label: 'Switch to polling', sourceId: source.id, config: { connection: 'poll' } } })
+  expect(JSON.stringify(reach)).not.toContain('TNEGA_')
   expect(checks.find(check => check.id === 'model')).toMatchObject({ ok: true })
   expect(checks.find(check => check.id === 'replies')).toMatchObject({ ok: true })
+  // The button's change: the Source now polls, so nothing needs to reach the server.
+  const switched = await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(kai), body: JSON.stringify({ config: { connection: 'poll' } }) })
+  expect(await switched.json()).toMatchObject({ source: { enabled: true, config: { repo: 'acme/keys', connection: 'poll' } } })
+  expect((await health()).checks.find(check => check.id === `reach:${source.id}`)).toBeUndefined()
+  // A change may tune a Source, not point it at another repository.
+  expect((await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(kai), body: JSON.stringify({ config: { repo: 'acme/other' } }) })).status).toBe(400)
 })

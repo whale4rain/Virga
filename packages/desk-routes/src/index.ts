@@ -21,13 +21,14 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  * - `POST /api/desk/policy/replay` (`{ policy, since? }`): what a draft Policy's Gate
  *   would have answered differently on the recorded Signals; nothing is saved.
  * - `GET /api/desk/works`: the Desk's open Works and the latest 100 ended ones (`?ended=` for up to 1000), with their stages.
+ * - `POST /api/desk/works` (`{ title, scope, text }`): Work asked of the Desk directly, with a budget like any other.
  * - `GET /api/desk/works/<id>`: one Work, the request it came from, its Topics.
  * - `POST /api/desk/works/<id>/messages` (`{ text }`): tell the Work something;
  *   an ended Work (not a stopped one) resumes.
  * - `POST /api/desk/works/<id>/stop` (`{ reason? }`), `/retry`.
  * - `POST /api/desk/signals/<id>/reassess`: a Signal the Desk set aside goes to
  *   the coordinator again.
- * - `GET /api/desk/sources`, `PUT /api/desk/sources/<id>` (`{ enabled }`).
+ * - `GET /api/desk/sources`, `PUT /api/desk/sources/<id>` (`{ enabled }` and/or `{ config }`, laid over the current configuration).
  * - `GET /api/desk` also says the sender's `role` and the `desks` they can open
  *   (send `x-virga-desk: <id>` to open a shared one). `POST /api/desk/members`
  *   (`{ login }`, the owner) shares the Desk; `DELETE /api/desk/members/<accountId>`
@@ -424,6 +425,15 @@ export const deskRoutes = {
       if (asked && req.headers['x-virga-desk'] === undefined) req.headers['x-virga-desk'] = asked
       await streams.open(await signedIn(req), res)
     })
+    handle('POST', '/api/desk/works', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      const body = await readJsonBody(req, 16 * 1024)
+      const title = optionalText(body, 'title')
+      const scope = optionalText(body, 'scope')
+      const text = optionalText(body, 'text')
+      if (!title || !scope || !text) throw new HttpError(400, 'a Work needs title, scope and text')
+      sendJson(res, 201, { work: await desk.startOwnWork(deskId, { title, scope, text, by: actor(req) }) })
+    })
     handle('GET', '/api/desk/works', 'exact', async (req, res, url) => {
       const deskId = await signedIn(req)
       // Every open Work, and the latest ended ones: `?ended=` asks for more (at most 1000).
@@ -493,8 +503,15 @@ export const deskRoutes = {
       const { id, action } = pathParts(url.pathname, SOURCES)
       if (action) throw new HttpError(404, 'not found')
       const body = await readJsonBody(req)
-      if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false')
-      sendJson(res, 200, { source: shown(await desk.setSource(deskId, id, { enabled: body.enabled })) })
+      if (body.enabled !== undefined && typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false')
+      const config = body.config
+      if (config !== undefined && (typeof config !== 'object' || config === null || Array.isArray(config))) throw new HttpError(400, 'config must be an object')
+      if (body.enabled === undefined && config === undefined) throw new HttpError(400, 'give enabled or config')
+      const patch = {
+        ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+        ...(config ? { config: Object.fromEntries(Object.entries(config)) } : {}),
+      }
+      sendJson(res, 200, { source: shown(await desk.setSource(deskId, id, patch)) })
     })
   },
 }
