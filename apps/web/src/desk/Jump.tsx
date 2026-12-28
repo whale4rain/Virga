@@ -12,9 +12,13 @@ export function openJump(): void {
   window.dispatchEvent(new Event(JUMP_EVENT))
 }
 
+function onMac(): boolean {
+  return /Mac|iPhone|iPad/.test(navigator.platform)
+}
+
 /** The shortcut as this computer writes it. */
 export function jumpKeys(): string {
-  return /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+  return onMac() ? '⌘K' : 'Ctrl K'
 }
 
 export interface JumpTarget {
@@ -63,21 +67,37 @@ export function Jump({ works, go }: { works: readonly DeskWorkView[]; go: (route
   const dialog = useRef<HTMLDialogElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
-  const [at, setAt] = useState(0)
+  const [activeId, setActiveId] = useState<string | undefined>()
+  const back = useRef<Element | null>(null)
   const found = useMemo(() => jumpTargets(works, query), [works, query])
+  // The highlight follows a target, not a place, so a list that changes under it keeps it.
+  const at = Math.max(0, found.findIndex(target => target.id === activeId))
+  const active = found[at]
+  const setAt = (next: (index: number) => number) => {
+    const index = Math.max(0, Math.min(found.length - 1, next(at)))
+    setActiveId(found[index]?.id)
+  }
+
+  useEffect(() => {
+    document.getElementById(`d-jump-opt-${at}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [at])
 
   useEffect(() => {
     const toggle = () => {
       const node = dialog.current
       if (!node) return
       if (node.open) { node.close(); return }
+      // Never over another dialog, such as a confirm still waiting for an answer.
+      if (document.querySelector('dialog[open]')) return
+      back.current = document.activeElement
       setQuery('')
-      setAt(0)
+      setActiveId(undefined)
       node.showModal?.()
       field.current?.focus()
     }
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+      const held = onMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+      if (event.key.toLowerCase() !== 'k' || !held || event.altKey || event.shiftKey || event.repeat) return
       event.preventDefault()
       toggle()
     }
@@ -101,26 +121,38 @@ export function Jump({ works, go }: { works: readonly DeskWorkView[]; go: (route
     else if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); choose(found[at]) }
   }
 
-  const active = found[at]
+  // Focus goes back where it was; if that is gone (a menu item), to the composer.
+  const onClose = () => {
+    const before = back.current
+    back.current = null
+    const target = before instanceof HTMLElement && before.isConnected && before !== document.body ? before : document.getElementById('desk-ask')
+    target?.focus({ preventScroll: true })
+  }
+  // Only a press that starts and ends on the dim backdrop closes it.
+  const downOnBackdrop = useRef(false)
+
   return (
-    <dialog ref={dialog} className="d-jump d-tokens" aria-label="Jump to a work or page"
-      onClick={event => { if (event.target === dialog.current) dialog.current.close() }}>
-      <input ref={field} className="d-jump-field" role="combobox" aria-expanded="true" aria-controls="d-jump-list" aria-autocomplete="list"
-        aria-activedescendant={active ? `d-jump-${active.id}` : undefined} aria-label="Jump to"
+    <dialog ref={dialog} className="d-jump d-tokens" aria-label="Jump to a work or page" onClose={onClose}
+      onPointerDown={event => { downOnBackdrop.current = event.target === dialog.current }}
+      onClick={event => { if (downOnBackdrop.current && event.target === dialog.current) dialog.current.close() }}>
+      <div className="d-jump-box">
+      <input ref={field} className="d-jump-field" role="combobox" aria-expanded={found.length > 0} aria-controls="d-jump-list" aria-autocomplete="list"
+        aria-activedescendant={active ? `d-jump-opt-${at}` : undefined} aria-label="Jump to"
         placeholder="Jump to a work or page" value={query}
-        onChange={event => { setQuery(event.target.value); setAt(0) }} onKeyDown={onKey} />
+        onChange={event => { setQuery(event.target.value); setActiveId(undefined) }} onKeyDown={onKey} />
       <ul id="d-jump-list" className="d-jump-list" role="listbox" aria-label="Matches">
         {found.map((target, index) => (
-          <li key={target.id} id={`d-jump-${target.id}`} role="option" aria-selected={index === at}
+          <li key={target.id} id={`d-jump-opt-${index}`} role="option" aria-selected={index === at}
             className={`d-jump-item${index === at ? ' active' : ''}`}
-            onMouseMove={() => setAt(index)} onClick={() => choose(target)}>
+            onMouseMove={() => setActiveId(target.id)} onClick={() => choose(target)}>
             <span className="d-jump-title">{target.title}</span>
             <span className="d-jump-hint">{target.hint}</span>
             {target.view && signalOf(target.view) !== 'idle' && <span aria-hidden><Signal kind={signalOf(target.view)} label={target.hint} /></span>}
           </li>
         ))}
-        {found.length === 0 && <li className="d-jump-none" role="presentation">Nothing called that. Ask Virga in the conversation instead.</li>}
       </ul>
+      {found.length === 0 && <p className="d-jump-none" role="status">Nothing called that. Ask Virga in the conversation instead.</p>}
+      </div>
     </dialog>
   )
 }

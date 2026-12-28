@@ -327,7 +327,7 @@ textarea.d-field { resize: none; line-height: 1.5; }
 .d-jump {
   margin: 12vh auto auto;
   width: min(560px, calc(100vw - 32px));
-  padding: 8px;
+  padding: 0;
   border: 0;
   border-radius: var(--d-radius-lg);
   background: var(--d-raised);
@@ -335,6 +335,7 @@ textarea.d-field { resize: none; line-height: 1.5; }
   font-family: var(--d-font);
   box-shadow: var(--d-shadow-float);
 }
+.d-jump-box { padding: 8px; }
 .d-jump::backdrop { background: var(--d-scrim); }
 .d-jump-field {
   width: 100%;
