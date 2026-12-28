@@ -28,6 +28,7 @@ server has sign-in, Postgres and the control loop; `virga server start` runs it.
 | `desk-routes` (`@virga/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`, `POST /api/desk/policy/replay`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Relays (`GET /api/desk/relays`, `POST …/<id>`); Contacts (`GET`/`POST /api/desk/contacts`, `PUT`/`DELETE …/<id>`); memory (`GET`/`POST /api/desk/memory`, `DELETE …/<id>`); members (`POST /api/desk/members`, `DELETE …/<accountId>`; header `x-virga-desk` opens a shared Desk); Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
 | `server` (`@virga/server`) | Composition: `deskCapability`, the `virga()` tnega server extension, the Desk screen at `/virga/` and the `virga` command |
 | `client` (`@virga/client`) | The Desk API's JSON shapes, the Dock grouping and `createDeskClient` for `/api/desk*` |
+| `desk-eval` (`@virga/desk-eval`) | Not shipped: runs the Desk's agent on scenarios against a real model and reports what it decided and posted (`pnpm desk-eval`) |
 
 ## How a mention becomes a reply
 

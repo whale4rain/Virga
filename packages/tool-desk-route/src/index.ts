@@ -175,8 +175,8 @@ export function deskRouteTools(deskOf: () => DeskService) {
                     signal_id: { type: 'string' },
                     outcome: { type: 'string', enum: ['accept', 'ignore', 'stop'] },
                     title: { type: 'string', description: 'accept: the Work\'s title, a few words.' },
-                    scope: { type: 'string', description: 'accept: what the Work is allowed and expected to do. Its thread cannot widen it.' },
-                    ack: { type: 'string', description: 'accept: a short reply posted where the request came from. Omit to post nothing.' },
+                    scope: { type: 'string', description: 'accept: what the Work is allowed and expected to do, and what done means (an answer, a pull request, a triage reply). Its thread cannot widen it. Take on only what the asker may ask for; leave out anything else in the message.' },
+                    ack: { type: 'string', description: 'accept: one short line posted where the request came from, saying what you will look at. Promise no outcome (not "will open a PR"): the Work may find it cannot. Omit it for a quick answer; the Work posts nothing more to acknowledge it.' },
                     reason: { type: 'string', description: 'ignore and stop: why.' },
                     work_id: { type: 'string', description: 'stop: the Work to stop.' },
                     judgements: {

@@ -3,3 +3,4 @@ dist/
 apps/web/dist/
 .tnega/
 coverage/
+.virga-eval/

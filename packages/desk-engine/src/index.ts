@@ -889,6 +889,11 @@ class DeskEngine extends DeskService {
     const message = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
+      // One acknowledgement per message from outside: a second one (the coordinator's ack and
+      // then the thread's) only repeats "on it" to the person who asked.
+      const newest = Math.max(0, ...work.inputs.filter(input => input.kind === 'signal').map(input => input.at))
+      const earlier = (await tx.outbox(work.id)).find(message => message.purpose === 'ack' && message.status !== 'dropped' && message.queuedAt >= newest)
+      if (earlier) throw new DeskError(`already acknowledged ("${earlier.text}"); post nothing more until there is a result or a question`, 'DESK_INVALID')
       const topic = await tx.topic(work.origin.topicId)
       const queued = topic ? await this.queueReply(tx, work, topic, 'ack', text.trim()) : undefined
       if (!queued) throw new DeskError('the Work’s Topic has no reply path', 'DESK_INVALID')
