@@ -7,8 +7,12 @@ import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
 
+function exists(path: string): Promise<boolean> {
+  return stat(path).then(() => true, () => false)
+}
+
 function hasClone(dir: string): Promise<boolean> {
-  return stat(join(dir, '.git')).then(() => true, () => false)
+  return exists(join(dir, '.git'))
 }
 
 /** How deep a Work's clone goes: enough history to read recent changes, quick to fetch. */
@@ -45,7 +49,9 @@ export async function checkoutRepository(input: CheckoutInput): Promise<boolean>
   // Settings the server passes git through its environment (a proxy's CA) are kept; ours go after them.
   const extra: Array<[string, string]> = [['credential.helper', '']]
   // The token reaches git through its environment, never argv (which other users can read) or a file.
-  if (input.token) extra.push([`http.${url}.extraHeader`, `Authorization: Basic ${Buffer.from(`x-access-token:${input.token}`).toString('base64')}`])
+  // Scoped to the host, not the repository, so submodules on the same host are cloned with it too.
+  const host = new URL(url).origin
+  if (input.token) extra.push([`http.${host === 'null' ? url : `${host}/`}.extraHeader`, `Authorization: Basic ${Buffer.from(`x-access-token:${input.token}`).toString('base64')}`])
   const first = Number(process.env.GIT_CONFIG_COUNT) || 0
   for (const [index, [key, value]] of extra.entries()) {
     env[`GIT_CONFIG_KEY_${first + index}`] = key
@@ -58,6 +64,10 @@ export async function checkoutRepository(input: CheckoutInput): Promise<boolean>
   try {
     await exec('git', ['clone', '--quiet', '--depth', String(CHECKOUT_DEPTH), '--no-tags', url, partial], { env, timeout: 120_000, windowsHide: true })
     await exec('git', ['checkout', '--quiet', '-b', input.branch], { cwd: partial, timeout: 30_000, windowsHide: true })
+    // Submodules, shallow, when it has any; one that cannot be fetched (another host, no access) leaves the rest usable.
+    if (await exists(join(partial, '.gitmodules'))) {
+      await exec('git', ['submodule', 'update', '--quiet', '--init', '--recursive', '--depth', '1'], { cwd: partial, env, timeout: 120_000, windowsHide: true }).catch(() => undefined)
+    }
     // A folder left without a clone (a clone that was removed) is ours to replace.
     if (!await hasClone(input.dir)) await rm(input.dir, { recursive: true, force: true })
     try {
