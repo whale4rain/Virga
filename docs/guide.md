@@ -13,6 +13,11 @@ pnpm install && pnpm build          # the Desk screen, served at /virga/
 pnpm virga server start             # was: tnega server start with TNEGA_DESK=on
 ```
 
+`pnpm build` builds tnega's own app (sign-in, the owner's invite link,
+sessions at `/`) and the Desk screen (`/virga/`). A model key alone is
+enough: with only `DEEPSEEK_API_KEY` set, turns go to DeepSeek's API. Behind
+an HTTPS proxy, Node's `fetch` uses it only with `NODE_USE_ENV_PROXY=1`.
+
 `VIRGA=off` in `server.env` (or the environment) leaves the Desk out. The
 old `TNEGA_DESK=off` still counts. A systemd unit that ran
 `tnega server start` now runs `pnpm --dir <Virga> virga server start`.

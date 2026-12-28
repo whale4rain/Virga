@@ -28,7 +28,7 @@ tnega has no Desk-specific code. `virga server start` is tnega's own
 git clone --recursive https://github.com/whale4rain/Virga
 cd Virga
 pnpm install
-pnpm build                  # the Desk screen
+pnpm build                  # tnega's app and the Desk screen
 pnpm virga server init ...  # same as tnega server init
 pnpm virga server start     # tnega's server plus the Desk; open <server>/virga/
 ```
