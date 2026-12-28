@@ -960,10 +960,24 @@ class DeskEngine extends DeskService {
         const own = (await tx.followsOf(work.id)).some(follow => follow.own && !follow.closed)
         if (!own) await this.end(tx, work, { by: threadId, outcome: 'completed' })
       }
+      // A question that went out with a reply is for the person who asked, not the owner.
+      const forOwner = input.kind === 'blocked' || input.kind === 'failed' || (work.ask !== undefined && !input.reply?.trim())
+      if (!work.ended && forOwner) await this.needsYou(tx, work, input.kind === 'failed' ? 'failed' : input.kind === 'blocked' ? 'is stuck' : 'has a question for you')
       return await this.view(tx, work)
     })
     this.kick()
     return view
+  }
+
+  /**
+   * Tells the person a Work needs them: its thread's reports never reach the
+   * coordinator, so the Desk says it, once per report. In the Desk's own
+   * words, no outside text (the title may come from an issue): the Work's
+   * page has the detail.
+   */
+  private async needsYou(tx: DeskTx, work: Work, what: string): Promise<void> {
+    const at = work.latestReport?.at ?? this.now()
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `needs:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, text: `A Work ${what}. Open it to see what it needs from you.` } })
   }
 
   async follow(deskId: string, threadId: string, input: FollowInput): Promise<Follow> {
@@ -1418,6 +1432,7 @@ class DeskEngine extends DeskService {
       recordReport(work, { kind: 'blocked', text: `Stopped: ${why}.`, question: 'Run it again with a fresh budget, or stop it?', at })
       work.ask = { question: 'Run it again with a fresh budget, or stop it?', at }
       await tx.putWork(work)
+      await this.needsYou(tx, work, 'went over its budget')
       if (latest.threadId) await tx.enqueue({ kind: DESK_EFFECTS.halt, key: deskEffectKey(tx.deskId, 'halt', latest.id), payload: { deskId: tx.deskId, workId: work.id, threadId: latest.threadId } })
       latest.status = 'ended'
       latest.endedAt = at

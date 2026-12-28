@@ -90,6 +90,30 @@ export function usedSince(events: readonly SessionEvent[], since: number, now: n
   return { tokens, minutes: activeMs / 60_000 }
 }
 
+/**
+ * Whether a thread's last turn ended, at least {@link DESK_METER_MS} ago and
+ * with nothing running since, without the Work reporting during it (`reportedAt`,
+ * its latest report other than progress): the run stopped and nobody would
+ * hear of it. Gives the error the turn ended with, if any.
+ */
+export function stalledRun(events: readonly SessionEvent[], since: number, reportedAt: number | undefined, now: number): { error?: string } | undefined {
+  let start: number | undefined
+  let end: SessionEvent | undefined
+  for (const event of events) {
+    if (event.type === 'turn/start') {
+      start = event.ts
+      end = undefined
+    } else if (event.type === 'turn/end') end = event
+  }
+  if (start === undefined || end?.type !== 'turn/end') return undefined
+  // The first turn starts as the brief lands, just before the run is marked started.
+  if (end.ts < since || now - end.ts < DESK_METER_MS) return undefined
+  if (reportedAt !== undefined && reportedAt >= start) return undefined
+  const reason = end.payload.reason
+  const error = reason?.kind === 'error' ? reason.error.message : end.payload.error?.message
+  return error ? { error } : {}
+}
+
 export interface DeskThreadsConfig {
   /** The Project host of a Desk's workspace: the same one the HTTP routes use. */
   host(workspace: string): Promise<DeskProjectHost>
@@ -196,8 +220,19 @@ class DeskThreads {
     if (!record) return await this.effects.unschedule(DESK_METER, assignmentId)
     const host = await this.config.host(record.workspace)
     const { events } = await host.thread(deskId, assignment.threadId)
-    const used = usedSince(events, assignment.startedAt ?? assignment.createdAt, this.now())
-    if (await desk.spend(deskId, workId, assignmentId, used)) await this.effects.unschedule(DESK_METER, assignmentId)
+    const since = assignment.startedAt ?? assignment.createdAt
+    const used = usedSince(events, since, this.now())
+    if (await desk.spend(deskId, workId, assignmentId, used)) return await this.effects.unschedule(DESK_METER, assignmentId)
+    // A Work's thread reports only to the Desk: a run that stopped without a word would sit as
+    // working forever, so the Desk records it for the person (the thread can still report later).
+    const report = view.work.latestReport
+    const waiting = view.work.inputs.some(input => input.deliveredAt === undefined)
+    const stalled = waiting ? undefined : stalledRun(events, since, report && report.kind !== 'progress' ? report.at : undefined, this.now())
+    if (stalled) {
+      await desk.report(deskId, assignment.threadId, stalled.error
+        ? { kind: 'failed', text: `Its run stopped on an error: ${stalled.error}`, question: 'Run it again, or stop it?' }
+        : { kind: 'blocked', text: 'Its run ended without a result.', question: 'Run it again, or stop it?' })
+    }
   }
 
   async notify(deskId: string, key: string, text: string): Promise<void> {

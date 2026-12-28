@@ -8,7 +8,7 @@ import { DESK_EFFECTS, type DeskService, type Work } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskStorePg } from '@virga/desk-store-pg'
 import { sources } from '@virga/sources'
-import { DESK_METER, DESK_METER_MS, deskThreads, usedSince, type DeskProjectHost } from '../src/index.js'
+import { DESK_METER, DESK_METER_MS, deskThreads, stalledRun, usedSince, type DeskProjectHost } from '../src/index.js'
 
 const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'effect', 'schedule']
 const START = Date.UTC(2026, 11, 9, 9, 0)
@@ -143,4 +143,40 @@ it('tells the owner in the Desk conversation, once per effect', async () => {
   await effects.enqueue({ kind: DESK_EFFECTS.notify, key: 'desk-1:notify:work-9', payload: { deskId: 'desk-1', text: 'Started by itself: "Fix CI".' } })
   await effects.tick()
   expect(sent).toEqual([expect.objectContaining({ sender: { kind: 'agent', id: 'coord' }, recipients: [{ kind: 'user', id: 'user' }], placement: { kind: 'main' }, kind: 'agent-reply', text: 'Started by itself: "Fix CI".' })])
+})
+
+it('records a run that stopped without a report, once, and tells the person', async () => {
+  const { ctx, desk, effects, events, sent } = await setup()
+  const { workId, assignmentId } = await running(ctx)
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
+  const failed = turn(START + 1_000, START + 20_000, { prompt: 1_000, completion: 100 })
+  const end = failed.at(-1)
+  if (end?.type === 'turn/end') end.payload.reason = { kind: 'error', error: { message: 'model unavailable' } }
+  events.push(...failed)
+  // Ended less than a minute ago: it may still go on.
+  clock = START + 70_000
+  await effects.tick()
+  expect((await desk.work('desk-1', workId))?.work.latestReport).toBeUndefined()
+
+  clock = START + 3 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  const view = await desk.work('desk-1', workId)
+  expect(view?.work.latestReport).toMatchObject({ kind: 'failed', text: expect.stringContaining('model unavailable') })
+  expect(view?.stage).toBe('you.answer')
+  const notices = sent.filter(message => message.kind === 'agent-reply')
+  expect(notices.map(message => message.text)).toEqual(['A Work failed. Open it to see what it needs from you.'])
+
+  // The next reading finds the report already there.
+  clock = START + 5 * DESK_METER_MS
+  await effects.tick()
+  expect((await desk.work('desk-1', workId))?.work.reports).toHaveLength(1)
+})
+
+it('keeps a run that reported, or still runs, as it is', () => {
+  const events = [...turn(START, START + 10_000)]
+  expect(stalledRun(events, START, START + 5_000, START + 600_000)).toBeUndefined()
+  expect(stalledRun([...events, ...turn(START + 20_000)], START, undefined, START + 600_000)).toBeUndefined()
+  expect(stalledRun(events, START, undefined, START + 600_000)).toEqual({})
 })

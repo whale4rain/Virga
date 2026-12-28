@@ -109,8 +109,9 @@ export function report(run: EvalRun): string {
     for (const message of entry.posted) lines.push(`- Posted (${message.purpose}): ${quote(message.text)}`)
     lines.push('')
   }
-  const roundups = run.calls.filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls).filter(call => call.name === 'send_project_message').length
-  lines.push(`Coordinator chat messages sent with send_project_message: ${roundups}.`)
+  const roundups = run.calls.slice(0, run.callsBeforeAsks).filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls).filter(call => call.name === 'send_project_message').length
+  lines.push(`Coordinator chat messages sent with send_project_message before the owner asked anything: ${roundups}.`)
+  lines.push(`Desk notices to the owner: ${run.notices.length}${run.notices.length ? ` (${run.notices.map(text => `"${quote(text)}"`).join('; ')})` : ''}.`)
   lines.push(`Unprompted messages to the owner: ${run.unprompted.length}${run.unprompted.length ? ` (${run.unprompted.map(text => `"${quote(text).slice(0, 160)}"`).join('; ')})` : ''}.`, '')
   for (const entry of run.ownerAsks) {
     lines.push(`## ${entry.ask.id}`, '', `> ${entry.ask.text}`, '', `Good: ${entry.ask.good}`, '', `- Tools: ${entry.tools.join(', ') || 'none'}`, `- Answer: ${entry.answer ? quote(entry.answer) : '(none)'}`, '')

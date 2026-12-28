@@ -85,6 +85,10 @@ export interface EvalRun {
   ownerAsks: OwnerAskRun[]
   /** What the coordinator posted in the owner's conversation before the owner asked anything. */
   unprompted: string[]
+  /** The Desk's own notices to the owner (a Work needs them, a reply failed): not the coordinator talking. */
+  notices: string[]
+  /** How many calls came before the owner's first question: the run's own share of `calls`. */
+  callsBeforeAsks: number
   startedAt: number
   seconds: number
   runs: ScenarioRun[]
@@ -99,15 +103,25 @@ function lastText(messages: Parameters<LLMAdapter['complete']>[0]): string {
   return JSON.stringify(content).slice(0, 600)
 }
 
+/** The texts of the Desk's own notices (desk-engine's `desk.notify`), told apart from the coordinator's words. */
+const DESK_NOTICE = /^(?:Started by itself: |A reply (?:to your \w+ Source )?(?:has failed|was given up)|A Work [^.]+\. Open it to see what it needs from you\.$)/u
+
 /** Wraps the model so every call is recorded with its role. */
-function recording(llm: LLMAdapter, calls: CallRecord[]): LLMAdapter {
+function recording(llm: LLMAdapter, calls: CallRecord[], running: { coordinator: number }): LLMAdapter {
   return {
     async complete(messages, tools, options): Promise<LLMCompletion> {
       const started = Date.now()
       const names = tools.map(tool => tool.schema.name)
-      const out = await llm.complete(messages, tools, options)
+      const coordinator = names.includes('work_route')
+      if (coordinator) running.coordinator += 1
+      let out: LLMCompletion
+      try {
+        out = await llm.complete(messages, tools, options)
+      } finally {
+        if (coordinator) running.coordinator -= 1
+      }
       calls.push({
-        role: names.includes('work_route') ? 'coordinator' : 'thread',
+        role: coordinator ? 'coordinator' : 'thread',
         at: started,
         ms: Date.now() - started,
         tools: names,
@@ -201,7 +215,8 @@ function settled(view: WorkView | undefined): boolean {
 export async function runEval(options: RunOptions): Promise<EvalRun> {
   const log = options.log ?? (() => undefined)
   const calls: CallRecord[] = []
-  const llm = recording(options.llm, calls)
+  const running = { coordinator: 0 }
+  const llm = recording(options.llm, calls, running)
   const tools = options.tools ?? true
   const cleanups: Array<() => Promise<unknown>> = []
   const root = new Context()
@@ -356,19 +371,25 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     log(`follow-ups: ${followed.map(entry => `${entry.scenarioId} ${entry.outcome ?? 'no answer'}`).join(', ') || 'none'}`)
 
     // What the coordinator said in the owner's conversation before anyone asked it anything.
-    const unprompted = (await (await hostFor()).mount(project.id).then(mounted => mounted.box.timeline()))
+    const said = (await (await hostFor()).mount(project.id).then(mounted => mounted.box.timeline()))
       .filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text)
+    const notices = said.filter(text => DESK_NOTICE.test(text))
+    const unprompted = said.filter(text => !DESK_NOTICE.test(text))
+    const callsBeforeAsks = calls.length
 
     // The owner's own questions, one after another.
     const asked: OwnerAskRun[] = []
     const projects = await hostFor()
     if (finished) {
-      // The coordinator is quiet once it made no call for a while (its turn ended).
-      const quiet = async (ms: number, limit: number) => {
+      // The coordinator is quiet once no call is running and it made none for a while (its turn
+      // ended); with `after`, only once a call that started after then has finished.
+      const quiet = async (ms: number, limit: number, after?: number) => {
         const until = Date.now() + limit
         while (Date.now() < until) {
-          const last = calls.filter(call => call.role === 'coordinator').at(-1)
-          if (!last || Date.now() - (last.at + last.ms) > ms) return
+          const mine = calls.filter(call => call.role === 'coordinator')
+          const last = mine.at(-1)
+          const answered = after === undefined || mine.some(call => call.at >= after)
+          if (running.coordinator === 0 && answered && (!last || Date.now() - (last.at + last.ms) > ms)) return
           await new Promise(done => setTimeout(done, 1_000))
         }
       }
@@ -376,9 +397,9 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       for (const ask of options.ownerAsks ?? OWNER_ASKS) {
         await quiet(15_000, 3 * 60_000)
         const from = calls.length
+        const askedAt = Date.now()
         const sent = await projects.sendUserMessage(project.id, ask.text)
-        await new Promise(done => setTimeout(done, 3_000))
-        await quiet(10_000, 3 * 60_000)
+        await quiet(10_000, 3 * 60_000, askedAt)
         const timeline = await mounted.box.timeline()
         const after = timeline.slice(timeline.findIndex(envelope => envelope.messageId === sent.messageId) + 1)
         const answer = after.filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text).join('\n\n') || undefined
@@ -401,7 +422,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       entry.posted = (run?.posted ?? []).slice(-2)
     }
     const pushed = cloneBase ? await branches(join(upstream, `${EVAL_REPO}.git`)) : []
-    return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], followUps: followed, ownerAsks: asked, unprompted, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
+    return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], followUps: followed, ownerAsks: asked, unprompted, notices, callsBeforeAsks, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
   } finally {
     // Last made, first undone; one failing step does not leave the rest behind.
     for (const cleanup of cleanups.reverse()) await cleanup().catch((error: unknown) => log(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`))
