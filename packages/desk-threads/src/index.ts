@@ -198,7 +198,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
       : context.acked
       ? `- An acknowledgement was already posted where it was asked (${quotedField(context.acked)}). Do not post another one.`
       : '- If the work will take more than a few minutes, post one short acknowledgement with work_ack first: what you will look at, in a few words, promising no outcome.',
-    '- Do the work, then call work_report once with kind "ready" and the reply. If you need an answer before you can go on, call it with kind "waiting" and one concrete question. If you cannot do it (no access, out of the mandate, not possible), call it with kind "blocked" or "dropped" and a reply that says so plainly and what would make it possible.',
+    '- Do the work, then call work_report once with kind "ready" and the reply. If you need an answer before you can go on, call it with kind "waiting" and one concrete question, never "ready": a reply that asks something is not a result. If you cannot do it (no access, out of the mandate, not possible), call it with kind "blocked" or "dropped" and a reply that says so plainly and what would make it possible.',
     '- The reply is posted for the person who asked, in their conversation: lead with the answer or result, a few sentences at most, a link to the pull request when there is one, no headings and no @-mentions (it is posted in their conversation already), in the language they wrote in. Say only what you actually did and saw; never claim a fix, a test run or a pull request you did not make.',
     own
       ? '- When you are blocked, the reply says plainly, in a sentence or two, what you need from them to go on.'
