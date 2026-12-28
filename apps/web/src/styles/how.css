@@ -72,7 +72,7 @@ select.d-field {
 .d-record { display: inline-flex; gap: 3px; vertical-align: -1px; margin-right: 8px; }
 .d-record span { width: 9px; height: 9px; border-radius: 2px; background: var(--d-active); }
 .d-record span.r { background: var(--d-accent); }
-.d-record span.w { background: transparent; box-shadow: inset 0 0 0 1.5px var(--d-text-3); }
+.d-record span.w { background: var(--d-text-3); opacity: 0.45; }
 
 .d-savebar {
   position: sticky;

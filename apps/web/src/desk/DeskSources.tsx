@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { DeskKey, DeskSource, DeskSourceKind } from '@virga/client/desk'
 import { api } from '../lib/api'
+import { confirmDialog } from '../lib/dialogs'
 import type { DeskData } from './DeskApp'
 
 /** What a Source kind listens to, in words; the GitHub kind hears mentions, issues, its PRs and CI. */
@@ -15,6 +16,12 @@ export function listensTo(source: DeskSource): string[] {
   if (source.kind === 'mail') return ['New mail in the folder it reads']
   if (source.kind === 'calendar') return ['New and changed events in the coming days']
   return []
+}
+
+/** What a card says about a kind beyond what it hears. */
+const CARD_NOTE: Record<string, string> = {
+  mail: 'Replies are saved as drafts for you to send, never sent.',
+  calendar: 'Events start work only through an admission row in Rules and a written rule.',
 }
 
 const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu', mail: 'Mail', calendar: 'Calendar' }
@@ -247,6 +254,7 @@ export function DeskSources({ data }: { data: DeskData }) {
                   <span className="d-card-state">{source.enabled ? (connection ? `Over ${connection}` : 'Webhook') : 'Paused'}</span>
                 </div>
                 <p className="d-card-text">Hears {sentence(listensTo(source))}.</p>
+                {CARD_NOTE[source.kind] && <p className="d-card-note">{CARD_NOTE[source.kind]}</p>}
                 <p className="d-card-note">
                   {allowed.length === 0 ? 'Nobody may ask yet.' : `Who can ask: ${allowed.join(', ')}.`}
                   {part?.bots.length ? ` Bots it listens to: ${part.bots.join(', ')}.` : ''}
@@ -286,7 +294,7 @@ function Keys({ reload }: { reload: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const load = useCallback(async () => { setKeys((await api.deskKeys()).keys) }, [])
-  useEffect(() => { load().catch(() => setKeys([])) }, [load])
+  useEffect(() => { load().catch(caught => { setKeys([]); setError(caught instanceof Error ? caught.message : String(caught)) }) }, [load])
 
   const run = async (task: () => Promise<unknown>) => {
     setBusy(true)
@@ -296,15 +304,15 @@ function Keys({ reload }: { reload: () => Promise<void> }) {
       setEditing(undefined)
       setValue('')
       await load()
-      await reload()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setBusy(false)
     }
+    reload().catch(() => undefined)
   }
 
-  if (!keys?.length) return null
+  if (keys === undefined || (keys.length === 0 && !error)) return null
   return (
     <section className="d-part" aria-label="Keys">
       <div className="d-part-head"><h2>Keys</h2></div>
@@ -327,7 +335,9 @@ function Keys({ reload }: { reload: () => Promise<void> }) {
             ) : (
               <div className="d-actions">
                 <button type="button" className="d-btn" disabled={busy} aria-label={`${key.saved ? 'Replace' : 'Add'} ${key.title}`} onClick={() => { setEditing(key.name); setValue('') }}>{key.saved ? 'Replace' : 'Add'}</button>
-                {key.saved && <button type="button" className="d-btn quiet" disabled={busy} aria-label={`Forget ${key.title}`} onClick={() => void run(() => api.deskForgetKey(key.name))}>Forget</button>}
+                {key.saved && <button type="button" className="d-btn quiet" disabled={busy} aria-label={`Forget ${key.title}`} onClick={() => void (async () => {
+                  if (await confirmDialog({ title: `Forget ${key.title}?`, message: 'Replies on the sources that use it stop until you add it again.', confirmLabel: 'Forget', danger: true })) await run(() => api.deskForgetKey(key.name))
+                })()}>Forget</button>}
               </div>
             )}
           </div>

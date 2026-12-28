@@ -69,7 +69,19 @@ The product, and the agent you talk to, is **Virga** (title bar, "To Virga", "Vi
 ## How I work
 
 Sources, People, Rules and Forecast open on the panel too (wide: 640 px). Each is a short page:
-a title, one grey line on what it is for, then filled cards. Saving rules uses one save bar.
+the panel's title, one grey line on what it is for, then short sections of filled cards
+(`styles/how.css`: `d-page`, `d-part`, `d-card`). A card says one thing per line: a title and
+its state in a few words at the end, one sentence of what it does, one grey note. Long how-to
+text stays in the add form or folds away (`d-howto`). Buttons are words (Remove, Forget, Right,
+Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
+
+- **Sources**: each source, then **Keys** (owner only): the tokens Virga answers with, saved,
+  replaced or forgotten (forgetting asks first), never shown back.
+- **Forecast**: the mode first (Off / Watch / Act; read only for a member), then what waits for
+  your call, then each rule's record as small ink squares (right filled, wrong lighter, not
+  reviewed lightest); reviewed forecasts are folded.
+- **People**: people you know first, sharing the Desk last.
+- A Work says when a reply on its thread is not getting through, or was given up.
 
 ## Signals
 

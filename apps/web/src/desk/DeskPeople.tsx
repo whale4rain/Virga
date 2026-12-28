@@ -167,7 +167,7 @@ export function DeskPeople({ data }: { data: DeskData }) {
       </section>
 
       {unlinked.length > 0 && (
-        <section className="d-part" aria-label="Others the Desk remembers">
+        <section className="d-part" aria-label="Others Virga remembers">
           <div className="d-part-head"><h2>Others Virga remembers</h2></div>
           <p className="d-part-note">Notes about accounts that are not part of anyone above.</p>
           <div className="d-card">

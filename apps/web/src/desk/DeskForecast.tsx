@@ -31,6 +31,7 @@ export function DeskForecast({ data }: { data: DeskData }) {
   const load = useCallback(async () => {
     try {
       setForecast(await api.deskForecast())
+      setError(undefined)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     }
@@ -57,6 +58,7 @@ export function DeskForecast({ data }: { data: DeskData }) {
   const reviewed = forecast?.forecasts.filter(entry => entry.decision.review) ?? []
   const summaries = new Map((forecast?.summary.rules ?? []).map(row => [row.ruleId, row]))
 
+  const owner = data.snapshot.role !== 'member'
   const mode = MODES.find(entry => entry.mode === policy.body.acceptMode)
 
   return (
@@ -69,17 +71,17 @@ export function DeskForecast({ data }: { data: DeskData }) {
         <div className="d-seg" role="radiogroup" aria-labelledby="desk-mode-label">
           {MODES.map(entry => (
             <button key={entry.mode} type="button" role="radio" aria-checked={policy.body.acceptMode === entry.mode}
-              disabled={busy !== undefined} onClick={() => { if (policy.body.acceptMode !== entry.mode) void run('mode', () => saveAcceptMode(policy, entry.mode)) }}>
+              disabled={busy !== undefined || !owner} onClick={() => { if (policy.body.acceptMode !== entry.mode) void run('mode', () => saveAcceptMode(policy, entry.mode)) }}>
               {entry.label}
             </button>
           ))}
         </div>
-        <p className="d-card-note">{mode?.hint}</p>
+        <p className="d-card-note">{mode?.hint}{owner ? '' : ' Only the Desk\'s owner can change this.'}</p>
       </section>
 
       <section className="d-part" aria-label="Waiting for your call">
         <div className="d-part-head"><h2>Waiting for your call</h2></div>
-        {!forecast && !error && <div className="d-skeleton" aria-hidden />}
+        {!forecast && !error && <><div className="d-skeleton" aria-hidden /><span className="visually-hidden" role="status">Loading forecasts</span></>}
         {forecast && waiting.length === 0 && <p className="d-part-note">Nothing to review. New forecasts show here as rules match.</p>}
         <div className="d-stack">
           {waiting.map(entry => {
@@ -110,8 +112,8 @@ export function DeskForecast({ data }: { data: DeskData }) {
         </div>
       </section>
 
-      <section className="d-part" aria-label="Rules">
-        <div className="d-part-head"><h2>How each rule is doing</h2><a className="d-btn quiet small" href="#desk/rules">Edit rules</a></div>
+      <section className="d-part" aria-labelledby="d-forecast-rules">
+        <div className="d-part-head"><h2 id="d-forecast-rules">How each rule is doing</h2><a className="d-btn quiet small" href="#desk/rules">Edit rules</a></div>
         {policy.body.rules.length === 0 && <p className="d-part-note">No written rules yet. Add one in <a href="#desk/rules">Rules</a>; until then only people you allow can give Virga work.</p>}
         <div className="d-stack">
           {policy.body.rules.map(rule => {

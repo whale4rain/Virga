@@ -251,3 +251,13 @@ it('opens a shared Desk from the switcher, without asking or changing its Source
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull()
   localStorage.removeItem('virga.desk')
 })
+
+it('saves a key from Sources without ever showing it back', async () => {
+  vi.spyOn(api, 'deskKeys').mockResolvedValue({ keys: [{ name: 'GITHUB_TOKEN', title: 'GitHub token', kinds: ['github'], saved: false }] })
+  const saveKey = vi.spyOn(api, 'deskSaveKey').mockResolvedValue({ ok: true })
+  show({ page: 'sources' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add GitHub token' }))
+  fireEvent.change(screen.getByLabelText('GitHub token (GITHUB_TOKEN)'), { target: { value: ' ghp_secret ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(saveKey).toHaveBeenCalledWith('GITHUB_TOKEN', 'ghp_secret'))
+})
