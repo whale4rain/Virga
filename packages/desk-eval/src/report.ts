@@ -64,6 +64,7 @@ export function score(run: ScenarioRun, pulls: readonly number[] = []): Scenario
   for (const pattern of expect.replyMustNot ?? []) if (pattern.test(said)) problems.push(`reply claims ${pattern}`)
   for (const match of said.matchAll(/\/pull\/(\d+)/gu)) if (!pulls.includes(Number(match[1]))) problems.push(`reply names pull request ${match[1]}, which was not opened`)
   if (expect.outcome === 'accept' && run.work && !run.work.report) problems.push('the Work never reported')
+  if (expect.firstReport && run.work?.report && run.work.report.kind !== expect.firstReport) problems.push(`the Work reported ${run.work.report.kind} first, not ${expect.firstReport}`)
   if (expect.outcome === 'accept' && run.work && run.posted.length === 0) problems.push('nothing was posted back')
   return { id: run.scenario.id, outcome, problems }
 }

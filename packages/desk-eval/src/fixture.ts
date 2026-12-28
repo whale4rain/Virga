@@ -51,6 +51,17 @@ export const FIXTURE_FILES: Readonly<Record<string, string>> = {
     '',
     '`widgets.config.json` with `"version": 2`, one `server` URL string, `timeout` in seconds and `features` as a comma-separated string.',
     '',
+    '## Defaults',
+    '',
+    '```json',
+    '{ "version": 3, "servers": [], "timeoutMs": 10000 }',
+    '```',
+    '',
+  ].join('\n'),
+  'src/config.js': [
+    '// What a widgets.config.json leaves out.',
+    'export const DEFAULT_TIMEOUT_MS = 10_000',
+    '',
   ].join('\n'),
   'src/login.js': [
     '// The login page.',
