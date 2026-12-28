@@ -62,6 +62,8 @@ export interface FollowUpRun {
   report?: { kind: string; text: string }
   /** The last messages posted on the conversation. */
   posted: Array<{ purpose: string; text: string }>
+  /** A handed-back message the coordinator still had not decided at the end. */
+  undecided?: boolean
 }
 
 /** A question from the owner and the coordinator's answer. */
@@ -408,6 +410,8 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       }
     }
 
+    const left = new Set((await desk.candidates(project.id)).flatMap(candidate => candidate.signals.map(signal => signal.signalId)))
+    for (const entry of followed) if (entry.signalId && left.has(entry.signalId)) entry.undecided = true
     const outbox: OutboxMessage[] = await desk.outbox(project.id)
     const works = await desk.works(project.id)
     for (const run of runs) {

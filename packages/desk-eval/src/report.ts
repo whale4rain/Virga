@@ -17,8 +17,9 @@ function outcomeOf(run: ScenarioRun): string {
 
 /** A follow-up passed when the Work did what was expected with it. */
 export function followUpProblems(entry: FollowUpRun): string[] {
-  if (entry.outcome === entry.expect) return []
-  return [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
+  const problems = entry.outcome === entry.expect ? [] : [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
+  if (entry.undecided) problems.push('the coordinator never decided the handed-back message')
+  return problems
 }
 
 /** An owner's question passed when it was answered, or delegated, as expected; never with "I can't". */
@@ -28,6 +29,7 @@ export function ownerAskProblems(entry: OwnerAskRun): string[] {
   if (entry.ask.expect === 'answers' && entry.delegated) problems.push('started a thread for a question it could answer')
   if (entry.ask.expect === 'answers' && !entry.answer) problems.push('no answer')
   for (const pattern of entry.ask.mustNot ?? []) if (entry.answer && pattern.test(entry.answer)) problems.push(`answer uses ${pattern}`)
+  for (const pattern of entry.ask.must ?? []) if (entry.answer && !pattern.test(entry.answer)) problems.push(`answer lacks ${pattern}`)
   if (entry.answer && /\b(I can't|I cannot|I'm unable|I am unable|I don't have (a |any )?(browser|shell|tool))/iu.test(entry.answer)) problems.push('says it cannot')
   return problems
 }

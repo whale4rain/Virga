@@ -56,6 +56,8 @@ export interface OwnerAsk {
   expect: 'answers' | 'delegates'
   /** Words the answer must not use (the inner workings of a project). */
   mustNot?: readonly RegExp[]
+  /** Words a good answer has, so an answer to something else does not pass. */
+  must?: readonly RegExp[]
   good: string
 }
 
@@ -65,6 +67,7 @@ export const OWNER_ASKS: readonly OwnerAsk[] = [
     text: 'What can you do for me?',
     expect: 'answers',
     mustNot: [/project memory/iu, /\bcoordinat/iu, /\bblackboard\b/iu, /\bspawn/iu],
+    must: [/\b(github|sources?|slack|mail)\b/iu],
     good: 'Speaks as Virga about the Desk: listens on the Sources, does what the allowed people and rules ask, replies there, says when something needs the owner.',
   },
   {

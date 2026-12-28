@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { score, type ScenarioRun } from '../src/index.js'
+import { OWNER_ASKS, ownerAskProblems, score, type ScenarioRun } from '../src/index.js'
 import { SCENARIOS } from '../src/scenarios.js'
 
 function runOf(id: string, patch: Partial<ScenarioRun>): ScenarioRun {
@@ -62,4 +62,11 @@ it('checks follow-ups and the owner\'s questions', async () => {
   expect(ownerAskProblems({ ask: status, answer: 'Two Works ran.', tools: ['desk_read'], delegated: false })).toEqual([])
   expect(ownerAskProblems({ ask: status, answer: 'One Work is in you.review.', tools: ['desk_read'], delegated: false })).toHaveLength(1)
   expect(ownerAskProblems({ ask: research, answer: "I can't: I have no browser or shell.", tools: [], delegated: false })).toEqual(['did not start a Work for it', 'says it cannot'])
+})
+
+it('fails an owner answer that is about something else', () => {
+  const capabilities = OWNER_ASKS.find(ask => ask.id === 'owner-capabilities')
+  if (!capabilities) throw new Error('no capabilities ask')
+  expect(ownerAskProblems({ ask: capabilities, answer: 'Told the parseDate thread that PR #201 is its deliverable.', tools: [], delegated: false })).toEqual(['answer lacks /\\b(github|sources?|slack|mail)\\b/iu'])
+  expect(ownerAskProblems({ ask: capabilities, answer: 'I listen on your GitHub and Slack Sources and take on what people ask.', tools: [], delegated: false })).toEqual([])
 })
