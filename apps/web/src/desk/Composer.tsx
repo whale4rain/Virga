@@ -1,7 +1,14 @@
 import { ArrowUp, X } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 export const ASK_FIELD_ID = 'desk-ask'
+
+const FILL_EVENT = 'virga-fill'
+
+/** Put words in the composer for the person to edit and send, such as an example ask. */
+export function fillComposer(text: string): void {
+  window.dispatchEvent(new CustomEvent<string>(FILL_EVENT, { detail: text }))
+}
 
 export interface ComposerScope {
   /** Who the words go to, shown before the field: "tnega", or a Work's title. */
@@ -20,6 +27,16 @@ export function Composer({ scope, onSend, disabled }: { scope: ComposerScope; on
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    const onFill = (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+      setText(event.detail)
+      field.current?.focus()
+    }
+    window.addEventListener(FILL_EVENT, onFill)
+    return () => window.removeEventListener(FILL_EVENT, onFill)
+  }, [])
 
   // Grow with the words, up to about eight lines.
   useLayoutEffect(() => {

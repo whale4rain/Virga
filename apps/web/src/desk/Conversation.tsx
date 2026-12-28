@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { DecisionMoment, Timeline } from './Timeline'
 import type { DeskData } from './DeskApp'
-import { Composer, type ComposerScope } from './Composer'
+import { Composer, fillComposer, type ComposerScope } from './Composer'
 import { Health } from './Health'
 import { Moments, useRelays } from './Moments'
 import { deskHash, greeting, todaySummary, turnCounts } from './model'
@@ -17,25 +17,50 @@ export function openInTnega(workspace: string, deskId: string): void {
   location.href = `/#p/${deskId}`
 }
 
-/** The first run (desk.md): three steps, each ticked once it is done. */
-function FirstRun({ data }: { data: DeskData }) {
+/** Asks that show what Virga is for, offered until the person has said something. */
+export const EXAMPLE_ASKS: readonly string[] = [
+  'What can you do for me here?',
+  'Tell me when CI on main fails, and say why',
+  'Look at the open pull requests and tell me which need me',
+]
+
+const HIDE_KEY = 'virga.firstRun.hidden'
+
+/** The three setup steps, each done or not; the first run shows until all are. */
+export function setupSteps(data: Pick<DeskData, 'snapshot' | 'works'>, said: boolean) {
   const policy = data.snapshot.policy.body
-  const steps = [
+  return [
     { done: data.snapshot.sources.length > 0, title: 'Connect where people ask you for things', line: 'GitHub, Slack, Feishu, mail or a calendar.', href: deskHash({ page: 'sources' }), action: 'Add a source' },
     { done: Object.values(policy.sources).some(entry => entry.allowed.length > 0), title: 'Say who may ask Virga', line: 'Anyone else is filtered, or passed to you.', href: deskHash({ page: 'rules' }), action: 'Open rules' },
-    { done: data.works.length > 0, title: 'Ask Virga for something', line: 'Below, in your own words. It answers here.', href: undefined, action: undefined },
+    { done: said || data.works.length > 0, title: 'Ask Virga for something', line: 'Below, in your own words. It answers here.', href: undefined, action: undefined },
   ]
+}
+
+/** The first run (desk.md): three steps, each ticked once it is done, and a way to hide them. */
+function FirstRun({ steps, said, onHide }: { steps: ReturnType<typeof setupSteps>; said: boolean; onHide: () => void }) {
+  const left = steps.filter(step => !step.done).length
   return (
-    <ol className="d-first-run" aria-label="Get started">
-      {steps.map((step, index) => (
-        <li key={step.title} className={step.done ? 'done' : undefined}>
-          <span className="d-step-mark" aria-hidden>{step.done ? <Check size={14} /> : index + 1}</span>
-          <span className="d-step-text"><span className="d-step-title">{step.title}</span><span className="d-meta">{step.line}</span></span>
-          {step.href && !step.done && <a className="d-btn" href={step.href}>{step.action}</a>}
-          {step.done && <span className="visually-hidden">Done</span>}
-        </li>
-      ))}
-    </ol>
+    <section className="d-first" aria-label="Get started">
+      <div className="d-first-head">
+        <span className="d-meta">{left === steps.length ? 'Three steps to start' : `${left} of ${steps.length} steps left`}</span>
+        <button type="button" className="d-btn quiet small" onClick={onHide}>Hide these steps</button>
+      </div>
+      <ol className="d-first-run">
+        {steps.map((step, index) => (
+          <li key={step.title} className={step.done ? 'done' : undefined}>
+            <span className="d-step-mark" aria-hidden>{step.done ? <Check size={14} /> : index + 1}</span>
+            <span className="d-step-text"><span className="d-step-title">{step.title}</span><span className="d-meta">{step.line}</span></span>
+            {step.href && !step.done && <a className="d-btn" href={step.href}>{step.action}</a>}
+            {step.done && <span className="visually-hidden">Done</span>}
+          </li>
+        ))}
+      </ol>
+      {!said && (
+        <div className="d-examples" aria-label="Try asking">
+          {EXAMPLE_ASKS.map(ask => <button key={ask} type="button" className="d-example" onClick={() => fillComposer(ask)}>{ask}</button>)}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -54,7 +79,11 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   const counts = turnCounts(data.works)
   const conversation = data.conversation
   const said = (conversation.state?.messages.length ?? 0) > 0
-  const firstRun = data.snapshot.sources.length === 0 && data.works.length === 0 && !member && !said
+  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDE_KEY) === '1')
+  const steps = setupSteps(data, said)
+  // The steps stay until each is done or the person hides them; the greeting explains Virga only before anything is.
+  const firstRun = !member && !hidden && steps.some(step => !step.done)
+  const fresh = firstRun && steps.every(step => !step.done)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
@@ -113,9 +142,9 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
         <div className="d-chat-column">
           <header className="d-hello">
             <h1 className="d-greeting">{greeting(new Date(data.now).getHours())}</h1>
-            <p className="d-hello-line">{firstRun ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts)}</p>
+            <p className="d-hello-line">{fresh ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts)}</p>
           </header>
-          {firstRun && <FirstRun data={data} />}
+          {firstRun && <FirstRun steps={steps} said={said} onHide={() => { localStorage.setItem(HIDE_KEY, '1'); setHidden(true) }} />}
           {conversation.error && !conversation.state && (
             <div className="d-notice err" role="alert"><div className="grow"><strong>Could not read the conversation</strong><span>{conversation.error}</span></div><button type="button" className="d-btn" onClick={() => void conversation.reload()}>Try again</button></div>
           )}
@@ -128,7 +157,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
             }} />
           ))}
           {relayError && relays.length === 0 && <div className="d-notice err" role="alert"><div className="grow"><span>Could not read messages for you: {relayError}</span></div></div>}
-          <Health data={data} firstRun={firstRun} />
+          <Health data={data} firstRun={firstRun && !steps[0]?.done} />
           <Moments data={data} relays={relays} openWorkId={openWork?.id} onRelayDone={signalId => setRelays(current => current.filter(entry => entry.signalId !== signalId))} />
         </div>
       </div>

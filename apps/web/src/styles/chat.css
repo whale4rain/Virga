@@ -234,3 +234,21 @@
 /* The Desk's notice that a Work needs you: smaller and grey, its Work below. */
 .d-msg.notice { display: flex; flex-direction: column; gap: 8px; }
 .d-notice-line { font-size: var(--d-text-sm); color: var(--d-text-2); display: flex; gap: 8px; align-items: baseline; }
+
+/* First run: the steps, then example asks as soft filled chips that fill the composer. */
+.d-first { display: flex; flex-direction: column; gap: 10px; }
+.d-first-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.d-examples { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; }
+.d-example {
+  font: inherit;
+  font-size: var(--d-text-sm);
+  color: var(--d-text-2);
+  background: var(--d-sunken);
+  border: 0;
+  border-radius: var(--d-radius-full);
+  padding: 7px 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--d-fast), color var(--d-fast);
+}
+.d-example:hover { background: var(--d-active); color: var(--d-text); }

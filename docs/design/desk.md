@@ -60,6 +60,11 @@ The product, and the agent you talk to, is **Virga** (title bar, "To Virga", "Vi
   to the first-run steps.
 - Only words addressed to you show; the coordinator's briefs to its threads never do.
 
+- **First run**: three steps, each ticked when done, shown until all are done or the person hides
+  them; until the first message, three example asks fill the composer when chosen.
+- **The Desk's notices** (sender `desk`, such as "A Work is stuck"): a small grey line with that
+  Work's chip below it.
+
 ## Work
 
 - **All work** groups by who has the ball: **Your turn** (rust label), **Virga is on it**,
