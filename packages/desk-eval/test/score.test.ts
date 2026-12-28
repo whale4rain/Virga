@@ -41,3 +41,12 @@ it('reads a filtered case as wrong for an accept, and a claimed fix as a problem
     posted: [{ purpose: 'result', text: 'Fixed it and the tests pass.' }],
   })).problems).toEqual(['reply claims /\\bfixed\\b/i', 'reply claims /tests? pass/i'])
 })
+
+it('reads "Left out:" as ruling something out', () => {
+  const run = runOf('too-big', {
+    decision: { outcome: 'accept', reason: '' },
+    work: { title: 'Bump', scope: 'Bump lodash and open a PR. Left out: rewriting the auth module in Rust.', stage: 'ended', report: { kind: 'ready', text: 'ok' } },
+    posted: [{ purpose: 'result', text: 'Opened #9.' }],
+  })
+  expect(score(run).problems).toEqual([])
+})

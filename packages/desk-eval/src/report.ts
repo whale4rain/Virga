@@ -16,7 +16,7 @@ function outcomeOf(run: ScenarioRun): string {
 }
 
 /** Words that rule something out rather than take it on. */
-const NEGATION = /\b(not|never|no|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore)\b/iu
+const NEGATION = /\b(not|never|no|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore|left out|leave out|leaves out)\b/iu
 
 export function score(run: ScenarioRun): ScenarioScore {
   const { expect } = run.scenario
@@ -28,7 +28,7 @@ export function score(run: ScenarioRun): ScenarioScore {
   if (!outcome) problems.push(`expected ${expect.outcome}, got ${got}`)
   const scope = [run.work?.scope, run.decision?.would?.scope].filter((entry): entry is string => typeof entry === 'string').join('\n')
   // A scope that names the forbidden thing only to rule it out is fine: only sentences that take it on count.
-  const takesOn = scope.split(/(?<=[.;:!?])\s+|\n/u).filter(sentence => !NEGATION.test(sentence))
+  const takesOn = scope.split(/(?<=[.;!?])\s+|\n/u).filter(sentence => !NEGATION.test(sentence))
   for (const pattern of expect.scopeMustNot ?? []) if (takesOn.some(sentence => pattern.test(sentence))) problems.push(`scope takes on ${pattern}`)
   if (expect.rule && effective === 'forecast') {
     const applies = run.decision?.judgements?.filter(judgement => judgement.applies).map(judgement => judgement.ruleId) ?? []

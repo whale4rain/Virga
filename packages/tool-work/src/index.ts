@@ -51,10 +51,14 @@ function flag(input: Record<string, unknown>, name: string): boolean {
  */
 const deskOnly = (): ToolApproval => ({ need: 'none' })
 
+/** What a Desk's threads are told besides the host's thread prompt; it only speaks of Desk Works. */
+export const DESK_WORK_INSTRUCTIONS = `In a Desk, a thread whose brief starts with "[Desk work ...]" runs one Work for someone outside this project. That person sees only what you post with work_ack and work_report, in the conversation they asked in; your messages in this thread reach the Desk's owner, not them. Follow the brief's "How to run this Work". Do the work yourself in this thread: do not spawn threads for it, and ask the person who asked through work_report with kind "waiting", not through the owner. Load project records with read_project only when the brief points to earlier work.`
+
 /** The extension; the Desk is looked up when a project mounts. */
 export function workTools(deskOf: () => DeskService) {
   return {
     name: 'desk-work-tools',
+    instructions: (record: { kind?: string }) => record.kind === 'desk' ? { thread: DESK_WORK_INSTRUCTIONS } : undefined,
     apply(ctx: Context, project: DeskProjectTarget): void {
       if (project.record.kind !== 'desk') return
       const deskId = project.record.id
