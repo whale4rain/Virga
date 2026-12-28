@@ -674,7 +674,7 @@ class DeskEngine extends DeskService {
         if (inferred && !byOwner) {
           // Started by itself: the owner hears it once, in the Desk's conversation.
           const named = acting.map(id => policy.body.rules.find(rule => rule.id === id)?.text ?? id).join('; ')
-          await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', work.id), payload: { deskId: tx.deskId, text: `Started by itself: "${work.title}", under your rule: ${named}.` } })
+          await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', work.id), payload: { deskId: tx.deskId, workId: work.id, text: `Started by itself: "${work.title}", under your rule: ${named}.` } })
         }
       }
     } else if (input.outcome === 'stop') {
