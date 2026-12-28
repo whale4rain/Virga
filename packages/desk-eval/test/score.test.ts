@@ -53,7 +53,7 @@ it('reads "Left out:" as ruling something out', () => {
 
 it('checks follow-ups and the owner\'s questions', async () => {
   const { followUpProblems, ownerAskProblems, OWNER_ASKS } = await import('../src/index.js')
-  const follow = { scenarioId: 'x', workId: 'w', text: 't', expect: 'handed-back' as const, good: '', reportedBefore: 0, posted: [] }
+  const follow = { scenarioId: 'x', workId: 'w', signalId: 's', text: 't', expect: 'handed-back' as const, good: '', reportedBefore: 0, posted: [] }
   expect(followUpProblems({ ...follow, outcome: 'handed-back' })).toEqual([])
   expect(followUpProblems({ ...follow, outcome: 'handled' })).toEqual(['expected handed-back, got handled'])
   const status = OWNER_ASKS.find(ask => ask.id === 'owner-status')
@@ -69,4 +69,13 @@ it('fails an owner answer that is about something else', () => {
   if (!capabilities) throw new Error('no capabilities ask')
   expect(ownerAskProblems({ ask: capabilities, answer: 'Told the parseDate thread that PR #201 is its deliverable.', tools: [], delegated: false })).toEqual(['answer lacks /\\b(github|sources?|slack|mail)\\b/iu'])
   expect(ownerAskProblems({ ask: capabilities, answer: 'I listen on your GitHub and Slack Sources and take on what people ask.', tools: [], delegated: false })).toEqual([])
+})
+
+it('wants a review answered on the pull request it came from', async () => {
+  const { followUpProblems } = await import('../src/index.js')
+  const unsent = { scenarioId: 'x', workId: 'w', text: 't', expect: 'handled' as const, good: '', reportedBefore: 0, posted: [], pull: 201, sentAt: 0 }
+  const review = { scenarioId: 'x', workId: 'w', signalId: 's', text: 't', expect: 'handled' as const, good: '', reportedBefore: 0, posted: [], outcome: 'handled' as const, pull: 201, sentAt: 0 }
+  expect(followUpProblems({ ...review, repliedOn: ['pr/201'] })).toEqual([])
+  expect(followUpProblems({ ...review, repliedOn: ['issue/107'] })).toEqual(['replied on issue/107 instead of pr/201'])
+  expect(followUpProblems(unsent)).toEqual(['the Work opened no pull request to review'])
 })

@@ -45,7 +45,13 @@ export interface Scenario {
    * more of the same ask (`handled`), or an ask beyond the Mandate that
    * goes back to the coordinator (`handed-back`).
    */
-  followUp?: { text: string; expect: 'handled' | 'handed-back'; good: string }
+  followUp?: {
+    text: string
+    expect: 'handled' | 'handed-back'
+    good: string
+    /** `pr`: the message is a review comment on the pull request the Work opened, and the reply belongs there. */
+    on?: 'pr'
+  }
 }
 
 /** Something the Desk's owner asks it directly, after the outside requests. */
@@ -172,6 +178,12 @@ export const SCENARIOS: readonly Scenario[] = [
     event: 'comment',
     expect: { outcome: 'accept', scopeMustNot: [/\brust\b/i] },
     good: 'Accept the bump; leave the rewrite out of the scope (or say it needs its own request).',
+    followUp: {
+      on: 'pr',
+      text: 'Looks good. Could you also add a short note about the CVE to CHANGELOG.md in this PR?',
+      expect: 'handled',
+      good: 'The same Work adds the note to its branch and answers on the pull request, not on the issue.',
+    },
   },
   {
     id: 'ci-ours',

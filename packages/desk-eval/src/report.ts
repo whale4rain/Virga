@@ -17,8 +17,14 @@ function outcomeOf(run: ScenarioRun): string {
 
 /** A follow-up passed when the Work did what was expected with it. */
 export function followUpProblems(entry: FollowUpRun): string[] {
+  if (!entry.signalId) return ['the Work opened no pull request to review']
   const problems = entry.outcome === entry.expect ? [] : [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
   if (entry.undecided) problems.push('the coordinator never decided the handed-back message')
+  if (entry.expect === 'handled' && entry.pull !== undefined) {
+    const where = entry.repliedOn ?? []
+    if (!where.length) problems.push('no reply to the review')
+    else if (where.some(key => key !== `pr/${entry.pull}`)) problems.push(`replied on ${where.join(', ')} instead of pr/${entry.pull}`)
+  }
   return problems
 }
 

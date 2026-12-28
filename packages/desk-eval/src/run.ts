@@ -64,6 +64,10 @@ export interface FollowUpRun {
   posted: Array<{ purpose: string; text: string }>
   /** A handed-back message the coordinator still had not decided at the end. */
   undecided?: boolean
+  /** `pr` follow-ups: the pull request it went to, and where the Work's later replies were posted. */
+  pull?: number
+  repliedOn?: string[]
+  sentAt?: number
 }
 
 /** A question from the owner and the coordinator's answer. */
@@ -351,14 +355,23 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       const workId = run.decision?.workId
       if (!followUp || !workId || !finished) continue
       const before = await desk.work(project.id, workId)
-      const result = await receive(run.scenario, followUp.text, `eval-${run.scenario.id}-follow`, 'comment')
-      followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, ...(result.status === 'stored' ? { signalId: result.signalId } : {}), reportedBefore: before?.work.latestReport?.at ?? 0, posted: [] })
+      const pull = followUp.on === 'pr' ? github.pulls.find(entry => entry.head.startsWith(`desk/${workId.slice(0, 8)}`)) : undefined
+      if (followUp.on === 'pr' && !pull) {
+        followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, reportedBefore: 0, posted: [] })
+        continue
+      }
+      const target = pull ? { ...run.scenario, topic: { key: `pr/${pull.number}`, title: pull.title } } : run.scenario
+      const sentAt = Date.now()
+      const result = await receive(target, followUp.text, `eval-${run.scenario.id}-follow`, 'comment')
+      followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, ...(result.status === 'stored' ? { signalId: result.signalId } : {}), reportedBefore: before?.work.latestReport?.at ?? 0, posted: [], ...(pull ? { pull: pull.number, sentAt } : {}) })
     }
     const followDeadline = Date.now() + (options.timeoutMs ?? 6 * 60_000)
     while (followed.length && Date.now() < followDeadline) {
       await desk.due()
       let open = false
       for (const entry of followed) {
+        // Nothing was sent (no pull request to comment on): nothing to wait for.
+        if (!entry.signalId) continue
         const view = await desk.work(project.id, entry.workId)
         const handedBack = entry.signalId !== undefined && (view?.work.handedBack ?? []).includes(entry.signalId)
         const reported = (view?.work.latestReport?.at ?? 0) > entry.reportedBefore
@@ -424,6 +437,12 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       if (view?.work.latestReport) entry.report = { kind: view.work.latestReport.kind, text: view.work.latestReport.text }
       const run = runs.find(candidate => candidate.scenario.id === entry.scenarioId)
       entry.posted = (run?.posted ?? []).slice(-2)
+      if (entry.sentAt !== undefined) {
+        const detail = await desk.workDetail(project.id, entry.workId)
+        const keys = new Map((detail?.topics ?? []).map(topic => [topic.id, topic.externalKey]))
+        const since = entry.sentAt
+        entry.repliedOn = outbox.filter(message => message.workId === entry.workId && message.queuedAt >= since).map(message => keys.get(message.topicId) ?? message.topicId)
+      }
     }
     const pushed = cloneBase ? await branches(join(upstream, `${EVAL_REPO}.git`)) : []
     return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], followUps: followed, ownerAsks: asked, unprompted, notices, callsBeforeAsks, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
