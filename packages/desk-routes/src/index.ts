@@ -21,6 +21,7 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  * - `POST /api/desk/policy/replay` (`{ policy, since? }`): what a draft Policy's Gate
  *   would have answered differently on the recorded Signals; nothing is saved.
  * - `GET /api/desk/works`: the Desk's open Works and the latest 100 ended ones (`?ended=` for up to 1000), with their stages.
+ * - `POST /api/desk/works` (`{ title, scope, text }`): Work asked of the Desk directly, with a budget like any other.
  * - `GET /api/desk/works/<id>`: one Work, the request it came from, its Topics.
  * - `POST /api/desk/works/<id>/messages` (`{ text }`): tell the Work something;
  *   an ended Work (not a stopped one) resumes.
@@ -423,6 +424,15 @@ export const deskRoutes = {
       const asked = url.searchParams.get('desk')
       if (asked && req.headers['x-virga-desk'] === undefined) req.headers['x-virga-desk'] = asked
       await streams.open(await signedIn(req), res)
+    })
+    handle('POST', '/api/desk/works', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      const body = await readJsonBody(req, 16 * 1024)
+      const title = optionalText(body, 'title')
+      const scope = optionalText(body, 'scope')
+      const text = optionalText(body, 'text')
+      if (!title || !scope || !text) throw new HttpError(400, 'a Work needs title, scope and text')
+      sendJson(res, 201, { work: await desk.startOwnWork(deskId, { title, scope, text, by: actor(req) }) })
     })
     handle('GET', '/api/desk/works', 'exact', async (req, res, url) => {
       const deskId = await signedIn(req)
