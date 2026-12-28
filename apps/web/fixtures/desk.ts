@@ -6,7 +6,7 @@ import type { DeskForecast, DeskRelay, DeskReply, DeskSnapshot, DeskWorkDetail, 
  * relative to when the preview starts. Pick one with the `fixture` cookie.
  */
 
-export type FixtureName = 'busy' | 'first-run' | 'quiet'
+export type FixtureName = 'busy' | 'first-run' | 'quiet' | 'many'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -261,18 +261,50 @@ function forecastOf(now: number, empty: boolean): DeskForecast {
   }
 }
 
+/** Many Works and a long conversation: months of use, to see the screen at scale. */
+function manyWorks(now: number): DeskWorkDetail[] {
+  const base = busyWorks(now)
+  const done = base.find(view => view.group === 'done') ?? base[0]
+  const running = base.find(view => view.group === 'tnega') ?? base[0]
+  if (!done || !running) return base
+  const extra = Array.from({ length: 320 }, (_, index): DeskWorkDetail => {
+    const template = index % 9 === 0 ? running : done
+    const at = now - (index + 1) * 5 * HOUR
+    return { ...template, work: { ...template.work, id: `w-many-${index}`, title: `${MANY_TITLES[index % MANY_TITLES.length]} (${index + 1})`, createdAt: at, ...(template.work.ended ? { ended: { ...template.work.ended, at: at + HOUR } } : {}) } }
+  })
+  return [...base, ...extra]
+}
+
+const MANY_TITLES = ['Bump a dependency', 'Fix a flaky test', 'Answer a review', 'Rotate a key', 'Update the docs', 'Triage an issue', 'Check a failing build']
+
+function manyConversation(now: number): Scene['conversation'] {
+  const busy = busyConversation(now)
+  const first = busy.messages[0]
+  if (!first) return busy
+  const older = Array.from({ length: 600 }, (_, index): ConversationMessage => {
+    const user = index % 2 === 0
+    const at = now - 3 * HOUR - (600 - index) * 47 * MIN
+    return {
+      ...first, messageId: `old-${index}`, createdAt: at, kind: user ? 'user-message' : 'agent-reply',
+      sender: user ? { kind: 'user', id: 'user' } : first.sender, recipients: user ? [first.sender] : [{ kind: 'user', id: 'user' }],
+      text: user ? `What is left on the release, part ${index}?` : `Two pull requests wait for review, and the docs build is green again (${index}).`,
+    }
+  })
+  return { ...busy, messages: [...older, ...busy.messages] }
+}
+
 export function scene(name: FixtureName, now: number): Scene {
   const empty = name === 'first-run'
-  const works = name === 'busy' ? busyWorks(now) : name === 'quiet' ? busyWorks(now).filter(view => view.group === 'done') : []
+  const works = name === 'busy' ? busyWorks(now) : name === 'many' ? manyWorks(now) : name === 'quiet' ? busyWorks(now).filter(view => view.group === 'done') : []
   return {
     snapshot: snapshotOf(now, empty),
     works,
-    relays: name === 'busy' ? [{
+    relays: name === 'busy' || name === 'many' ? [{
       signalId: 'sig-sam', at: now - 35 * MIN, actor: { id: 'U07SAM', name: 'Sam', bot: false }, contact: 'Sam Ortiz', sourceKind: 'slack', sourceName: 'Acme Slack',
       text: '@tnega could you send me last month\'s uptime numbers for the board deck?', topic: { title: '#leadership', externalKey: 'thread/C09LEAD/1736' },
     }] : [],
     forecast: forecastOf(now, empty),
-    conversation: name === 'busy' ? busyConversation(now) : { messages: [], threads: [{ id: COORDINATOR, projectId: DESK_ID, label: 'tnega', goal: '', state: 'idle', depth: 0, permission: 'default', createdAt: now, updatedAt: now }] },
+    conversation: name === 'many' ? manyConversation(now) : name === 'busy' ? busyConversation(now) : { messages: [], threads: [{ id: COORDINATOR, projectId: DESK_ID, label: 'tnega', goal: '', state: 'idle', depth: 0, permission: 'default', createdAt: now, updatedAt: now }] },
   }
 }
 

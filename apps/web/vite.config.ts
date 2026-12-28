@@ -10,7 +10,7 @@ function fixtures(): Plugin {
   const started = Date.now()
   const pick = (cookie: string | undefined): FixtureName => {
     const name = /(?:^|;\s*)fixture=([\w-]+)/.exec(cookie ?? '')?.[1]
-    return name === 'first-run' || name === 'quiet' ? name : 'busy'
+    return name === 'first-run' || name === 'quiet' || name === 'many' ? name : 'busy'
   }
   return {
     name: 'virga-fixtures',

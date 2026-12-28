@@ -253,3 +253,4 @@
 }
 .d-example:hover { background: var(--d-active); color: var(--d-text); }
 .d-check-action { margin-top: 6px; }
+.d-earlier { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 4px 0 12px; }

@@ -76,6 +76,9 @@ export function DecisionMoment({ decision, onChoose }: { decision: ConversationD
   )
 }
 
+/** How many timeline items are drawn at first, and how many more each "Show earlier" adds. */
+export const TIMELINE_PAGE = 120
+
 /** The Desk's own word that a Work needs you: a quiet line, then the Work itself. */
 function NoticeItem({ text, at, view, now }: { text: string; at: number; view: DeskWorkView | undefined; now: number }) {
   return (
@@ -96,10 +99,20 @@ export function Timeline({ state, works, now }: { state: ConversationState; work
   const since = state.messages[0]?.createdAt ?? now
   // Works older than the conversation's first message stay in Work; the chat starts where its words do.
   const shown = works.filter(view => view.work.createdAt >= since - 60_000).map(view => ({ id: view.work.id, createdAt: view.work.createdAt }))
-  const items = conversationItems(state, shown, works.map(view => ({ id: view.work.id, threadId: view.assignment?.threadId })))
+  const all = conversationItems(state, shown, works.map(view => ({ id: view.work.id, threadId: view.assignment?.threadId })))
+  // A long conversation draws its latest part; earlier messages come in pages when asked for.
+  const [limit, setLimit] = useState(TIMELINE_PAGE)
+  const items = all.length > limit ? all.slice(-limit) : all
+  const hidden = all.length - items.length
   let lastDay = ''
   return (
     <ol className="d-timeline" aria-label="Messages">
+      {hidden > 0 && (
+        <li className="d-earlier">
+          <button type="button" className="d-btn quiet small" onClick={() => setLimit(value => value + TIMELINE_PAGE)}>Show earlier messages</button>
+          <span className="d-meta">{hidden} more</span>
+        </li>
+      )}
       {items.map(item => {
         const day = dayOf(item.at, now)
         const divider = day !== lastDay ? <li className="d-day" aria-hidden><span>{day}</span></li> : null

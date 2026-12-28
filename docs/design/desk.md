@@ -93,6 +93,13 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 - **People**: people you know first, sharing the Desk last.
 - A Work says when a reply on its thread is not getting through, or was given up.
 
+## At scale
+
+- The conversation draws its latest 120 items; **Show earlier messages** adds 120 more at the top.
+- All work offers **Find a work** once it holds more than 12 Works: every word must match the
+  title or the state, and finished Works unfold while searching. Esc clears it.
+- Preview: the `many` fixture (320 more Works, 600 older messages).
+
 ## Jump
 
 Ctrl K (⌘K on a Mac), or **Jump to…** in How I work, opens one raised field over the dimmed

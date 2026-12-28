@@ -22,6 +22,8 @@ export function WorkRow({ view, now, current }: { view: DeskWorkView; now: numbe
 
 /** How many ended Works the server sends unasked, and how many "Show older" reads. */
 const SERVER_DONE = 100
+/** The list offers a search field once it holds more Works than this. */
+const FIND_FROM = 12
 const OLDER_DONE = 1000
 
 /**
@@ -30,10 +32,15 @@ const OLDER_DONE = 1000
  */
 export function WorkList({ works, now, currentId }: { works: readonly DeskWorkView[]; now: number; currentId?: string | undefined }) {
   const [showDone, setShowDone] = useState(false)
+  const [query, setQuery] = useState('')
   const [older, setOlder] = useState<{ works: DeskWorkView[]; error?: string; busy: boolean } | undefined>()
   // The server sends the latest 100 ended Works; older ones are read when asked for.
   const all = older ? [...works, ...older.works.filter(view => view.group === 'done' && !works.some(other => other.work.id === view.work.id))] : works
-  const groups = deskDock(all, { doneLimit: older ? OLDER_DONE : SERVER_DONE })
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const found = words.length ? all.filter(view => words.every(word => `${view.work.title} ${stageLabel(view)}`.toLowerCase().includes(word))) : all
+  const groups = deskDock(found, { doneLimit: older ? OLDER_DONE : SERVER_DONE })
+  // A search shows finished Works too, unfolded: that is usually what it is for.
+  const openDone = showDone || words.length > 0
   const doneCount = works.filter(view => view.work.ended).length
   const loadOlder = () => {
     setOlder({ works: [], busy: true })
@@ -41,6 +48,16 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
       result => setOlder({ works: result.works, busy: false }),
       caught => setOlder({ works: [], busy: false, error: caught instanceof Error ? caught.message : String(caught) }),
     )
+  }
+  const finder = all.length > FIND_FROM && (
+    <div className="d-find">
+      <label className="visually-hidden" htmlFor="d-find-work">Find a work</label>
+      <input id="d-find-work" className="d-field" type="search" placeholder="Find a work" value={query} onChange={event => setQuery(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery('') } }} />
+    </div>
+  )
+  if (groups.length === 0 && words.length > 0) {
+    return <div className="d-work-list">{finder}<p className="d-meta d-find-none" role="status">No work called that.</p></div>
   }
   if (groups.length === 0) {
     return (
@@ -52,13 +69,14 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
   }
   return (
     <div className="d-work-list">
+      {finder}
       {groups.map(group => {
         const done = group.group === 'done'
         return (
           <section key={group.group} className="d-work-group" aria-labelledby={`d-group-${group.group}`}>
             {done
               ? (
-                <button type="button" id={`d-group-${group.group}`} className="d-group-head fold" aria-expanded={showDone} onClick={() => setShowDone(value => !value)}>
+                <button type="button" id={`d-group-${group.group}`} className="d-group-head fold" aria-expanded={openDone} onClick={() => setShowDone(value => !value)}>
                   {GROUP_TITLE.done}<span className="n">{group.works.length}</span>
                   <span className="d-chevron" aria-hidden />
                 </button>
@@ -68,8 +86,8 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
                   {GROUP_TITLE[group.group]}<span className="n">{group.works.length}</span>
                 </h3>
               )}
-            {(!done || showDone) && group.works.map(view => <WorkRow key={view.work.id} view={view} now={now} current={view.work.id === currentId} />)}
-            {done && showDone && doneCount >= SERVER_DONE && !older?.works.length && (
+            {(!done || openDone) && group.works.map(view => <WorkRow key={view.work.id} view={view} now={now} current={view.work.id === currentId} />)}
+            {done && openDone && !words.length && doneCount >= SERVER_DONE && !older?.works.length && (
               <div className="d-actions d-more">
                 <button type="button" className="d-btn quiet small" disabled={older?.busy} onClick={loadOlder}>Show older</button>
                 {older?.error && <span className="d-meta" role="alert">{older.error}</span>}

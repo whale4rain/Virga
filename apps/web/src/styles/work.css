@@ -103,3 +103,7 @@ a.d-tile:hover { background: var(--d-active); }
 .d-plan-mark { width: 12px; height: 12px; flex: none; display: inline-grid; place-items: center; position: relative; z-index: 1; }
 .d-plan-mark.done { border-radius: 50%; background: var(--d-text-2); -webkit-mask: var(--d-tick) center / 10px no-repeat; mask: var(--d-tick) center / 10px no-repeat; }
 .d-plan-mark.pending { border-radius: 50%; background: var(--d-surface); box-shadow: inset 0 0 0 1.5px var(--d-border-strong); }
+.d-find { padding: 2px 0 6px; }
+.d-find-none { padding: 12px 0; }
+/* The browser's own clear button is blue; Esc clears instead. */
+.d-find .d-field::-webkit-search-cancel-button { appearance: none; }

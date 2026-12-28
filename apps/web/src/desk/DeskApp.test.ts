@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DeskForecast, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
@@ -298,4 +298,14 @@ it('switches a Source to polling from the setup moment, in one press', async () 
   show({ page: 'today' })
   fireEvent.click(await screen.findByRole('button', { name: 'Switch to polling' }))
   await waitFor(() => expect(set).toHaveBeenCalledWith('src-1', { config: { connection: 'poll' } }))
+})
+
+it('finds a work by its title once the list is long', async () => {
+  const many = Array.from({ length: 14 }, (_, index) => ({ ...asking, work: { ...asking.work, id: `w-${index}`, title: index === 3 ? 'Rotate the deploy key' : `Bump package ${index}` } }))
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: many })
+  show({ page: 'work' })
+  fireEvent.change(await screen.findByRole('searchbox', { name: 'Find a work' }), { target: { value: 'deploy key' } })
+  const panel = within(screen.getByRole('complementary', { name: 'Work' }))
+  expect(panel.getByText('Rotate the deploy key')).toBeTruthy()
+  expect(panel.queryByText('Bump package 4')).toBeNull()
 })
