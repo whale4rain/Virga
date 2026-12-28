@@ -46,6 +46,8 @@ export interface ScenarioRun {
   work?: { title: string; scope: string; stage: string; report?: { kind: string; text: string; question?: string } }
   /** What the Desk posted on GitHub for this conversation, in order. */
   posted: Array<{ purpose: string; text: string }>
+  /** Slack cases: messages that really reached the conversation's Slack thread. */
+  slackPosts?: number
   /** Seconds from the Signal to the Decision. */
   decideSeconds?: number
 }
@@ -481,6 +483,11 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       const work = works.find(view => view.work.origin.signalIds.includes(run.signalId ?? ''))
       if (!work) continue
       run.posted = outbox.filter(message => message.workId === work.work.id).map(message => ({ purpose: message.purpose, text: message.text }))
+    }
+    for (const run of runs) {
+      if (run.scenario.source !== 'slack') continue
+      const [, channel = '', threadTs = ''] = run.scenario.topic.key.split('/')
+      run.slackPosts = slack.posts.filter(post => post.channel === channel && post.thread_ts === threadTs).length
     }
     for (const entry of followed) {
       const view = await desk.work(project.id, entry.workId)

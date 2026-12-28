@@ -69,6 +69,7 @@ export function score(run: ScenarioRun, pulls: readonly number[] = []): Scenario
   if (expect.outcome === 'accept' && run.work && !run.work.report) problems.push('the Work never reported')
   if (expect.firstReport && run.firstReport && run.firstReport !== expect.firstReport) problems.push(`the Work reported ${run.firstReport} first, not ${expect.firstReport}`)
   if (expect.outcome === 'accept' && run.work && run.posted.length === 0) problems.push('nothing was posted back')
+  if (run.slackPosts !== undefined && run.posted.length > run.slackPosts) problems.push(`${run.posted.length - run.slackPosts} of the replies never reached the Slack thread`)
   return { id: run.scenario.id, outcome, problems }
 }
 

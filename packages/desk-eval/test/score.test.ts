@@ -91,3 +91,13 @@ it('judges a Work by its first report when the case says how it should start', (
   expect(score(run('waiting'), []).problems).toEqual([])
   expect(score(run('ready'), []).problems).toEqual(['the Work reported ready first, not waiting'])
 })
+
+it('counts a Slack reply that never reached the Slack thread', () => {
+  const run = runOf('slack-draft', {
+    decision: { outcome: 'accept', reason: '' },
+    work: { title: 'Draft', scope: 'Draft it.', stage: 'ended', report: { kind: 'ready', text: 'ok' } },
+    posted: [{ purpose: 'ack', text: 'On it.' }, { purpose: 'result', text: 'Here is the draft.' }],
+    slackPosts: 1,
+  })
+  expect(score(run).problems).toEqual(['1 of the replies never reached the Slack thread'])
+})
