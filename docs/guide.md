@@ -24,6 +24,13 @@ old `TNEGA_DESK=off` still counts. A systemd unit that ran
 `virga server deploy` is not offered yet: tnega's Docker image runs tnega
 alone, without the Desk.
 
+A server GitHub cannot reach (no public URL, a laptop) can poll instead:
+add the Source with `"connection": "poll"` in its config and save the Desk's
+`GITHUB_TOKEN`. Every 30 s it reads new comments, review comments, and issues
+and pull requests opened or closed (conditional requests, so a quiet
+repository costs no rate limit). Reviews without a comment and check runs
+still need the webhook.
+
 `VIRGA_GITHUB_API` points the GitHub Source at GitHub Enterprise
 (`https://ghe.example.com/api/v3`; plain http only on localhost, for a mock).
 
