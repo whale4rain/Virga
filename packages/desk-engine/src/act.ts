@@ -63,7 +63,7 @@ export async function launchable(tx: DeskTx, limits: DeskLimits): Promise<Array<
 
 /** Works rules started by themselves in the last day: the daily limit counts these. */
 export async function startedByRules(tx: DeskTx, now: number): Promise<number> {
-  return (await tx.works()).filter(work => !personWork(work) && work.createdAt > now - DAY_MS).length
+  return (await tx.works({ since: now - DAY_MS })).filter(work => !personWork(work) && work.createdAt > now - DAY_MS).length
 }
 
 /** Reviewed forecasts per rule since `since`. */

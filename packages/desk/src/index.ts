@@ -475,6 +475,8 @@ export interface Report {
 
 /** How many of a Work's reports it keeps. */
 export const REPORT_HISTORY = 50
+/** How many ended Works the Works list carries besides the open ones; older ones are left out. */
+export const WORK_LIST_ENDED = 100
 
 /** Sets a Work's latest report and adds it to its history. */
 export function recordReport(work: Work, report: Report): void {
@@ -500,6 +502,8 @@ export interface Work {
   reports?: Report[]
   /** Delivering an Input failed; cleared by a delivery, a new Assignment or the end. */
   delivery?: { error: string; at: number }
+  /** An ended Work a person's message started again: that Signal, until the thread next reports. */
+  resumedBy?: string
   /** Signals its thread handed back as beyond its Mandate; each goes to the Gate once. */
   handedBack?: string[]
   ended?: { at: number; by: string; outcome: WorkEndOutcome; reason?: string }
@@ -736,8 +740,8 @@ export function replyView(message: OutboxMessage): ReplyView {
   }
 }
 
-/** Who tells a Work something: the Desk's owner (may restart it) or the coordinator relaying (may not). */
-export type NoteFrom = 'person' | 'coordinator'
+/** Who wrote a note to a Work: the Desk's owner, a member it is shared with (both may restart it, a member's words quoted), or the coordinator relaying (may not). */
+export type NoteFrom = 'person' | 'member' | 'coordinator'
 
 /** A new Source: its kind and configuration; the kind names it (`owner/repo`). */
 export interface SourceInput {
@@ -876,9 +880,10 @@ export abstract class DeskService extends Service {
   abstract reviewForecast(deskId: string, decisionId: string, input: { right: boolean; by: string; note?: string }): Promise<Decision>
   abstract setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord>
   abstract workDetail(deskId: string, workId: string): Promise<WorkDetail | undefined>
-  abstract works(deskId: string): Promise<WorkView[]>
+  /** Every open Work and the latest `ended` ended ones ({@link WORK_LIST_ENDED} by default), oldest first. */
+  abstract works(deskId: string, options?: { ended?: number }): Promise<WorkView[]>
   abstract work(deskId: string, workId: string): Promise<WorkView | undefined>
-  abstract outbox(deskId: string, workId?: string): Promise<OutboxMessage[]>
+  abstract outbox(deskId: string, workId?: string, since?: number): Promise<OutboxMessage[]>
 
   /** Runs a draft Policy's Gate over recorded Signals (default: the last week) next to the saved one's; nothing changes. */
   abstract replayPolicy(deskId: string, body: PolicyBody, options?: { since?: number; limit?: number }): Promise<PolicyReplay>
@@ -919,3 +924,19 @@ export abstract class DeskService extends Service {
 }
 
 export const name = '@virga/desk'
+
+/** Line breaks a prompt reader could take as a new line: CR, LF, NEL and the Unicode separators. */
+const BREAKS = /\r\n|[\r\n\u0085\u2028\u2029]/u
+
+/**
+ * An outside field (a display name, a title, a link) as it goes into a prompt:
+ * in quotes, on one line, so it cannot pose as a line of the brief.
+ */
+export function quotedField(text: string): string {
+  return JSON.stringify(text.split(new RegExp(BREAKS.source, 'gu')).join(' ').replace(/\p{Cc}/gu, ' ').trim())
+}
+
+/** Outside words quoted line by line with `> `, every kind of line break counted. */
+export function quotedLines(text: string, indent = ''): string {
+  return text.split(new RegExp(BREAKS.source, 'gu')).map(line => `${indent}> ${line}`).join('\n')
+}

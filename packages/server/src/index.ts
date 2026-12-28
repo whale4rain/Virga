@@ -95,6 +95,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         forgetSecret: (workspace: string, name: string) => host.forgetSecret(workspace, name),
         extraSources,
         ...(publicUrl ? { publicUrl } : {}),
+        ...(host.setting('VIRGA_ALLOW_PRIVATE_HOSTS') === '1' ? { allowPrivateHosts: true } : {}),
       }
       await ctx.plugin(deskCapability, spec)
       const webRoot = options.webRoot ?? defaultWebRoot()

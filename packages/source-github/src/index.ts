@@ -2,9 +2,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@virga/desk'
 import type { OutgoingMessage, SendResult, SignalSink, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
-import { GithubPoller } from './poll.js'
+import { GithubPoller, type PollMemory } from './poll.js'
 
-export { GITHUB_CATCH_UP_MS, GITHUB_POLL_MS, GithubPoller } from './poll.js'
+export { GITHUB_CATCH_UP_MS, GITHUB_POLL_MS, GithubPoller, RateLimited, rateLimitWait, type PollCursors, type PollMemory } from './poll.js'
 
 /**
  * The GitHub Source kind. One Source instance watches one repository:
@@ -324,6 +324,12 @@ export function githubTopicRef(source: SourceRecord, ref: string): TopicRef | un
 function githubKind(options: SourceGithubOptions): SourceKind {
   const fetcher = options.fetch ?? fetch
   const apiBase = githubApiBase(options.apiBase)
+  const memories = new Map<string, PollMemory>()
+  const pollMemory = (sourceId: string): PollMemory => {
+    let memory = memories.get(sourceId)
+    if (!memory) memories.set(sourceId, memory = { closed: new Set() })
+    return memory
+  }
   return {
     kind: GITHUB_KIND,
     title: 'GitHub',
@@ -339,6 +345,7 @@ function githubKind(options: SourceGithubOptions): SourceKind {
         signals: (event, payload) => signalsFromEvent(source, event, payload),
         now: options.now ?? Date.now,
         ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}),
+        memory: pollMemory(source.id),
       })
       await poller.run(sink, signal)
     },

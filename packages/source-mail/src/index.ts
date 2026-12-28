@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@virga/desk'
 import type { OutgoingMessage, SendResult, SignalSink, SourceKind } from '@virga/sources'
+import { anyHost, localName, publicHostCheck, type HostCheck } from '@virga/sources'
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import { imapConnect, type MailConnect, type MailConnection, type StoredMessage } from './imap.js'
 
@@ -46,6 +47,10 @@ export interface SourceMailOptions {
   /** Opens an IMAP connection; tests pass their own. */
   connect?: MailConnect
   now?: () => number
+  /** Lets the IMAP host be on the server's own network (`VIRGA_ALLOW_PRIVATE_HOSTS=1`). */
+  allowPrivateHosts?: boolean
+  /** Checks the IMAP host before each connection; tests pass their own. */
+  hostCheck?: HostCheck
 }
 
 export const MAIL_KIND = 'mail'
@@ -331,17 +336,26 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 function mailKind(options: SourceMailOptions): SourceKind {
   const connect = options.connect ?? imapConnect
   const now = options.now ?? Date.now
+  const allowPrivate = options.allowPrivateHosts === true
+  const hostCheck = options.hostCheck ?? (allowPrivate ? anyHost : publicHostCheck())
+  const validate = (value: unknown): MailSourceConfig => {
+    const config = mailConfig(value)
+    if (!allowPrivate && localName(config.host)) throw new TypeError('host must be a mail server on the internet, not on the server\'s own network')
+    return config
+  }
   const open = async (source: SourceRecord): Promise<MailConnection> => {
-    const config = mailConfig(source.config)
+    const config = validate(source.config)
     const password = await options.password(source)
     if (!password) throw new Error('no mail password is saved for this Desk (MAIL_PASSWORD)')
+    // Checked at each connection, since what a name points at can change after the Source is added.
+    await hostCheck(config.host)
     return await connect({ host: config.host, port: config.port, user: config.user, mailbox: config.mailbox }, password)
   }
   return {
     kind: MAIL_KIND,
     title: 'Mail',
     webhooks: false,
-    validate: mailConfig,
+    validate,
     name: value => {
       const config = mailConfig(value)
       return config.label ?? config.address

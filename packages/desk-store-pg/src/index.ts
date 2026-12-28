@@ -64,15 +64,62 @@ const TABLES = [
   `create table if not exists desk_memory (
     id text primary key, desk_id text not null, subject text not null, at timestamptz not null, data jsonb not null)`,
   `create index if not exists desk_memory_subject on desk_memory (desk_id, subject, at desc)`,
-  `create table if not exists desk_revision (
-    desk_id text primary key, revision bigint not null)`,
 ]
 
-/** Creates the tables once; several servers starting together wait for each other. */
-export async function bootstrapDeskTables(sql: SqlClient): Promise<void> {
-  await sql.transaction(async tx => {
+/**
+ * Changes to the tables after the first version, in order, each applied once
+ * (`desk_schema` keeps the version). Append; never edit one that shipped. A
+ * database from before versions existed has every table of {@link TABLES}
+ * already, so it starts at version 1.
+ */
+export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statements: readonly string[] }> = [
+  {
+    version: 2,
+    name: 'desk revision for change streams',
+    statements: ['create table if not exists desk_revision (desk_id text primary key, revision bigint not null)'],
+  },
+  {
+    version: 3,
+    name: 'indexes for Desks with long histories',
+    statements: [
+      'create index if not exists desk_work_created on desk_work (desk_id, created_at)',
+      'create index if not exists desk_signal_at on desk_signal (desk_id, at)',
+      'create index if not exists desk_decision_at on desk_decision (desk_id, at)',
+      'create index if not exists desk_outbox_queued on desk_outbox (desk_id, queued_at)',
+    ],
+  },
+]
+
+/** The version this code expects; a database already past it is from newer code. */
+export const DESK_SCHEMA_VERSION = Math.max(1, ...MIGRATIONS.map(migration => migration.version))
+
+/**
+ * Creates the tables and applies the {@link MIGRATIONS} this database lacks,
+ * in one transaction; several servers starting together wait for each other.
+ * A database at a newer version than this code refuses to start, rather than
+ * writing rows a newer server would misread.
+ */
+export async function bootstrapDeskTables(sql: SqlClient): Promise<number> {
+  return await sql.transaction(async tx => {
     await tx.query(`select pg_advisory_xact_lock(hashtextextended('tnega:desk-schema', 0))`)
     for (const statement of TABLES) await tx.query(statement)
+    await tx.query('create table if not exists desk_schema (id int primary key, version int not null, applied_at timestamptz not null default now())')
+    const { rows } = await tx.query('select version from desk_schema where id = 1')
+    let version = rows[0] === undefined ? 1 : Number(column(rows[0], 'version'))
+    if (version > DESK_SCHEMA_VERSION) {
+      throw new Error(`the Desk's tables are at version ${version}, newer than this server knows (${DESK_SCHEMA_VERSION}): run the newer Virga`)
+    }
+    for (const migration of MIGRATIONS) {
+      if (migration.version <= version) continue
+      for (const statement of migration.statements) await tx.query(statement)
+      version = migration.version
+    }
+    await tx.query(
+      `insert into desk_schema (id, version) values (1, $1)
+       on conflict (id) do update set version = excluded.version, applied_at = now() where desk_schema.version <> excluded.version`,
+      [version],
+    )
+    return version
   })
 }
 
@@ -258,10 +305,17 @@ class PgDeskTx implements DeskTx {
     )
   }
 
-  async works(options: { open?: boolean } = {}): Promise<Work[]> {
+  async works(options: { open?: boolean; since?: number; ended?: number } = {}): Promise<Work[]> {
     const rows = options.open
       ? await this.rows('select data from desk_work where desk_id = $1 and open order by created_at', [this.deskId])
-      : await this.rows('select data from desk_work where desk_id = $1 order by created_at', [this.deskId])
+      : options.since !== undefined
+        ? await this.rows('select data from desk_work where desk_id = $1 and created_at >= $2 order by created_at', [this.deskId, iso(options.since)])
+        : options.ended !== undefined
+          ? await this.rows(
+            `select data from desk_work where desk_id = $1 and (open or id in (
+               select id from desk_work where desk_id = $1 and not open order by created_at desc limit $2))
+             order by created_at`, [this.deskId, options.ended])
+          : await this.rows('select data from desk_work where desk_id = $1 order by created_at', [this.deskId])
     return data(rows).map(decode.work)
   }
 
@@ -313,10 +367,11 @@ class PgDeskTx implements DeskTx {
     return first(await this.rows('select data from desk_outbox where desk_id = $1 and id = $2', [this.deskId, id]), decode.outbox)
   }
 
-  async outbox(workId?: string): Promise<OutboxMessage[]> {
+  async outbox(workId?: string, since?: number): Promise<OutboxMessage[]> {
+    const from = iso(since ?? 0)
     const rows = workId === undefined
-      ? await this.rows('select data from desk_outbox where desk_id = $1 order by queued_at, id', [this.deskId])
-      : await this.rows('select data from desk_outbox where desk_id = $1 and work_id = $2 order by queued_at, id', [this.deskId, workId])
+      ? await this.rows('select data from desk_outbox where desk_id = $1 and queued_at >= $2 order by queued_at, id', [this.deskId, from])
+      : await this.rows('select data from desk_outbox where desk_id = $1 and work_id = $2 and queued_at >= $3 order by queued_at, id', [this.deskId, workId, from])
     return data(rows).map(decode.outbox)
   }
 

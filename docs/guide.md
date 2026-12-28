@@ -28,11 +28,17 @@ A server GitHub cannot reach (no public URL, a laptop) can poll instead:
 add the Source with `"connection": "poll"` in its config and save the Desk's
 `GITHUB_TOKEN`. Every 30 s it reads new comments, review comments, and issues
 and pull requests opened or closed (conditional requests, so a quiet
-repository costs no rate limit). Reviews without a comment and check runs
-still need the webhook.
+repository costs no rate limit), and waits out GitHub's rate limits. After a
+restart it reads back the last 24 hours. Reviews without a comment, check
+runs and comment edits still need the webhook (edits are not heard either way).
 
 `VIRGA_GITHUB_API` points the GitHub Source at GitHub Enterprise
 (`https://ghe.example.com/api/v3`; plain http only on localhost, for a mock).
+
+Mail and calendar Sources refuse a host on the server's own network
+(loopback, private ranges, link-local such as 169.254.169.254, `.local`),
+so a Desk cannot point the server at its own services. If your mail or
+calendar server is on your own network, set `VIRGA_ALLOW_PRIVATE_HOSTS=1`.
 
 The keys Sources write with (`GITHUB_TOKEN`, `SLACK_BOT_TOKEN`, …) live in the
 owner's folder secrets. The owner can type them on the Desk screen:

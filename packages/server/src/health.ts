@@ -104,7 +104,7 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
   }
 
   const since = (input.now?.() ?? Date.now()) - TROUBLE_WINDOW_MS
-  const troubled = (await desk.outbox(deskId)).filter(message => message.queuedAt >= since).filter(message => message.status === 'dropped' || (message.status === 'pending' && message.failures >= REPLY_FAILURES_NOTICE))
+  const troubled = (await desk.outbox(deskId, undefined, since)).filter(message => message.status === 'dropped' || (message.status === 'pending' && message.failures >= REPLY_FAILURES_NOTICE))
   if (troubled.length) {
     const last = troubled.reduce((a, b) => (a.queuedAt > b.queuedAt ? a : b))
     checks.push({ id: 'replies', ok: false, title: `${troubled.length} repl${troubled.length === 1 ? 'y' : 'ies'} did not get through`, detail: last.dropped?.reason ?? last.lastError ?? 'failed', fix: 'Check the Source\'s key, then open the Work.' })
