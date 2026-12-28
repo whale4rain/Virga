@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import type { DeskWorkStage, DeskWorkView } from '@virga/client/desk'
-import { age, budgetLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, rowLine, todaySummary, topicLabel, whyLine } from './model'
+import type { DeskReply, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
+import { age, budgetLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, rowLine, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
 
 function view(stage: DeskWorkStage, extra: Partial<DeskWorkView['work']> = {}, at = 1): DeskWorkView {
   return {
@@ -67,4 +67,18 @@ it('words the summary, the greeting, ages and typed logins', () => {
 it('words a Work budget, with what it used once read', () => {
   expect(budgetLine({ tokens: 400_000, minutes: 60 })).toBe('400,000 tokens, 60 minutes')
   expect(budgetLine({ tokens: 400_000, minutes: 60 }, { tokens: 12_345, minutes: 7.6 })).toBe('12,345 of 400,000 tokens, 8 of 60 minutes')
+})
+
+it('says which replies are not getting through, and nothing for sent ones', () => {
+  const base = view('tnega.working')
+  const replies: DeskReply[] = [
+    { id: 'r1', topicId: 't1', purpose: 'ack', text: 'On it', state: 'sent', tries: 1, queuedAt: 1 },
+    { id: 'r2', topicId: 't1', purpose: 'result', text: 'Done', state: 'failing', tries: 4, error: 'GitHub said 403', queuedAt: 2 },
+    { id: 'r3', topicId: 'gone', purpose: 'answer', text: 'No', state: 'dropped', tries: 9, queuedAt: 3 },
+  ]
+  const detail = { ...base, topics: base.topics ?? [], replies }
+  expect(stuckReplies(detail)).toEqual([
+    { id: 'r2', line: 'A reply on issue #212 is not getting through. Virga keeps trying (4 tries so far).', detail: 'GitHub said 403' },
+    { id: 'r3', line: 'A reply on its thread could not be sent and was given up.' },
+  ])
 })

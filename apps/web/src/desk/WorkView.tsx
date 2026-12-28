@@ -8,7 +8,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
-import { askerName, budgetLine, budgetUsed, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, topicLabel } from './model'
+import { askerName, budgetLine, budgetUsed, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
 
 const INPUT_WHO: Record<DeskInput['kind'], string> = {
   signal: 'New message',
@@ -232,6 +232,9 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         <div className="d-notice err" role="alert"><div className="grow"><strong>Its thread could not be reached</strong><span>{work.delivery.error}</span></div>
           <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>Run again</button></div>
       )}
+      {stuckReplies(detail).map(reply => (
+        <div key={reply.id} className="d-notice err" role="status"><div className="grow"><strong>{reply.line}</strong>{reply.detail && <span>{reply.detail}</span>}</div></div>
+      ))}
       {(error ?? loadError) && <div className="d-notice err" role="alert"><div className="grow"><span>{error ?? loadError}</span></div></div>}
 
       {(work.latestReport || work.ended) && (

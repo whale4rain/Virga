@@ -13,7 +13,7 @@ import './styles/tokens.css'
 import './styles/frame.css'
 import './styles/chat.css'
 import './styles/work.css'
-import './styles/pages.css'
+import './styles/how.css'
 
 /** The page the URL names (`#desk…`); Today for anything else. */
 export function routeOf(hash: string): DeskRoute {

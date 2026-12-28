@@ -1,4 +1,4 @@
-import type { DeskPolicy, DeskTopicView, DeskWorkView } from '@virga/client/desk'
+import type { DeskPolicy, DeskTopicView, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
 import { deskWorkTouched } from '@virga/client/desk'
 
 /**
@@ -304,4 +304,20 @@ export function budgetUsed(view: DeskWorkView): boolean {
   const { budget } = view.work.mandate
   const spent = view.work.spent
   return Boolean(budget && spent && (spent.tokens >= budget.tokens || spent.minutes >= budget.minutes))
+}
+
+/**
+ * The Work's replies that are not getting through, as one line each: a reply
+ * still being tried after failing, or one that was given up. Sent and
+ * waiting replies say nothing.
+ */
+export function stuckReplies(detail: DeskWorkDetail): Array<{ id: string; line: string; detail?: string }> {
+  return (detail.replies ?? []).filter(reply => reply.state === 'failing' || reply.state === 'dropped').map(reply => {
+    const topic = detail.topics.find(entry => entry.id === reply.topicId)
+    const where = topic ? topicLabel(topic) : 'its thread'
+    const line = reply.state === 'failing'
+      ? `A reply on ${where} is not getting through. Virga keeps trying (${reply.tries} tries so far).`
+      : `A reply on ${where} could not be sent and was given up.`
+    return { id: reply.id, line, ...(reply.error ? { detail: reply.error } : {}) }
+  })
 }

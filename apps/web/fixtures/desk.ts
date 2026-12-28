@@ -1,4 +1,4 @@
-import type { DeskForecast, DeskRelay, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
+import type { DeskForecast, DeskRelay, DeskReply, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
 
 /**
  * Made-up Desks for the preview server (`pnpm --filter @virga/web
@@ -295,12 +295,21 @@ export function answer(scene: Scene, method: string, path: string): { status: nu
   const one = /^\/api\/desk\/works\/([^/]+)$/.exec(p)
   if (one) {
     const view = scene.works.find(entry => entry.work.id === one[1])
-    return view ? { status: 200, body: { work: view } } : { status: 404, body: { error: 'no such work' } }
+    if (!view) return { status: 404, body: { error: 'no such work' } }
+    const replies: DeskReply[] = view.work.id === 'w-pg'
+      ? [{ id: 'rp-1', topicId: 't-pg', purpose: 'ack', text: 'On it.', state: 'failing', tries: 4, error: 'GitHub answered 502 Bad Gateway', queuedAt: Date.now() - 90 * 60_000 }]
+      : []
+    return { status: 200, body: { work: { ...view, replies } } }
   }
   if (p === '/api/desk/relays') return { status: 200, body: { relays: scene.relays } }
   if (p === '/api/desk/forecast') return { status: 200, body: scene.forecast }
   if (p === '/api/desk/contacts') return { status: 200, body: { contacts: [{ id: 'c-sam', name: 'Sam Ortiz', accounts: [{ sourceId: 'src-slack', actorId: 'U07SAM' }] }, { id: 'c-dana', name: 'Dana Kim', accounts: [{ sourceId: 'src-slack', actorId: 'U02DANA' }, { sourceId: 'src-gh', actorId: 'dana' }] }], suggestions: [] } }
-  if (p === '/api/desk/memory') return { status: 200, body: { notes: [] } }
+  if (p === '/api/desk/memory') return { status: 200, body: { notes: [{ id: 'n1', subject: 'contact:c-dana', text: 'Prefers a short summary first, details after.', by: 'owner', at: Date.now() }] } }
+  if (p === '/api/desk/keys') return { status: 200, body: { keys: [
+    { name: 'GITHUB_TOKEN', title: 'GitHub token', kinds: ['github'], saved: true },
+    { name: 'SLACK_BOT_TOKEN', title: 'Slack bot token', kinds: ['slack'], saved: true },
+    { name: 'SLACK_APP_TOKEN', title: 'Slack app token (Socket Mode)', kinds: ['slack'], saved: false },
+  ] } }
   if (p === `/api/projects/${DESK_ID}`) {
     return { status: 200, body: { project: { id: DESK_ID, name: 'Desk', coordinatorId: COORDINATOR, createdAt: 0, updatedAt: 0 }, running: {}, coordinatorId: COORDINATOR, cursor: scene.conversation.messages.length, threads: scene.conversation.threads, messages: scene.conversation.messages, inboxMessages: [], threadMessages: [], agentMessages: [], memory: [], library: { artifacts: [], resources: [] }, routines: [], reactions: [] } }
   }

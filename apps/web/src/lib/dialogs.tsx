@@ -47,8 +47,8 @@ export function ConfirmHost() {
       <h2 id="desk-dialog-title">{pending.title}</h2>
       {pending.message && <p>{pending.message}</p>}
       <div className="desk-dialog-actions">
-        <button type="button" className="desk-btn" onClick={() => close(false)}>Cancel</button>
-        <button type="button" className={pending.danger ? 'desk-btn danger' : 'desk-btn primary'} autoFocus onClick={() => close(true)}>{pending.confirmLabel ?? 'OK'}</button>
+        <button type="button" className="d-btn" onClick={() => close(false)}>Cancel</button>
+        <button type="button" className={pending.danger ? 'd-btn danger' : 'd-btn primary'} autoFocus onClick={() => close(true)}>{pending.confirmLabel ?? 'OK'}</button>
       </div>
     </dialog>
   )

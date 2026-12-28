@@ -1,0 +1,115 @@
+/*
+ * How I work pages (Sources, Rules, Forecast, People) on the panel: a lede,
+ * then short sections of filled cards. One sentence per line of meaning, the
+ * long how-to text folded away, one save bar at the bottom of Rules.
+ */
+
+.d-page { display: flex; flex-direction: column; gap: 28px; padding-top: 4px; }
+.d-page-top { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.d-lede { flex: 1; min-width: 240px; color: var(--d-text-2); max-width: 58ch; line-height: 1.55; }
+.d-page-top > .d-btn { flex: none; }
+
+.d-part { display: flex; flex-direction: column; gap: 10px; }
+.d-part-head { display: flex; align-items: baseline; gap: 12px; }
+.d-part-head h2 { flex: 1; font-size: var(--d-text-md); font-weight: 600; }
+.d-part-head .d-btn { flex: none; }
+.d-part-note { color: var(--d-text-3); font-size: var(--d-text-sm); line-height: 1.5; max-width: 62ch; }
+.d-part-note a, .d-card-note a, .d-lede a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.d-stack { display: flex; flex-direction: column; gap: 8px; }
+
+.d-card { background: var(--d-tile); border-radius: var(--d-radius-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.d-card.raised { background: var(--d-raised); box-shadow: var(--d-shadow-raised); }
+.d-card-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.d-card-title { font-weight: 600; }
+.d-card-sub { color: var(--d-text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-card-state { margin-left: auto; flex: none; font-size: var(--d-text-xs); color: var(--d-text-3); }
+.d-card-text { color: var(--d-text); line-height: 1.5; overflow-wrap: anywhere; }
+.d-card-note { color: var(--d-text-3); font-size: var(--d-text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.d-card .d-actions { margin-top: 2px; }
+.d-card .d-field { background: var(--d-surface); }
+.d-card .d-field:focus { background: var(--d-surface); }
+
+.d-form { display: flex; flex-direction: column; gap: 12px; }
+.d-label { display: flex; flex-direction: column; gap: 5px; font-size: var(--d-text-sm); color: var(--d-text-2); min-width: 0; }
+.d-label .d-opt { color: var(--d-text-3); }
+.d-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+textarea.d-field.grow { resize: vertical; min-height: 76px; }
+select.d-field {
+  appearance: none;
+  padding-right: 28px;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--d-text-3) 50%), linear-gradient(135deg, var(--d-text-3) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.d-line-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; }
+.d-line-row.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; }
+.d-checks { display: flex; gap: 16px; flex-wrap: wrap; }
+.d-check { display: inline-flex; align-items: center; gap: 8px; font-size: var(--d-text-sm); color: var(--d-text-2); cursor: pointer; }
+.d-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--d-accent); }
+
+.d-seg { display: inline-flex; background: var(--d-tile); border-radius: var(--d-radius-sm); padding: 3px; gap: 2px; flex-wrap: wrap; }
+.d-card .d-seg { background: var(--d-surface); }
+.d-seg button { font: inherit; font-size: var(--d-text-sm); border: 0; background: transparent; color: var(--d-text-2); border-radius: var(--d-radius-xs); padding: 0 12px; min-height: 28px; cursor: pointer; transition: background var(--d-fast); }
+.d-seg button:hover { color: var(--d-text); }
+.d-seg button[aria-checked="true"] { background: var(--d-surface); color: var(--d-text); font-weight: 500; box-shadow: var(--d-shadow-raised); }
+.d-card .d-seg button[aria-checked="true"] { background: var(--d-tile); box-shadow: none; }
+.d-seg button:disabled { cursor: default; }
+
+.d-code { font-family: var(--d-mono); font-size: var(--d-text-xs); background: var(--d-surface); border-radius: var(--d-radius-xs); padding: 7px 9px; overflow-wrap: anywhere; user-select: all; color: var(--d-text); }
+.d-howto > summary { cursor: pointer; font-size: var(--d-text-sm); color: var(--d-text-2); list-style: none; width: fit-content; border-radius: var(--d-radius-xs); }
+.d-howto > summary::-webkit-details-marker { display: none; }
+.d-howto > summary::after { content: " ›"; color: var(--d-text-3); }
+.d-howto[open] > summary::after { content: " ‹"; }
+.d-howto > :not(summary) { margin-top: 8px; }
+.d-howto[open] { display: flex; flex-direction: column; gap: 8px; }
+
+.d-note-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.d-note-line .d-quote { padding-top: 2px; }
+
+/* Forecast: a rule's record of right and wrong as small squares, in ink only. */
+.d-record { display: inline-flex; gap: 3px; vertical-align: -1px; margin-right: 8px; }
+.d-record span { width: 9px; height: 9px; border-radius: 2px; background: var(--d-active); }
+.d-record span.r { background: var(--d-accent); }
+.d-record span.w { background: transparent; box-shadow: inset 0 0 0 1.5px var(--d-text-3); }
+
+.d-savebar {
+  position: sticky;
+  bottom: 0;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--d-raised);
+  border-radius: var(--d-radius-md);
+  box-shadow: var(--d-shadow-float);
+  flex-wrap: wrap;
+}
+.d-savebar .grow { flex: 1; min-width: 200px; font-size: var(--d-text-sm); color: var(--d-text-2); }
+
+@media (max-width: 760px) {
+  .d-line-row, .d-line-row.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .d-line-row > :last-child { justify-self: start; }
+  .d-savebar { bottom: env(safe-area-inset-bottom); }
+}
+.d-push { margin-left: auto; }
+.d-actions > .d-field { flex: 1; min-width: 180px; }
+
+/* Confirm dialog (lib/dialogs.tsx): a raised card on a dimmed page. */
+.desk-dialog {
+  max-width: 420px;
+  padding: 22px;
+  border: 0;
+  border-radius: var(--d-radius-lg);
+  background: var(--d-raised);
+  color: var(--d-text);
+  font-family: var(--d-font);
+  box-shadow: var(--d-shadow-float);
+}
+.desk-dialog::backdrop { background: var(--d-scrim); }
+.desk-dialog h2 { margin: 0 0 8px; font-size: var(--d-text-lg); }
+.desk-dialog p { margin: 0 0 18px; color: var(--d-text-2); }
+.desk-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+

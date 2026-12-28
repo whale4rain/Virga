@@ -45,7 +45,7 @@ The product, and the agent you talk to, is **Virga** (title bar, "To Virga", "Vi
   line, Open). The chip opens the Work on the panel.
 - Outside-world messages (`signal` envelopes) are not shown as chat; they arrive as Work or as a
   moment below.
-- tnega's decision cards (`request_decision`) are moments too: the question, each option as a lifted
+- Virga's decision cards (`request_decision`) are moments too: the question, each option as a lifted
   row with what it does, the recommended one marked.
 - A Work out of budget asks "run again or stop?" with two buttons, not a text box.
 - **Moments** sit after the last message, above the composer: messages for you (relays: Do it and
