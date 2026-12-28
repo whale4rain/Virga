@@ -51,6 +51,22 @@ describe('calendar config', () => {
   })
 })
 
+describe('calendar hosts', () => {
+  it('keeps the calendar off the server\'s own network unless the operator allows it', async () => {
+    const ctx = new Context()
+    await ctx.plugin(sources)
+    await ctx.plugin(sourceCalendar, { password: async () => 'app-password', fetch: async () => { throw new Error('not reached') }, hostCheck: async (host: string) => { if (host === 'rebound.example.com') throw new Error(`${host} points at the server's own network`) } })
+    const kind = ctx.get('sources').kind('calendar')
+    expect(() => kind?.validate({ url: 'https://169.254.169.254/cal/', user: 'dana' })).toThrow(/own network/)
+    expect(() => kind?.validate({ url: 'https://intranet.local/cal/', user: 'dana' })).toThrow(/own network/)
+    await expect(kind?.listen?.(sourceAt('https://rebound.example.com/cal/'), async () => {}, new AbortController().signal)).rejects.toThrow(/own network/)
+    const open = new Context()
+    await open.plugin(sources)
+    await open.plugin(sourceCalendar, { password: async () => 'app-password', allowPrivateHosts: true })
+    expect(open.get('sources').kind('calendar')?.validate({ url: 'https://10.0.0.5/cal/', user: 'dana' })).toMatchObject({ url: 'https://10.0.0.5/cal/' })
+  })
+})
+
 describe('events', () => {
   it('reads an event changed since the Source was added, and never addresses tnega', () => {
     const events = parseEvents(ICS)

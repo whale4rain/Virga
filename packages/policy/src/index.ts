@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { ACT_EVIDENCE, type AcceptMode, type AdmissionRule, type Budget, type DeskLimits, type Mandate, type PolicyBody, type PolicyRule, type Signal, type SignalEvent, type SourcePolicy, type Strength } from '@virga/desk'
+import { ACT_EVIDENCE, quotedField, type AcceptMode, type AdmissionRule, type Budget, type DeskLimits, type Mandate, type PolicyBody, type PolicyRule, type Signal, type SignalEvent, type SourcePolicy, type Strength } from '@virga/desk'
 
 /**
  * The Desk's Policy in plain code: the Gate, the version hash and the
@@ -87,7 +87,7 @@ export function mandateHolds(mandate: Mandate, policy: PolicyBody, granted?: Pol
 /** Why a Policy change bears on a Work's Mandate; empty when it does not. */
 export function policyEffects(mandate: Mandate, before: PolicyBody, after: PolicyBody): string[] {
   const reasons: string[] = []
-  const asker = mandate.askedBy.actor.name ?? mandate.askedBy.actor.id
+  const asker = quotedField(mandate.askedBy.actor.name ?? mandate.askedBy.actor.id)
   const was = before.sources[mandate.askedBy.sourceId]
   const now = after.sources[mandate.askedBy.sourceId]
   if (mandate.strength === 'explicit' && !mandate.grantedBy && was?.allowed.includes(mandate.askedBy.actor.id) && !now?.allowed.includes(mandate.askedBy.actor.id)) {

@@ -104,6 +104,8 @@ export interface DeskRoutesConfig {
 }
 
 const HOOKS = '/hooks/'
+/** A platform's event is a few kilobytes; anyone can post to a hook, so its body is kept small. */
+export const HOOK_BODY_BYTES = 256 * 1024
 
 async function readRaw(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Uint8Array> {
   const chunks: Buffer[] = []
@@ -202,7 +204,10 @@ export const deskRoutes = {
           try {
             await run(req, res, url)
           } catch (error) {
-            if (!res.headersSent) sendError(res, status(error), errorMessage(error))
+            const code = status(error)
+            // An unexpected error's text can name internals (a database, a host, a token's error): logged, not sent.
+            if (code >= 500 && !(error instanceof HttpError) && !(error instanceof DeskError)) console.error(`[virga] ${method} ${url.pathname}:`, error)
+            if (!res.headersSent) sendError(res, code, code === 500 && !(error instanceof HttpError) && !(error instanceof DeskError) ? 'the Desk could not do this; the server\'s log says why' : errorMessage(error))
           }
         },
       }), `desk route ${method} ${path}`)
@@ -214,6 +219,11 @@ export const deskRoutes = {
     const shown = (source: SourceRecord) => {
       const view = shownSource(source, ctx.get('sources', false)?.kind(source.kind))
       return base && source.hookId ? { ...view, hookUrl: `${base}${HOOKS}${source.hookId}` } : view
+    }
+    /** A Source as a member sees it: what it is, not where its hook is or how it is set up; those are the owner's. */
+    const shownTo = (req: IncomingMessage) => (source: SourceRecord): Record<string, unknown> => {
+      if (access.get(req)?.role === 'owner') return shown(source)
+      return { id: source.id, kind: source.kind, name: source.name, config: {}, enabled: source.enabled, createdAt: source.createdAt }
     }
     const access = new WeakMap<IncomingMessage, DeskAccess>()
     /** The request's Desk; with `owner`, only its owner may do this (Sources, rules, members). */
@@ -234,7 +244,7 @@ export const deskRoutes = {
     handle('POST', HOOKS, 'prefix', async (req, res, url) => {
       const hookId = url.pathname.slice(HOOKS.length)
       if (!/^[0-9a-f]{32}$/.test(hookId)) return sendError(res, 404, 'no such hook')
-      const body = await readRaw(req)
+      const body = await readRaw(req, HOOK_BODY_BYTES)
       const answer = await desk.receiveWebhook(hookId, { headers: headers(req), body })
       res.writeHead(answer.status, { 'content-type': `${answer.contentType ?? 'text/plain'}; charset=utf-8` })
       res.end(answer.text)
@@ -247,7 +257,7 @@ export const deskRoutes = {
       const kinds = (ctx.get('sources', false)?.kinds() ?? []).map(kind => ({ kind: kind.kind, title: kind.title, hookSecret: kind.webhooks ? kind.hookSecret ?? 'generated' : undefined }))
       const role = access.get(req)?.role ?? 'owner'
       const desks = config.desksFor ? await config.desksFor(req) : [{ id: record.id, role: 'owner' as const, name: '' }]
-      sendJson(res, 200, { desk: record, role, you: actor(req), desks, sources: sources.map(shown), policy, kinds })
+      sendJson(res, 200, { desk: record, role, you: actor(req), desks, sources: sources.map(shownTo(req)), policy, kinds })
     })
     handle('POST', '/api/desk/members', 'exact', async (req, res) => {
       const deskId = await signedIn(req, 'owner')
@@ -434,7 +444,8 @@ export const deskRoutes = {
       if (action === 'messages') {
         const text = optionalText(body, 'text')
         if (!text) throw new HttpError(400, 'text must not be empty')
-        return sendJson(res, 200, { work: await desk.note(deskId, id, { from: 'person', by, text }) })
+        const from = access.get(req)?.role === 'owner' ? 'person' : 'member'
+        return sendJson(res, 200, { work: await desk.note(deskId, id, { from, by, text }) })
       }
       if (action === 'stop') {
         if (!await desk.work(deskId, id)) throw new HttpError(404, 'no such Work')
@@ -471,7 +482,7 @@ export const deskRoutes = {
     })
     handle('GET', '/api/desk/sources', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
-      sendJson(res, 200, { sources: (await desk.sources(deskId)).map(shown) })
+      sendJson(res, 200, { sources: (await desk.sources(deskId)).map(shownTo(req)) })
     })
     handle('PUT', SOURCES, 'prefix', async (req, res, url) => {
       const deskId = await signedIn(req, 'owner')
