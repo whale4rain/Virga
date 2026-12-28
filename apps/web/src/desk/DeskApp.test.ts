@@ -205,6 +205,9 @@ it('offers GitHub alone when the server does not list its kinds', async () => {
   show({ page: 'sources' })
   fireEvent.click(await screen.findByRole('button', { name: 'Add a source' }))
   expect(screen.queryByRole('radiogroup', { name: 'Kind of source' })).toBeNull()
+  // The test page is on localhost, where polling is the first choice; this one takes webhooks.
+  expect(screen.getByRole('radio', { name: 'Polling' }).getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(screen.getByRole('radio', { name: 'Webhooks' }))
   fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'acme/web' } })
   fireEvent.change(screen.getByLabelText("Virga's GitHub account"), { target: { value: '@tnega-bot' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add' }))
@@ -260,4 +263,17 @@ it('saves a key from Sources without ever showing it back', async () => {
   fireEvent.change(screen.getByLabelText('GitHub token (GITHUB_TOKEN)'), { target: { value: ' ghp_secret ' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(saveKey).toHaveBeenCalledWith('GITHUB_TOKEN', 'ghp_secret'))
+})
+
+it('adds a GitHub Source that polls, for a server GitHub cannot reach', async () => {
+  vi.spyOn(api, 'desk').mockResolvedValue({ ...snapshot, kinds: [{ kind: 'github', title: 'GitHub', hookSecret: 'generated' }, { kind: 'slack', title: 'Slack', hookSecret: 'given' }] })
+  const add = vi.spyOn(api, 'deskAddSource').mockResolvedValue({ source: { id: 'src-5', kind: 'github', name: 'acme/api', config: { repo: 'acme/api', account: 'bot', connection: 'poll' }, enabled: true, createdAt: 5 } })
+  show({ page: 'sources' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a source' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Polling' }))
+  fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'acme/api' } })
+  fireEvent.change(screen.getByLabelText("Virga's GitHub account"), { target: { value: 'bot' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(add).toHaveBeenCalledWith('github', { repo: 'acme/api', account: 'bot', connection: 'poll' }, undefined))
+  expect(await screen.findByText(/then every 30 seconds/)).toBeTruthy()
 })

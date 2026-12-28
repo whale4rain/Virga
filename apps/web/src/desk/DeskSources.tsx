@@ -48,6 +48,7 @@ interface Field {
 
 /** A kind that can also hold a connection instead of taking webhooks: what the choice is called and needs. */
 const CONNECTIONS: Record<string, { value: string; label: string; note: string }> = {
+  github: { value: 'poll', label: 'Polling', note: 'For a server with no public address: Virga asks GitHub every 30 seconds with the GitHub key under Keys below, so no webhook is needed.' },
   slack: { value: 'socket', label: 'Socket Mode', note: 'For a server with no public address. Turn on Socket Mode in the Slack app, and save an app-level token (xapp-…, scope connections:write) under Keys below as SLACK_APP_TOKEN.' },
   feishu: { value: 'long', label: 'Long connection', note: 'For a server with no public address. Choose "Receive events through persistent connection" in the app\'s Events and callbacks; the App Secret under Keys below (FEISHU_APP_SECRET) opens it.' },
 }
@@ -117,6 +118,7 @@ const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> 
 function setupSteps(kind: string, connected: boolean): string {
   if (kind === 'mail') return 'It connects within a minute and reads new mail from then on. Then say who may ask in Rules (their email addresses).'
   if (kind === 'calendar') return 'It reads the calendar within a minute, then every 5 minutes. To let events start work, add an admission row in Rules and a written rule.'
+  if (kind === 'github' && connected) return 'It reads GitHub within a minute, then every 30 seconds, with the GitHub key under Keys below. Then say who may ask in Rules.'
   if (connected) return `It connects within a minute; the Source's card says so. Then say who may ask in Rules (${kind === 'slack' ? 'Slack user ids, U…' : 'Feishu open ids, ou_…'}).`
   if (kind === 'slack') return 'Set it as the Request URL under Event Subscriptions, and subscribe the bot to app_mention, message.channels, message.groups and message.im. Then say who may ask in Rules (Slack user ids, U…).'
   if (kind === 'feishu') return 'Set it as the Request URL under Events and callbacks, and add the event im.message.receive_v1. Then say who may ask in Rules (Feishu open ids, ou_…).'
@@ -158,7 +160,8 @@ export function DeskSources({ data }: { data: DeskData }) {
     setAdding(kind)
     setValues({})
     setSecret('')
-    setConnected(false)
+    // GitHub cannot reach a server on a private address, so polling is the first choice there.
+    setConnected(kind === 'github' && privateHost(location.hostname))
   }
 
   const holding = connected && adding !== undefined && CONNECTIONS[adding] !== undefined
@@ -187,7 +190,7 @@ export function DeskSources({ data }: { data: DeskData }) {
       {added && (
         <div className="d-card raised" role="status">
           <div className="d-card-title">{connectionOf(added.source) ? `Added ${added.source.name}.` : `Added ${added.source.name}. Point ${KIND_TITLE[added.source.kind] ?? added.source.kind} here:`}</div>
-          {added.source.hookPath && !connectionOf(added.source) && <span className="d-code">{origin}{added.source.hookPath}</span>}
+          {added.source.hookPath && !connectionOf(added.source) && <span className="d-code">{added.source.hookUrl ?? `${origin}${added.source.hookPath}`}</span>}
           {added.secret && !connectionOf(added.source) && <><span className="d-card-note">with this secret. It is shown once:</span><span className="d-code">{added.secret}</span></>}
           <p className="d-card-note">{setupSteps(added.source.kind, connectionOf(added.source) !== undefined)}</p>
           <div className="d-actions"><button type="button" className="d-btn" onClick={() => setAdded(undefined)}>Done</button></div>
@@ -251,7 +254,7 @@ export function DeskSources({ data }: { data: DeskData }) {
                 <div className="d-card-head">
                   <span className="d-card-title">{KIND_TITLE[source.kind] ?? source.kind}</span>
                   <span className="d-card-sub">{source.name}</span>
-                  <span className="d-card-state">{source.enabled ? (connection ? `Over ${connection}` : 'Webhook') : 'Paused'}</span>
+                  <span className="d-card-state">{source.enabled ? (connection ?? 'Webhook') : 'Paused'}</span>
                 </div>
                 <p className="d-card-text">Hears {sentence(listensTo(source))}.</p>
                 {CARD_NOTE[source.kind] && <p className="d-card-note">{CARD_NOTE[source.kind]}</p>}
@@ -262,7 +265,7 @@ export function DeskSources({ data }: { data: DeskData }) {
                 {!connection && source.hookPath && (
                   <details className="d-howto">
                     <summary>Webhook address</summary>
-                    <span className="d-code">{origin}{source.hookPath}</span>
+                    <span className="d-code">{source.hookUrl ?? `${origin}${source.hookPath}`}</span>
                   </details>
                 )}
                 <div className="d-actions">
@@ -352,4 +355,9 @@ export function sentence(items: readonly string[]): string {
   const lower = items.map(item => /^[A-Z][a-z]/.test(item) ? item.charAt(0).toLowerCase() + item.slice(1) : item)
   if (lower.length <= 1) return lower[0] ?? 'nothing yet'
   return `${lower.slice(0, -1).join(', ')} and ${lower[lower.length - 1]}`
+}
+
+/** A host GitHub cannot send webhooks to: this machine or a private network. */
+export function privateHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname.endsWith('.local') || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(hostname)
 }
