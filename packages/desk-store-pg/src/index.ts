@@ -2,6 +2,7 @@ import pg from 'pg'
 import type { Context } from '@tnega/core'
 import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@virga/desk'
 import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
+import type { DeskArea, DeskChange } from '@virga/desk'
 import * as decode from './decode.js'
 import { column, json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
 
@@ -63,6 +64,8 @@ const TABLES = [
   `create table if not exists desk_memory (
     id text primary key, desk_id text not null, subject text not null, at timestamptz not null, data jsonb not null)`,
   `create index if not exists desk_memory_subject on desk_memory (desk_id, subject, at desc)`,
+  `create table if not exists desk_revision (
+    desk_id text primary key, revision bigint not null)`,
 ]
 
 /** Creates the tables once; several servers starting together wait for each other. */
@@ -87,6 +90,9 @@ function first<T>(rows: readonly unknown[], read: (value: unknown) => T): T | un
 }
 
 class PgDeskTx implements DeskTx {
+  /** What this transaction wrote: after commit, the store tells its watchers. */
+  readonly touched = new Set<DeskArea>()
+
   constructor(readonly deskId: string, private readonly sql: SqlQueryable) {}
 
   private async rows(text: string, params: unknown[]): Promise<unknown[]> {
@@ -98,6 +104,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putDesk(record: DeskRecord): Promise<void> {
+    this.touched.add('desk')
     await this.sql.query('insert into desk (id, data) values ($1, $2) on conflict (id) do update set data = excluded.data', [record.id, record])
   }
 
@@ -114,6 +121,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putSource(record: SourceRecord): Promise<void> {
+    this.touched.add('sources')
     await this.sql.query(
       `insert into desk_source (id, desk_id, kind, name, hook_id, data) values ($1, $2, $3, $4, $5, $6)
        on conflict (id) do update set name = excluded.name, hook_id = excluded.hook_id, data = excluded.data`,
@@ -130,6 +138,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putPolicy(record: PolicyRecord): Promise<void> {
+    this.touched.add('policy')
     await this.sql.query('insert into desk_policy (desk_id, version, data) values ($1, $2, $3)', [this.deskId, record.version, record])
   }
 
@@ -139,6 +148,8 @@ class PgDeskTx implements DeskTx {
        on conflict (desk_id, source_id, external_id) do nothing returning id`,
       [signal.id, this.deskId, signal.sourceId, signal.externalId, iso(signal.at), signal],
     )
+    // A redelivered webhook stores nothing and changes nothing a screen shows.
+    if (rows.length > 0) this.touched.add('signals')
     return rows.length > 0
   }
 
@@ -174,6 +185,8 @@ class PgDeskTx implements DeskTx {
   }
 
   async putTopic(topic: Topic): Promise<void> {
+    this.touched.add('signals')
+    this.touched.add('works')
     const active = topic.queued.length > 0 || topic.assessment !== undefined
     await this.sql.query(
       `insert into desk_topic (id, desk_id, source_id, external_key, active, data) values ($1, $2, $3, $4, $5, $6)
@@ -192,6 +205,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async linkSignalTopic(signalId: string, topicId: string, at: number, human: boolean): Promise<void> {
+    this.touched.add('signals')
     await this.sql.query(
       `insert into desk_signal_topic (desk_id, topic_id, at, signal_id, human) values ($1, $2, $3, $4, $5) on conflict do nothing`,
       [this.deskId, topicId, iso(at), signalId, human],
@@ -203,6 +217,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putDisposition(signalId: string, disposition: Disposition): Promise<void> {
+    this.touched.add('signals')
     await this.sql.query(
       'insert into desk_disposition (signal_id, desk_id, data) values ($1, $2, $3) on conflict (signal_id) do update set data = excluded.data',
       [signalId, this.deskId, disposition],
@@ -210,6 +225,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putDecision(decision: Decision): Promise<void> {
+    this.touched.add('decisions')
     await this.sql.query(
       `insert into desk_decision (id, desk_id, topic_id, at, data) values ($1, $2, $3, $4, $5)
        on conflict (id) do update set data = excluded.data`,
@@ -234,6 +250,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putWork(work: Work): Promise<void> {
+    this.touched.add('works')
     await this.sql.query(
       `insert into desk_work (id, desk_id, open, created_at, data) values ($1, $2, $3, $4, $5)
        on conflict (id) do update set open = excluded.open, data = excluded.data`,
@@ -258,6 +275,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putFollow(follow: Follow): Promise<void> {
+    this.touched.add('works')
     await this.sql.query(
       `insert into desk_follow (desk_id, topic_id, work_id, data) values ($1, $2, $3, $4)
        on conflict (desk_id, topic_id, work_id) do update set data = excluded.data`,
@@ -266,6 +284,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async deleteFollow(topicId: string, workId: string): Promise<void> {
+    this.touched.add('works')
     await this.sql.query('delete from desk_follow where desk_id = $1 and topic_id = $2 and work_id = $3', [this.deskId, topicId, workId])
   }
 
@@ -282,6 +301,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putAssignment(assignment: Assignment): Promise<void> {
+    this.touched.add('works')
     await this.sql.query(
       `insert into desk_assignment (id, desk_id, work_id, thread_id, created_at, data) values ($1, $2, $3, $4, $5, $6)
        on conflict (id) do update set thread_id = excluded.thread_id, data = excluded.data`,
@@ -301,6 +321,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putOutbox(message: OutboxMessage): Promise<void> {
+    this.touched.add('works')
     await this.sql.query(
       `insert into desk_outbox (id, desk_id, work_id, topic_id, queued_at, data) values ($1, $2, $3, $4, $5, $6)
        on conflict (id) do update set data = excluded.data`,
@@ -316,6 +337,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putMemory(note: MemoryNote): Promise<void> {
+    this.touched.add('memory')
     await this.sql.query(
       'insert into desk_memory (id, desk_id, subject, at, data) values ($1, $2, $3, $4, $5) on conflict (id) do update set data = excluded.data',
       [note.id, this.deskId, note.subject, iso(note.at), note],
@@ -323,10 +345,12 @@ class PgDeskTx implements DeskTx {
   }
 
   async deleteMemory(id: string): Promise<boolean> {
+    this.touched.add('memory')
     return (await this.sql.query('delete from desk_memory where desk_id = $1 and id = $2 returning id', [this.deskId, id])).rows.length > 0
   }
 
   async trimMemory(subject: string, keep: number): Promise<void> {
+    this.touched.add('memory')
     await this.sql.query(
       `delete from desk_memory where desk_id = $1 and subject = $2 and id not in (
          select id from desk_memory where desk_id = $1 and subject = $2 order by at desc, id limit $3)`,
@@ -365,18 +389,35 @@ class PgDeskStore extends DeskStore {
 
   async atomic<T>(deskId: string, work: (tx: DeskTx) => Promise<T>, options: AtomicOptions = {}): Promise<T> {
     try {
-      return await this.sql.transaction(async tx => {
+      const outcome = await this.sql.transaction(async (tx): Promise<{ result: T; change?: DeskChange }> => {
         if (options.lock !== false) {
           // A blocking lock: commands for one Desk wait for each other, on every server.
           await tx.query(`set local lock_timeout = '${Math.max(1, Math.round(this.lockTimeoutMs))}ms'`)
           await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`tnega:desk:${deskId}`])
         }
-        return await work(new PgDeskTx(deskId, tx))
+        const desk = new PgDeskTx(deskId, tx)
+        const result = await work(desk)
+        if (desk.touched.size === 0) return { result }
+        // One number per Desk that every write moves on, so a screen on another server sees it too.
+        const { rows } = await tx.query(
+          `insert into desk_revision (desk_id, revision) values ($1, 1)
+           on conflict (desk_id) do update set revision = desk_revision.revision + 1 returning revision`,
+          [deskId],
+        )
+        const change: DeskChange = { deskId, revision: Number(column(rows[0], 'revision')), areas: [...desk.touched].sort() }
+        return { result, change }
       })
+      if (outcome.change) this.changed(outcome.change)
+      return outcome.result
     } catch (error) {
       if (sqlState(error) === LOCK_NOT_AVAILABLE) throw new DeskError(`Desk ${deskId} is busy; try again`, 'DESK_BUSY', { cause: error })
       throw error
     }
+  }
+
+  async revision(deskId: string): Promise<number> {
+    const { rows } = await this.sql.query('select revision from desk_revision where desk_id = $1', [deskId])
+    return rows[0] === undefined ? 0 : Number(column(rows[0], 'revision'))
   }
 
   async desks(): Promise<DeskRecord[]> {

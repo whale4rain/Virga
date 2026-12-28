@@ -37,6 +37,18 @@ export interface DeskInput {
   readAt?: number
 }
 
+/** What a Desk change touched (`GET /api/desk/stream`): `signals` covers relays, `decisions` the forecast, `desk` members and people. */
+export const DESK_AREAS = ['desk', 'sources', 'policy', 'signals', 'decisions', 'works', 'memory'] as const
+export type DeskArea = typeof DESK_AREAS[number]
+
+/** One frame of `GET /api/desk/stream`. */
+export interface DeskChange {
+  /** The Desk's revision: it only grows. */
+  revision: number
+  /** What to fetch again; absent: everything shown. */
+  areas?: DeskArea[]
+}
+
 export interface DeskReport {
   kind: 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
   text: string
@@ -63,6 +75,8 @@ export interface DeskWork {
   inputs: DeskInput[]
   ask?: { question: string; at: number }
   latestReport?: DeskReport
+  /** Every report, oldest first (the newest 50); absent on Works from before history was kept. */
+  reports?: DeskReport[]
   delivery?: { error: string; at: number }
   ended?: { at: number; by: string; outcome: 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'; reason?: string }
   /** What its current run used, against the Mandate's budget. */

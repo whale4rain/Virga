@@ -146,6 +146,9 @@ it('hears a mention on GitHub, accepts it as a Work, and replies there in order'
   const done = await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'fixed', reply: 'Fixed in #8.' })
   expect(done.stage).toBe('ended')
   expect(done.work.ended?.outcome).toBe('completed')
+  // Each report stays in the Work's history, oldest first.
+  expect(done.work.reports?.map(report => [report.kind, report.text])).toEqual([['progress', 'found it'], ['ready', 'fixed']])
+  expect((await engine.work('desk-1', done.work.id))?.work.reports).toHaveLength(2)
   await settle()
   expect(github.comments.map(comment => comment.body)).toEqual(['On it.', 'Found the cause: a timer.', 'Fixed in #8.'])
   expect((await engine.outbox('desk-1')).every(message => message.status === 'sent' && message.externalId)).toBe(true)
