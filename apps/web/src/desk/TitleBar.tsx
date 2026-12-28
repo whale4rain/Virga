@@ -1,3 +1,4 @@
+import { jumpKeys, openJump } from './Jump'
 import { ChevronDown } from 'lucide-react'
 import { chooseTheme, type ThemeChoice } from '../lib/theme'
 import { Cloud } from '../ui/Cloud'
@@ -28,6 +29,8 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
 
   const menu: MenuEntry[] = [
     { kind: 'head', label: 'How I work' },
+    { kind: 'item', label: 'Jump to…', hint: jumpKeys(), onSelect: openJump },
+    { kind: 'separator' },
     { kind: 'item', label: 'Sources', hint: 'where it listens', onSelect: () => go({ page: 'sources' }) },
     { kind: 'item', label: 'Rules', hint: 'who may ask', onSelect: () => go({ page: 'rules' }) },
     { kind: 'item', label: 'Forecast', hint: 'what it would take on', onSelect: () => go({ page: 'forecast' }) },

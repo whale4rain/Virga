@@ -1,3 +1,4 @@
+import { Jump } from './Jump'
 import { ArrowLeft, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeskSnapshot, DeskWorkView } from '@virga/client/desk'
@@ -209,6 +210,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
         <Conversation data={data} openWork={openWork ? { id: openWork.work.id, title: openWork.work.title } : undefined} />
         {panelOpen && <Panel route={route} data={data} />}
       </div>
+      <Jump works={works} go={go} />
     </div>
   )
 }

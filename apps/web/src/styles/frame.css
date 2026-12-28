@@ -322,3 +322,35 @@ textarea.d-field { resize: none; line-height: 1.5; }
   .d-btn.icon { width: 40px; }
 }
 @keyframes d-sheet-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Jump (Ctrl+K / ⌘K): one raised field over the screen, matches below it. */
+.d-jump {
+  margin: 12vh auto auto;
+  width: min(560px, calc(100vw - 32px));
+  padding: 8px;
+  border: 0;
+  border-radius: var(--d-radius-lg);
+  background: var(--d-raised);
+  color: var(--d-text);
+  font-family: var(--d-font);
+  box-shadow: var(--d-shadow-float);
+}
+.d-jump::backdrop { background: var(--d-scrim); }
+.d-jump-field {
+  width: 100%;
+  font: inherit;
+  font-size: var(--d-text-md);
+  color: var(--d-text);
+  background: transparent;
+  border: 0;
+  padding: 10px 12px;
+}
+.d-jump-field:focus { outline: none; }
+.d-jump-field::placeholder { color: var(--d-text-3); }
+.d-jump-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+.d-jump-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--d-radius-sm); cursor: pointer; min-width: 0; }
+.d-jump-item.active { background: var(--d-hover); }
+.d-jump-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-jump-hint { flex: 1 0 auto; font-size: var(--d-text-sm); color: var(--d-text-3); white-space: nowrap; }
+.d-jump-none { padding: 12px; color: var(--d-text-3); font-size: var(--d-text-sm); }
+@media (max-width: 760px) { .d-jump { margin-top: 8px; } }

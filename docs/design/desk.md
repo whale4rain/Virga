@@ -83,6 +83,13 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 - **People**: people you know first, sharing the Desk last.
 - A Work says when a reply on its thread is not getting through, or was given up.
 
+## Jump
+
+Ctrl K (⌘K on a Mac), or **Jump to…** in How I work, opens one raised field over the dimmed
+screen. Typing finds Works (in All work's order: your turn first) and the How I work pages; every
+word must appear in the title or its state. Arrows move, Enter opens, Esc closes and focus goes
+back where it was. With no match it says to ask Virga in the conversation instead.
+
 ## Signals
 
 The same as tnega's app: a **water bead** (`Bead`), rust only for "needs you" (a failure too),
