@@ -13,6 +13,7 @@
     "@tnega/host": "workspace:*",
     "@tnega/project": "workspace:*",
     "@tnega/runtime": "workspace:*",
+    "@tnega/session": "workspace:*",
     "@tnega/web-kit": "workspace:*",
     "@virga/desk": "workspace:*",
     "@virga/desk-engine": "workspace:*",

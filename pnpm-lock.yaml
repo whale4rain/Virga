@@ -311,6 +311,9 @@ importers:
       '@tnega/runtime':
         specifier: workspace:*
         version: link:../../tnega/packages/runtime
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../../tnega/packages/session
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../../tnega/packages/web-kit

@@ -39,6 +39,8 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   (`{ name, accounts: [{ sourceId, actorId }] }`), `PUT` / `DELETE /api/desk/contacts/<id>`.
  * - `GET /api/desk/memory?subject=<subject>` (all without one), `POST /api/desk/memory`
  *   (`{ subject, text }`, the owner's note), `DELETE /api/desk/memory/<id>`.
+ * - `GET /api/desk/health` (the owner): `{ ok, checks }`, what keeps the Desk from working
+ *   (the model, a Source's key or reach, replies that did not get through).
  * - `GET /api/desk/keys` (the owner): the keys this server's Sources use and
  *   whether each is saved, never a value; `PUT /api/desk/keys/<NAME>` (`{ value }`)
  *   keeps one in the Desk folder's secrets, `DELETE` forgets it.
@@ -93,6 +95,10 @@ export interface DeskRoutesConfig {
     set(deskId: string, name: string, value: string): Promise<void>
     forget(deskId: string, name: string): Promise<boolean>
   }
+  /** The server's public URL: Sources then show `hookUrl`, the whole webhook address. */
+  publicUrl?: string
+  /** `GET /api/desk/health`: what keeps the Desk from working, as a list of checks. */
+  health?(deskId: string): Promise<Array<{ id: string; ok: boolean; title: string; detail?: string; fix?: string; sourceId?: string }>>
   /** How often `GET /api/desk/stream` looks for writes made on other servers; default 3 s. */
   streamPollMs?: number
 }
@@ -203,7 +209,12 @@ export const deskRoutes = {
     }
     ctx.fiber.effect(() => web.registerFeature('desk', req => config.available?.(req) ?? true), 'desk feature')
     /** A Source for the API, with its kind's private configuration left out. */
-    const shown = (source: SourceRecord) => shownSource(source, ctx.get('sources', false)?.kind(source.kind))
+    const base = config.publicUrl?.replace(/\/+$/u, '')
+    // With a public URL, the whole address to paste into the platform, not only its path.
+    const shown = (source: SourceRecord) => {
+      const view = shownSource(source, ctx.get('sources', false)?.kind(source.kind))
+      return base && source.hookId ? { ...view, hookUrl: `${base}${HOOKS}${source.hookId}` } : view
+    }
     const access = new WeakMap<IncomingMessage, DeskAccess>()
     /** The request's Desk; with `owner`, only its owner may do this (Sources, rules, members). */
     const signedIn = async (req: IncomingMessage, need?: 'owner'): Promise<string> => {
@@ -364,6 +375,14 @@ export const deskRoutes = {
       await desk.forget(deskId, id)
       sendJson(res, 200, { ok: true })
     })
+    const health = config.health
+    if (health) {
+      handle('GET', '/api/desk/health', 'exact', async (req, res) => {
+        // The owner's: errors and key names are about their setup.
+        const checks = await health(await signedIn(req, 'owner'))
+        sendJson(res, 200, { ok: checks.every(check => check.ok), checks })
+      })
+    }
     const keys = config.keys
     if (keys) {
       handle('GET', '/api/desk/keys', 'exact', async (req, res) => {

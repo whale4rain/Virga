@@ -725,11 +725,8 @@ class DeskEngine extends DeskService {
       await tx.putAssignment(previous)
     }
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
-    // Each run gets the Policy's budget as it is now when that is larger: raising it in Rules reaches open Work.
-    work.mandate.budget = {
-      tokens: Math.max(work.mandate.budget.tokens, limits.budget.tokens),
-      minutes: Math.max(work.mandate.budget.minutes, limits.budget.minutes),
-    }
+    // Each run gets the Policy's budget as it is now: raising or lowering it in Rules reaches open Work.
+    work.mandate.budget = { ...limits.budget }
     const free = await slotFree(tx, limits, work)
     // A waiting one keeps the turn it replaces, so its own launch stops that turn first (see above).
     const assignment: Assignment = { id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now(), ...(!free && replaces ? { replaces } : {}) }
@@ -849,7 +846,7 @@ class DeskEngine extends DeskService {
         // Failing for good no longer holds the conversation: the next one may go meanwhile.
         if (current.failures === REPLY_FAILURES_BEFORE_SKIP) await this.releaseNext(tx, current)
         // The owner hears it once, in the Desk's conversation, instead of the reply failing out of sight.
-        if (current.failures === REPLY_FAILURES_NOTICE) await this.replyTrouble(tx, current, `keeps failing (${current.lastError})`)
+        if (current.failures === REPLY_FAILURES_NOTICE) await this.replyTrouble(tx, current, 'failing')
       })
       this.kick()
       throw error
@@ -869,7 +866,7 @@ class DeskEngine extends DeskService {
         if (outcome.externalId) message.externalId = outcome.externalId
       } else {
         message.dropped = { at: this.now(), reason: outcome.reason }
-        await this.replyTrouble(tx, message, `was given up: ${outcome.reason}`)
+        await this.replyTrouble(tx, message, 'dropped')
       }
       await tx.putOutbox(message)
       await this.releaseNext(tx, message)
@@ -877,14 +874,18 @@ class DeskEngine extends DeskService {
     this.kick()
   }
 
-  /** Tells the owner, once per reply, that it did not reach the platform, and where it was going. */
-  private async replyTrouble(tx: DeskTx, message: OutboxMessage, what: string): Promise<void> {
-    // Said in the coordinator's voice: no platform text (a Topic's title) beyond the error, cut short.
-    const work = message.workId ? await tx.work(message.workId) : undefined
+  /**
+   * Tells the owner, once per reply and outcome, that it did not reach the
+   * platform. The notice is said in the coordinator's voice, so it carries no
+   * outside text (a Work's title may come from an issue's, an error from the
+   * platform): those are on the Work's page.
+   */
+  private async replyTrouble(tx: DeskTx, message: OutboxMessage, outcome: 'failing' | 'dropped'): Promise<void> {
     const source = await tx.source(message.replyPath.sourceId)
-    const where = source ? ` to ${source.kind} ${source.name}` : ''
-    const text = `A reply${work ? ` from "${work.title}"` : ''}${where} ${what.replace(/\s+/gu, ' ').slice(0, 240)}. Check the Source's key on the Sources page.`
-    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `reply:${message.id}`), payload: { deskId: tx.deskId, text } })
+    const where = source ? ` to your ${source.kind} Source` : ''
+    const what = outcome === 'failing' ? `has failed ${REPLY_FAILURES_NOTICE} times and is still being tried` : 'was given up'
+    const text = `A reply${where} ${what}. Open the Work to see why, and check the Source's key on the Sources page.`
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `reply:${message.id}:${outcome}`), payload: { deskId: tx.deskId, text, ...(message.workId ? { workId: message.workId } : {}) } })
   }
 
   // Works ------------------------------------------------------------------------
