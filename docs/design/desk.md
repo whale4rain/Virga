@@ -55,6 +55,11 @@ The product, and the agent you talk to, is **Virga** (title bar, "To Virga", "Vi
   is on the panel, with × to go back to Virga), the field, Send. Enter sends, Shift+Enter breaks.
 - While Virga answers, its live text streams in; before the first word a quiet "Thinking" line.
 
+- **Virga needs a hand** (owner only): what stops Virga from working (`/api/desk/health`: model, keys,
+  reach, replies), at most three lines and one button per page that fixes them. "No sources" is left
+  to the first-run steps.
+- Only words addressed to you show; the coordinator's briefs to its threads never do.
+
 ## Work
 
 - **All work** groups by who has the ball: **Your turn** (rust label), **Virga is on it**,

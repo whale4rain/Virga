@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { DecisionMoment, Timeline } from './Timeline'
 import type { DeskData } from './DeskApp'
 import { Composer, type ComposerScope } from './Composer'
+import { Health } from './Health'
 import { Moments, useRelays } from './Moments'
 import { deskHash, greeting, todaySummary, turnCounts } from './model'
 
@@ -127,6 +128,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
             }} />
           ))}
           {relayError && relays.length === 0 && <div className="d-notice err" role="alert"><div className="grow"><span>Could not read messages for you: {relayError}</span></div></div>}
+          <Health data={data} firstRun={firstRun} />
           <Moments data={data} relays={relays} openWorkId={openWork?.id} onRelayDone={signalId => setRelays(current => current.filter(entry => entry.signalId !== signalId))} />
         </div>
       </div>
