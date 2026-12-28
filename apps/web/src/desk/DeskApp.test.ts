@@ -53,7 +53,7 @@ it('shows what needs you in the conversation and the Work panel, and asks tnega'
   expect(screen.getByRole('heading', { name: /Your turn/ })).toBeTruthy()
   expect(screen.getAllByText('Hold the bump, or pin the two tests?')).toHaveLength(2)
   expect(screen.getByText('One thing waits for you.')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Work, 1 needs you' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Work 1, it needs you' })).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'Ask Virga' }), { target: { value: 'Upgrade the docs build to Node 24' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await waitFor(() => expect(send).toHaveBeenCalledWith('/srv/members/mia', 'desk-1', 'Upgrade the docs build to Node 24'))

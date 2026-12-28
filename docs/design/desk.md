@@ -93,6 +93,14 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 - **People**: people you know first, sharing the Desk last.
 - A Work says when a reply on its thread is not getting through, or was given up.
 
+## Screen readers
+
+- axe finds nothing on any page or scene, light or dark, phone or wide (hash links read as skip
+  links in the `many` scene; that is a false alarm). A Work chip is named by what it shows, so a
+  voice user can say what they see; the Work button reads "Work 2, they need you".
+- A reply that is still being retried is a grey note, not a red one: it does not need you. Red
+  only once Virga gave up on it.
+
 ## At scale
 
 - The conversation draws its latest 120 items; **Show earlier messages** adds 120 more at the top.

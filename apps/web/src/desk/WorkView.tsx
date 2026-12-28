@@ -236,7 +236,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>Run again</button></div>
       )}
       {stuckReplies(detail).map(reply => (
-        <div key={reply.id} className="d-notice err" role="status"><div className="grow"><strong>{reply.line}</strong>{reply.detail && <span>{reply.detail}</span>}</div></div>
+        <div key={reply.id} className={`d-notice${reply.gaveUp ? ' err' : ''}`} role="status"><div className="grow"><strong>{reply.line}</strong>{reply.detail && <span>{reply.detail}</span>}</div></div>
       ))}
       {(error ?? loadError) && <div className="d-notice err" role="alert"><div className="grow"><span>{error ?? loadError}</span></div></div>}
 

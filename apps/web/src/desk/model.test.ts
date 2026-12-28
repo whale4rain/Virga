@@ -79,8 +79,8 @@ it('says which replies are not getting through, and nothing for sent ones', () =
   ]
   const detail = { ...base, topics: base.topics ?? [], replies }
   expect(stuckReplies(detail)).toEqual([
-    { id: 'r4', line: '2 replies on issue #212 are not getting through. Virga keeps trying.', detail: 'GitHub said 404' },
-    { id: 'r3', line: 'A reply on its thread was given up after failing.' },
+    { id: 'r4', line: '2 replies on issue #212 are not getting through. Virga keeps trying.', gaveUp: false, detail: 'GitHub said 404' },
+    { id: 'r3', line: 'A reply on its thread was given up after failing.', gaveUp: true },
   ])
 })
 

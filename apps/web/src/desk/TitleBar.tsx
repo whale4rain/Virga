@@ -65,9 +65,9 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
       )}
       <span className="grow" />
       <a className={`d-btn${workOpen ? ' pressed' : ''} d-work-button`} href={workOpen ? deskHash({ page: 'today' }) : deskHash({ page: 'work' })}
-        aria-current={workOpen ? 'page' : undefined} aria-label={yourTurn > 0 ? `Work, ${yourTurn} ${yourTurn === 1 ? 'needs' : 'need'} you` : 'Work'}>
+        aria-current={workOpen ? 'page' : undefined} aria-label={yourTurn > 0 ? `Work ${yourTurn}, ${yourTurn === 1 ? 'it needs' : 'they need'} you` : 'Work'}>
         {yourTurn > 0 && <span className="d-signal d-signal-you" aria-hidden><Bead /></span>}
-        Work
+        Work{yourTurn > 0 ? ' ' : ''}
         {yourTurn > 0 && <span className="d-count" aria-hidden>{yourTurn}</span>}
       </a>
       <Menu label="How I work" className="d-btn quiet" button={<>How I work<ChevronDown size={14} aria-hidden /></>} entries={menu} />

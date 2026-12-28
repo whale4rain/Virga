@@ -31,13 +31,17 @@ function fromLine(view: DeskWorkView): string {
 /** A Work where it started (desk.md: "a Work chip"): signal, title, one grey line, and it opens on the panel. */
 export function WorkChip({ view, now }: { view: DeskWorkView; now: number }) {
   const kind = signalOf(view)
+  const stage = stageLabel(view)
+  const own = view.stage === 'tnega.working' || view.stage === 'you.answer' || view.stage === 'you.review'
+  const line = own ? rowLine(view) : `${stage} · ${fromLine(view)}`
+  const time = shortTime(deskWorkTouched(view), now)
   return (
-    <a className={`d-chip${kind === 'you' ? ' yours' : ''}`} href={deskHash({ page: 'work', workId: view.work.id })} aria-label={`${view.work.title}, ${stageLabel(view)}. Open`}>
+    <a className={`d-chip${kind === 'you' ? ' yours' : ''}`} href={deskHash({ page: 'work', workId: view.work.id })}>
       <span className="d-chip-text">
         <span className="d-chip-title">{view.work.title}</span>
-        <span className="d-chip-line">{view.stage === 'tnega.working' || view.stage === 'you.answer' || view.stage === 'you.review' ? rowLine(view) : `${stageLabel(view)} · ${fromLine(view)}`}</span>
+        <span className="d-chip-line">{line}</span>
       </span>
-      <Signal kind={kind} label={stageLabel(view)} time={shortTime(deskWorkTouched(view), now)} />
+      <Signal kind={kind} label={stage} time={time} />
       <span className="d-chip-open" aria-hidden>Open</span>
     </a>
   )
@@ -133,7 +137,7 @@ export function Timeline({ state, works, now }: { state: ConversationState; work
             : <p className="d-thinking"><span className="d-signal d-signal-working"><Bead /></span>{state.activity ? state.activity : 'Thinking'}</p>}
         </li>
       )}
-      <li className="visually-hidden" role="status">{state.thinking ? 'Virga is answering' : ''}</li>
+      <li className="visually-hidden"><span role="status">{state.thinking ? 'Virga is answering' : ''}</span></li>
     </ol>
   )
 }

@@ -328,9 +328,9 @@ export function budgetUsed(view: DeskWorkView): boolean {
  * still being tried after failing, or one that was given up. Sent and
  * waiting replies say nothing.
  */
-export function stuckReplies(detail: DeskWorkDetail): Array<{ id: string; line: string; detail?: string }> {
+export function stuckReplies(detail: DeskWorkDetail): Array<{ id: string; line: string; gaveUp: boolean; detail?: string }> {
   // One line per thread and state: several replies stuck on the same thread say it once.
-  const seen = new Map<string, { id: string; line: string; detail?: string }>()
+  const seen = new Map<string, { id: string; line: string; gaveUp: boolean; detail?: string }>()
   for (const reply of detail.replies ?? []) {
     if (reply.state !== 'failing' && reply.state !== 'dropped') continue
     const topic = detail.topics.find(entry => entry.id === reply.topicId)
@@ -340,7 +340,7 @@ export function stuckReplies(detail: DeskWorkDetail): Array<{ id: string; line: 
     const line = reply.state === 'failing'
       ? `${what} not getting through. Virga keeps trying.`
       : `${many > 1 ? `${many} replies on ${where} were` : `A reply on ${where} was`} given up after failing.`
-    seen.set(`${reply.topicId}:${reply.state}`, { id: reply.id, line, ...(reply.error ? { detail: reply.error } : {}) })
+    seen.set(`${reply.topicId}:${reply.state}`, { id: reply.id, line, gaveUp: reply.state === 'dropped', ...(reply.error ? { detail: reply.error } : {}) })
   }
   return [...seen.values()]
 }
