@@ -199,7 +199,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           {menu.length > 0 && <Menu label="More for this work" button={<MoreHorizontal size={16} aria-hidden />} className="d-btn quiet icon" entries={menu} />}
         </div>
         <p className={`d-work-state${kind === 'you' ? ' yours' : ''}`}>
-          <Signal kind={kind} label={stageLabel(detail)} time={shortTime(deskWorkTouched(detail), data.now)} />
+          <span aria-hidden><Signal kind={kind} label={stageLabel(detail)} time={shortTime(deskWorkTouched(detail), data.now)} /></span>
           <span>{stageLabel(detail)}</span>
           <span className="d-dot-sep" aria-hidden>·</span>
           <span>{askerName(detail)} on {where?.url ? <a href={where.url} target="_blank" rel="noreferrer">{topicLabel(where)}</a> : topicLabel(where)}</span>

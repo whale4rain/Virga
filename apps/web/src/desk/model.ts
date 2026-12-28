@@ -312,12 +312,18 @@ export function budgetUsed(view: DeskWorkView): boolean {
  * waiting replies say nothing.
  */
 export function stuckReplies(detail: DeskWorkDetail): Array<{ id: string; line: string; detail?: string }> {
-  return (detail.replies ?? []).filter(reply => reply.state === 'failing' || reply.state === 'dropped').map(reply => {
+  // One line per thread and state: several replies stuck on the same thread say it once.
+  const seen = new Map<string, { id: string; line: string; detail?: string }>()
+  for (const reply of detail.replies ?? []) {
+    if (reply.state !== 'failing' && reply.state !== 'dropped') continue
     const topic = detail.topics.find(entry => entry.id === reply.topicId)
     const where = topic ? topicLabel(topic) : 'its thread'
+    const many = (detail.replies ?? []).filter(other => other.topicId === reply.topicId && other.state === reply.state).length
+    const what = many > 1 ? `${many} replies on ${where} are` : `A reply on ${where} is`
     const line = reply.state === 'failing'
-      ? `A reply on ${where} is not getting through. Virga keeps trying (${reply.tries} tries so far).`
-      : `A reply on ${where} could not be sent and was given up.`
-    return { id: reply.id, line, ...(reply.error ? { detail: reply.error } : {}) }
-  })
+      ? `${what} not getting through. Virga keeps trying.`
+      : `${many > 1 ? `${many} replies on ${where} were` : `A reply on ${where} was`} given up after failing.`
+    seen.set(`${reply.topicId}:${reply.state}`, { id: reply.id, line, ...(reply.error ? { detail: reply.error } : {}) })
+  }
+  return [...seen.values()]
 }

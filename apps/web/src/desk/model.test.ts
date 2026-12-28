@@ -74,11 +74,12 @@ it('says which replies are not getting through, and nothing for sent ones', () =
   const replies: DeskReply[] = [
     { id: 'r1', topicId: 't1', purpose: 'ack', text: 'On it', state: 'sent', tries: 1, queuedAt: 1 },
     { id: 'r2', topicId: 't1', purpose: 'result', text: 'Done', state: 'failing', tries: 4, error: 'GitHub said 403', queuedAt: 2 },
+    { id: 'r4', topicId: 't1', purpose: 'answer', text: 'Also', state: 'failing', tries: 3, error: 'GitHub said 404', queuedAt: 4 },
     { id: 'r3', topicId: 'gone', purpose: 'answer', text: 'No', state: 'dropped', tries: 9, queuedAt: 3 },
   ]
   const detail = { ...base, topics: base.topics ?? [], replies }
   expect(stuckReplies(detail)).toEqual([
-    { id: 'r2', line: 'A reply on issue #212 is not getting through. Virga keeps trying (4 tries so far).', detail: 'GitHub said 403' },
-    { id: 'r3', line: 'A reply on its thread could not be sent and was given up.' },
+    { id: 'r4', line: '2 replies on issue #212 are not getting through. Virga keeps trying.', detail: 'GitHub said 404' },
+    { id: 'r3', line: 'A reply on its thread was given up after failing.' },
   ])
 })

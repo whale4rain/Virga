@@ -80,7 +80,9 @@
   box-shadow: var(--d-shadow-raised);
   transition: box-shadow var(--d-fast);
 }
-.d-composer:focus-within { box-shadow: var(--d-shadow-raised), 0 0 0 1.5px var(--d-border-strong); }
+.d-composer:focus-within { box-shadow: var(--d-shadow-float), 0 0 0 1px var(--d-border); }
+/* The shell shows focus; the field inside it draws no second ring. */
+.desk .d-composer textarea:focus-visible { outline: none; }
 .d-composer-scope { grid-area: scope; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .d-scope {
   display: inline-flex;

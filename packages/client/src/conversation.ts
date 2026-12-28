@@ -244,7 +244,9 @@ export function conversationItems(state: ConversationState, works: ReadonlyArray
   const items: ConversationItem[] = []
   const words = state.messages.flatMap((message): ConversationItem[] => {
     if (message.kind === 'user-message' && message.sender.kind === 'user') return [{ kind: 'you', id: message.messageId, text: message.text, at: message.createdAt }]
-    if ((message.kind === 'agent-reply' || message.kind === 'dispatch') && message.sender.kind === 'agent' && message.sender.id === state.coordinatorId && message.text.trim()) {
+    // Only words addressed to you: the coordinator's dispatches to threads are its own business.
+    if ((message.kind === 'agent-reply' || message.kind === 'dispatch') && message.sender.kind === 'agent' && message.sender.id === state.coordinatorId
+      && message.recipients.some(to => to.kind === 'user') && message.text.trim()) {
       return [{ kind: 'tnega', id: message.messageId, text: message.text, at: message.createdAt }]
     }
     return []

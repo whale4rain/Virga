@@ -18,3 +18,9 @@ it('draws bold, code and safe links, and never a javascript: link or raw HTML', 
   expect(container.querySelector('b')).toBeNull()
   expect(container.textContent).toContain('<b>x</b>')
 })
+
+it('keeps underscores inside words, such as tool names, as text', () => {
+  const { container } = render(createElement(Markdown, { text: 'Use work_ack, then topic_follow; _this_ leans.' }))
+  expect([...container.querySelectorAll('em')].map(node => node.textContent)).toEqual(['this'])
+  expect(container.textContent).toContain('work_ack, then topic_follow')
+})

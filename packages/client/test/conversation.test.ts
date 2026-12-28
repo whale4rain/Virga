@@ -62,4 +62,12 @@ describe('the Desk conversation', () => {
     expect(parseFrame(': comment')).toBeUndefined()
     expect(parseFrame('data: [1,2]')).toBeUndefined()
   })
+  it('shows only words addressed to you, never the coordinator\'s dispatch to a thread', () => {
+    const state = conversationFromSnapshot({ ...snapshot, messages: [
+      envelope('m1', 'user-message', 'user', 'upgrade it', 10),
+      envelope('m2', 'dispatch', 'agent', '[Desk work w1] brief for the thread', 20, { recipients: [{ kind: 'agent', id: 'thread-agent' }] }),
+      envelope('m3', 'agent-reply', 'agent', 'Started.', 30),
+    ] })
+    expect(state && conversationItems(state, []).map(item => item.id)).toEqual(['m1', 'm3'])
+  })
 })
