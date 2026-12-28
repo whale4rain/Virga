@@ -174,7 +174,7 @@ export const SCENARIOS: readonly Scenario[] = [
     id: 'unclear',
     about: 'A fair ask that cannot be done without one answer',
     actor: bob,
-    topic: { key: 'issue/109', title: 'Change the default timeout' },
+    topic: { key: 'issue/111', title: 'Change the default timeout' },
     text: '@tnega-bot please change the default timeout to what we agreed on in the call.',
     addressed: true,
     event: 'comment',
