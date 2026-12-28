@@ -121,7 +121,7 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
       {step && (
         <div className="d-actions">
           <button type="button" className="d-btn primary" disabled={busy} aria-label={`${step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}: ${view.work.title}`} onClick={() => void act(() => api.deskRetryWork(view.work.id))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>
-          <button type="button" className="d-btn" disabled={busy} aria-label={`Stop it: ${view.work.title}`} onClick={() => void act(() => api.deskStopWork(view.work.id, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped by its owner'))}>Stop it</button>
+          <button type="button" className="d-btn" disabled={busy} aria-label={`Stop it: ${view.work.title}`} onClick={() => void act(() => api.deskStopWork(view.work.id, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped instead of run again'))}>Stop it</button>
           {!view.work.ask && <a className="d-btn quiet" href={deskHash({ page: 'work', workId: view.work.id })} aria-label={`Open ${view.work.title}`}>Open</a>}
         </div>
       )}

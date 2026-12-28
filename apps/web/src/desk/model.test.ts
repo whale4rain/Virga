@@ -88,7 +88,7 @@ it('offers Run again for a blocked or failed Work, a fresh budget when it ran ou
   expect(nextStep(view('you.blocked'))).toBe('rerun')
   expect(nextStep(view('you.failed'))).toBe('rerun')
   expect(nextStep(view('you.answer'))).toBeUndefined()
-  expect(nextStep(view('you.answer', { mandate: { ...view('you.answer').work.mandate, budget: { tokens: 10, minutes: 5 } }, spent: { tokens: 12, minutes: 1, at: 1 } }))).toBe('budget')
+  expect(nextStep(view('you.answer', { mandate: { ...view('you.answer').work.mandate, budget: { tokens: 10, minutes: 5 } }, spent: { tokens: 12, minutes: 1, at: 1 }, ask: { question: 'Run again?', at: 1 } }))).toBe('budget')
 })
 
 it('shortens a long report at a sentence, and says setup and messages wait too', () => {

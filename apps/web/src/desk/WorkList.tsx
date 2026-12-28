@@ -34,7 +34,7 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
   // The server sends the latest 100 ended Works; older ones are read when asked for.
   const all = older ? [...works, ...older.works.filter(view => view.group === 'done' && !works.some(other => other.work.id === view.work.id))] : works
   const groups = deskDock(all, { doneLimit: older ? OLDER_DONE : SERVER_DONE })
-  const doneCount = works.filter(view => view.group === 'done').length
+  const doneCount = works.filter(view => view.work.ended).length
   const loadOlder = () => {
     setOlder({ works: [], busy: true })
     api.deskWorks(undefined, { ended: OLDER_DONE }).then(

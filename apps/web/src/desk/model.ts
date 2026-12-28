@@ -338,7 +338,8 @@ export function stuckReplies(detail: DeskWorkDetail): Array<{ id: string; line: 
  */
 export function nextStep(view: DeskWorkView): 'budget' | 'rerun' | undefined {
   if (view.group !== 'you') return undefined
-  if (budgetUsed(view)) return 'budget'
+  // A Work waiting for review or delivery is not stuck, whatever it spent.
+  if (view.work.ask && budgetUsed(view)) return 'budget'
   if (view.stage === 'you.blocked' || view.stage === 'you.failed') return 'rerun'
   return undefined
 }

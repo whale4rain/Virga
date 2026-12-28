@@ -214,7 +214,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           {step && (
             <div className="d-actions">
               <button type="button" className="d-btn primary" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>
-              <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskStopWork(workId, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped by its owner'))}>Stop it</button>
+              <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskStopWork(workId, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped instead of run again'))}>Stop it</button>
             </div>
           )}
           {work.ask && (

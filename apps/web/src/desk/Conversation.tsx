@@ -25,6 +25,7 @@ export const EXAMPLE_ASKS: readonly string[] = [
 ]
 
 const HIDE_KEY = 'virga.firstRun.hidden'
+const hideKey = (deskId: string) => `${HIDE_KEY}.${deskId}`
 
 /** The three setup steps, each done or not; the first run shows until all are. */
 export function setupSteps(data: Pick<DeskData, 'snapshot' | 'works'>, said: boolean) {
@@ -37,7 +38,7 @@ export function setupSteps(data: Pick<DeskData, 'snapshot' | 'works'>, said: boo
 }
 
 /** The first run (desk.md): three steps, each ticked once it is done, and a way to hide them. */
-function FirstRun({ steps, said, onHide }: { steps: ReturnType<typeof setupSteps>; said: boolean; onHide: () => void }) {
+function FirstRun({ steps, said, examples, onHide }: { steps: ReturnType<typeof setupSteps>; said: boolean; examples: boolean; onHide: () => void }) {
   const left = steps.filter(step => !step.done).length
   return (
     <section className="d-first" aria-label="Get started">
@@ -55,8 +56,8 @@ function FirstRun({ steps, said, onHide }: { steps: ReturnType<typeof setupSteps
           </li>
         ))}
       </ol>
-      {!said && (
-        <div className="d-examples" aria-label="Try asking">
+      {!said && examples && (
+        <div className="d-examples" role="group" aria-label="Try asking">
           {EXAMPLE_ASKS.map(ask => <button key={ask} type="button" className="d-example" onClick={() => fillComposer(ask)}>{ask}</button>)}
         </div>
       )}
@@ -79,8 +80,9 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   const counts = turnCounts(data.works)
   const checks = useHealth(data)
   const conversation = data.conversation
-  const said = (conversation.state?.messages.length ?? 0) > 0
-  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDE_KEY) === '1')
+  // Only the person's own words count as having asked; the Desk's messages and notices do not.
+  const said = conversation.state?.messages.some(message => message.sender.kind === 'user') ?? false
+  const [hidden, setHidden] = useState(() => localStorage.getItem(hideKey(desk.id)) === '1')
   const steps = setupSteps(data, said)
   // The steps stay until each is done or the person hides them; the greeting explains Virga only before anything is.
   const firstRun = !member && !hidden && steps.some(step => !step.done)
@@ -145,7 +147,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
             <h1 className="d-greeting">{greeting(new Date(data.now).getHours())}</h1>
             <p className="d-hello-line">{fresh ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts, { messages: relays.length, setup: failingChecks(checks, firstRun && !steps[0]?.done).length })}</p>
           </header>
-          {firstRun && <FirstRun steps={steps} said={said} onHide={() => { localStorage.setItem(HIDE_KEY, '1'); setHidden(true) }} />}
+          {firstRun && <FirstRun steps={steps} said={said} examples={!openWork} onHide={() => { localStorage.setItem(hideKey(desk.id), '1'); setHidden(true) }} />}
           {conversation.error && !conversation.state && (
             <div className="d-notice err" role="alert"><div className="grow"><strong>Could not read the conversation</strong><span>{conversation.error}</span></div><button type="button" className="d-btn" onClick={() => void conversation.reload()}>Try again</button></div>
           )}
