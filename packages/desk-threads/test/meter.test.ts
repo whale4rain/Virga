@@ -184,4 +184,11 @@ it('keeps a run that reported, or still runs, as it is', () => {
   expect(stalledRun(events, START, START + 5_000, START + 600_000)).toBeUndefined()
   expect(stalledRun([...events, ...turn(START + 20_000)], START, undefined, START + 600_000)).toBeUndefined()
   expect(stalledRun(events, START, undefined, START + 600_000)).toEqual({})
+  // A turn that handed its message back said what it had to.
+  const handedBack: SessionEvent[] = [
+    { id: 'h1', seq: 900, ts: START + 30_000, type: 'turn/start', payload: { turn: 9 } },
+    { id: 'h2', seq: 901, ts: START + 31_000, type: 'tool/result', payload: { id: 'r', toolCallId: 'c', name: 'signal_hand_back', ok: true } },
+    { id: 'h3', seq: 902, ts: START + 32_000, type: 'turn/end', payload: { turn: 9 } },
+  ]
+  expect(stalledRun([...events, ...handedBack], START, START + 5_000, START + 600_000)).toBeUndefined()
 })

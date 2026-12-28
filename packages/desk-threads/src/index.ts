@@ -90,6 +90,9 @@ export function usedSince(events: readonly SessionEvent[], since: number, now: n
   return { tokens, minutes: activeMs / 60_000 }
 }
 
+/** The Desk tools whose success means a turn told the Desk where its Work stands. */
+const DESK_ENDINGS: ReadonlySet<string> = new Set(['work_report', 'signal_hand_back', 'topic_unrelated'])
+
 /**
  * Whether a thread's last turn ended, at least {@link DESK_METER_MS} ago and
  * with nothing running since, without the Work reporting during it (`reportedAt`,
@@ -109,6 +112,9 @@ export function stalledRun(events: readonly SessionEvent[], since: number, repor
   // The first turn starts as the brief lands, just before the run is marked started.
   if (end.ts < since || now - end.ts < DESK_METER_MS) return undefined
   if (reportedAt !== undefined && reportedAt >= start) return undefined
+  // A turn that reported or handed its message back through the Desk said what it had to.
+  const said = events.some(event => event.ts >= start && event.type === 'tool/result' && event.payload.ok && DESK_ENDINGS.has(event.payload.name))
+  if (said) return undefined
   const reason = end.payload.reason
   const error = reason?.kind === 'error' ? reason.error.message : end.payload.error?.message
   return error ? { error } : {}
@@ -202,6 +208,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
     '- The mandate bounds what you change: when it asks for an answer, change no files and open no pull request, even to improve the docs.',
     '- Keep your context small: read the files the work needs, not whole API listings or trees, and stop exploring once you can act.',
     '- To investigate, work from the code and what the person said. Look something up on the web only for one specific fact, three lookups at most in all, and never download specifications, other projects\' source or search pages; do not try to reproduce it with programs you would have to find or install outside your workspace. Then report what you found and say plainly what you could not confirm.',
+    '- Review comments on the pull request you opened are part of this Work: do what keeps your change correct and complete (a note, a test, a fix to your change) and reply with work_report, which answers on the pull request.',
     '- If a later message asks for something beyond the mandate, hand it back with signal_hand_back instead of doing it, and post nothing for it (no work_ack): the Desk decides it on its own.',
     '- Replies leave only through these tools: never comment on an issue or pull request yourself (no gh issue comment, gh pr comment or review), since the Desk posts your work_report reply. Nothing you write elsewhere reaches the person who asked. Publish an artifact only when the result is a long deliverable the reply links to.',
   ].join('\n')
