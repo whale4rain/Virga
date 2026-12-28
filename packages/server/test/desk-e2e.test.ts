@@ -389,3 +389,66 @@ it('lets the person open, tell, stop and rerun a Work over HTTP, and only their 
   expect(listed.sources.map(entry => [entry.enabled, entry.hookSecret])).toEqual([[false, undefined]])
   expect((await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(pia), body: JSON.stringify({ enabled: true }) })).status).toBe(404)
 }, 60_000)
+
+it('streams a frame to an open Desk screen when its Desk changes, and only to that Desk', async () => {
+  const { root, url, signIn } = await server()
+  const ana = await signIn('ana-stream', 'member')
+  const ben = await signIn('ben-stream', 'member')
+  const as = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
+  expect((await fetch(`${url}/api/desk/stream`)).status).toBe(401)
+
+  /** Reads `event: desk` frames from a stream as they come. */
+  const open = async (token: string) => {
+    const abort = new AbortController()
+    const response = await fetch(`${url}/api/desk/stream`, { headers: as(token), signal: abort.signal })
+    expect(response.headers.get('content-type')).toMatch(/text\/event-stream/)
+    const reader = response.body?.getReader()
+    if (!reader) throw new Error('no stream body')
+    const decoder = new TextDecoder()
+    let buffered = ''
+    const frames: Array<{ revision: number; areas?: string[] }> = []
+    void (async () => {
+      for (;;) {
+        const chunk = await reader.read().catch(() => ({ done: true, value: undefined }))
+        if (chunk.done) return
+        buffered += decoder.decode(chunk.value, { stream: true })
+        let end = buffered.indexOf('\n\n')
+        while (end >= 0) {
+          const block = buffered.slice(0, end)
+          buffered = buffered.slice(end + 2)
+          const data = /^event: desk\ndata: (.*)$/m.exec(block)?.[1]
+          if (data) frames.push(JSON.parse(data) as { revision: number; areas?: string[] })
+          end = buffered.indexOf('\n\n')
+        }
+      }
+    })()
+    cleanups.push(async () => abort.abort())
+    const next = async (count: number) => {
+      for (let i = 0; i < 200 && frames.length < count; i += 1) await new Promise(done => setTimeout(done, 10))
+      return frames.slice(0, count)
+    }
+    return { frames, next }
+  }
+
+  const anaStream = await open(ana)
+  const benStream = await open(ben)
+  const [first] = await anaStream.next(1)
+  expect(first?.revision).toBeGreaterThan(0) // making the Desk wrote it
+  await benStream.next(1)
+
+  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(ana), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/stream', account: 'tnega-bot' } }) })
+  expect(added.status).toBe(201)
+  const [, second] = await anaStream.next(2)
+  expect(second).toEqual({ revision: (first?.revision ?? 0) + 1, areas: ['sources'] })
+  // Ben's screen hears nothing of Ana's Desk.
+  await new Promise(done => setTimeout(done, 50))
+  expect(benStream.frames).toHaveLength(1)
+
+  // A read writes nothing and sends nothing.
+  await fetch(`${url}/api/desk/works`, { headers: as(ana) })
+  await new Promise(done => setTimeout(done, 50))
+  expect(anaStream.frames).toHaveLength(2)
+
+  // Stopping the server ends the streams instead of holding shutdown open.
+  await root.fiber.dispose()
+})

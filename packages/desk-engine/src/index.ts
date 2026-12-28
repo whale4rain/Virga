@@ -22,6 +22,7 @@ import {
   personSubjects,
   ruleSubject,
   type Decision,
+  type DeskChange,
   type DeskRecord,
   type DeskMember,
   DESK_MEMBER_LIMIT,
@@ -43,6 +44,7 @@ import {
   type PolicyReplay,
   type ReceiveResult,
   type Report,
+  recordReport,
   type RouteDecision,
   type RouteResult,
   type Signal,
@@ -905,7 +907,7 @@ class DeskEngine extends DeskService {
       const at = this.now()
       // It reports after what it was given: those Inputs are read.
       for (const entry of work.inputs) if (entry.deliveredAt !== undefined) entry.readAt ??= at
-      work.latestReport = { kind: input.kind, text: input.text, ...(input.question ? { question: input.question } : {}), at }
+      recordReport(work, { kind: input.kind, text: input.text, ...(input.question ? { question: input.question } : {}), at })
       if (input.question?.trim()) work.ask = { question: input.question.trim(), at }
       else delete work.ask
       await tx.putWork(work)
@@ -1367,7 +1369,7 @@ class DeskEngine extends DeskService {
         return false
       }
       // Over budget: it stops and asks; running it again (retry) starts a fresh budget.
-      work.latestReport = { kind: 'blocked', text: `Stopped: ${why}.`, question: 'Run it again with a fresh budget, or stop it?', at }
+      recordReport(work, { kind: 'blocked', text: `Stopped: ${why}.`, question: 'Run it again with a fresh budget, or stop it?', at })
       work.ask = { question: 'Run it again with a fresh budget, or stop it?', at }
       await tx.putWork(work)
       if (latest.threadId) await tx.enqueue({ kind: DESK_EFFECTS.halt, key: deskEffectKey(tx.deskId, 'halt', latest.id), payload: { deskId: tx.deskId, workId: work.id, threadId: latest.threadId } })
@@ -1470,6 +1472,14 @@ class DeskEngine extends DeskService {
       return
     }
     setImmediate(() => { void this.due().catch(() => undefined) })
+  }
+
+  async revision(deskId: string): Promise<number> {
+    return await this.store.revision(deskId)
+  }
+
+  watch(listener: (change: DeskChange) => void): () => void {
+    return this.store.watch(listener)
   }
 
   async due(): Promise<void> {

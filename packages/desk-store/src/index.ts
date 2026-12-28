@@ -3,6 +3,7 @@ import type {
   Assignment,
   Decision,
   DecisionOutcome,
+  DeskChange,
   DeskRecord,
   Disposition,
   Follow,
@@ -132,6 +133,28 @@ export abstract class DeskStore extends Service {
    * `DeskError('DESK_BUSY')`, which callers treat as retryable.
    */
   abstract atomic<T>(deskId: string, work: (tx: DeskTx) => Promise<T>, options?: AtomicOptions): Promise<T>
+
+  /** How many writing commands this Desk has had, on every server: 0 before the first. */
+  abstract revision(deskId: string): Promise<number>
+
+  private readonly watchers = new Set<(change: DeskChange) => void>()
+
+  /** Hears every write committed through this store in this process; answers how to stop. */
+  watch(listener: (change: DeskChange) => void): () => void {
+    this.watchers.add(listener)
+    return () => { this.watchers.delete(listener) }
+  }
+
+  /** A Provider calls this after a writing command commits. A watcher that throws does not stop the others. */
+  protected changed(change: DeskChange): void {
+    for (const watcher of [...this.watchers]) {
+      try {
+        watcher(change)
+      } catch {
+        // A screen's listener must never fail the command that already committed.
+      }
+    }
+  }
 
   /** Every Desk, for the control loop's pass. */
   abstract desks(): Promise<DeskRecord[]>

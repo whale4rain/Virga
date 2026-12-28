@@ -626,6 +626,59 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  tnega/packages/artifacts/library:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  tnega/packages/artifacts/library-local:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/library':
+        specifier: workspace:*
+        version: link:../library
+
+  tnega/packages/artifacts/library-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/library':
+        specifier: workspace:*
+        version: link:../library
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/library-local':
+        specifier: workspace:*
+        version: link:../library-local
+
+  tnega/packages/artifacts/tool-artifact:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@tnega/library':
+        specifier: workspace:*
+        version: link:../library
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+    devDependencies:
+      '@tnega/fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@tnega/library-local':
+        specifier: workspace:*
+        version: link:../library-local
+
   tnega/packages/auth-chatgpt:
     dependencies:
       '@tnega/core':
@@ -907,6 +960,8 @@ importers:
         specifier: workspace:*
         version: link:../../web-kit
 
+  tnega/packages/computer/computer-image: {}
+
   tnega/packages/computer/computer-tiers:
     dependencies:
       '@tnega/computer':
@@ -918,9 +973,15 @@ importers:
 
   tnega/packages/computer/tool-computer:
     dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../../agent
       '@tnega/computer':
         specifier: workspace:*
         version: link:../computer
+      '@tnega/computer-image':
+        specifier: workspace:*
+        version: link:../computer-image
       '@tnega/core':
         specifier: workspace:*
         version: link:../../core
@@ -1436,14 +1497,45 @@ importers:
         specifier: workspace:*
         version: link:../../control/leases
 
-  tnega/packages/goal:
+  tnega/packages/github/pulls:
     dependencies:
       '@tnega/core':
         specifier: workspace:*
-        version: link:../core
-      '@tnega/session':
+        version: link:../../core
+
+  tnega/packages/github/pulls-github:
+    dependencies:
+      '@tnega/core':
         specifier: workspace:*
-        version: link:../session
+        version: link:../../core
+      '@tnega/pulls':
+        specifier: workspace:*
+        version: link:../pulls
+
+  tnega/packages/github/pulls-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/pulls':
+        specifier: workspace:*
+        version: link:../pulls
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/pulls-github':
+        specifier: workspace:*
+        version: link:../pulls-github
+
+  tnega/packages/github/tool-pull-review:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
 
   tnega/packages/home: {}
 
@@ -1488,24 +1580,33 @@ importers:
       '@tnega/effects':
         specifier: workspace:*
         version: link:../control/effects
-      '@tnega/goal':
-        specifier: workspace:*
-        version: link:../goal
       '@tnega/home':
         specifier: workspace:*
         version: link:../home
       '@tnega/jobs':
         specifier: workspace:*
         version: link:../jobs/jobs
+      '@tnega/library-local':
+        specifier: workspace:*
+        version: link:../artifacts/library-local
+      '@tnega/library-routes':
+        specifier: workspace:*
+        version: link:../artifacts/library-routes
       '@tnega/llm':
         specifier: workspace:*
         version: link:../llm
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory/memory
       '@tnega/memory-dream':
         specifier: workspace:*
         version: link:../memory/memory-dream
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
+      '@tnega/memory-routes':
+        specifier: workspace:*
+        version: link:../memory/memory-routes
       '@tnega/persona':
         specifier: workspace:*
         version: link:../persona
@@ -1524,6 +1625,12 @@ importers:
       '@tnega/ptc-runtime-quickjs':
         specifier: workspace:*
         version: link:../ptc/ptc-runtime-quickjs
+      '@tnega/pulls-github':
+        specifier: workspace:*
+        version: link:../github/pulls-github
+      '@tnega/pulls-routes':
+        specifier: workspace:*
+        version: link:../github/pulls-routes
       '@tnega/run-settings':
         specifier: workspace:*
         version: link:../run-settings
@@ -1551,6 +1658,12 @@ importers:
       '@tnega/side-chat':
         specifier: workspace:*
         version: link:../side-chat
+      '@tnega/speech-deepseek':
+        specifier: workspace:*
+        version: link:../voice/speech-deepseek
+      '@tnega/speech-routes':
+        specifier: workspace:*
+        version: link:../voice/speech-routes
       '@tnega/subagent':
         specifier: workspace:*
         version: link:../subagent/subagent
@@ -1584,6 +1697,9 @@ importers:
       '@tnega/user-questions':
         specifier: workspace:*
         version: link:../questions/user-questions
+      '@tnega/voice-talk':
+        specifier: workspace:*
+        version: link:../voice/voice-talk
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../web-kit
@@ -1711,6 +1827,19 @@ importers:
         specifier: workspace:*
         version: link:../../project/thread
 
+  tnega/packages/loop/request-retry:
+    dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../../agent
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+
   tnega/packages/machine/egress-proxy:
     dependencies:
       '@tnega/mtls':
@@ -1805,6 +1934,22 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  tnega/packages/memory/memory-blackboard:
+    dependencies:
+      '@tnega/blackboard':
+        specifier: workspace:*
+        version: link:../../project/blackboard
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory
+    devDependencies:
+      '@tnega/blackboard-local':
+        specifier: workspace:*
+        version: link:../../project/blackboard-local
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
   tnega/packages/memory/memory-dream:
     dependencies:
       '@tnega/agent':
@@ -1847,6 +1992,38 @@ importers:
       '@tnega/memory':
         specifier: workspace:*
         version: link:../memory
+
+  tnega/packages/memory/memory-pg:
+    dependencies:
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+
+  tnega/packages/memory/memory-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/memory-local':
+        specifier: workspace:*
+        version: link:../memory-local
 
   tnega/packages/memory/tool-memory:
     dependencies:
@@ -1975,6 +2152,30 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  tnega/packages/project/attention:
+    dependencies:
+      '@tnega/box':
+        specifier: workspace:*
+        version: link:../box
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  tnega/packages/project/attention-blackboard:
+    dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/blackboard':
+        specifier: workspace:*
+        version: link:../blackboard
+      '@tnega/box':
+        specifier: workspace:*
+        version: link:../box
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
   tnega/packages/project/blackboard:
     dependencies:
       '@tnega/core':
@@ -2028,6 +2229,12 @@ importers:
       '@tnega/artifact-store':
         specifier: workspace:*
         version: link:../artifact-store
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/attention-blackboard':
+        specifier: workspace:*
+        version: link:../attention-blackboard
       '@tnega/blackboard':
         specifier: workspace:*
         version: link:../blackboard
@@ -2061,6 +2268,12 @@ importers:
       '@tnega/loop-guard':
         specifier: workspace:*
         version: link:../../loop/loop-guard
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../../memory/memory
+      '@tnega/memory-blackboard':
+        specifier: workspace:*
+        version: link:../../memory/memory-blackboard
       '@tnega/project':
         specifier: workspace:*
         version: link:../project
@@ -2100,6 +2313,9 @@ importers:
       '@tnega/thread-local':
         specifier: workspace:*
         version: link:../thread-local
+      '@tnega/tool-attention':
+        specifier: workspace:*
+        version: link:../tool-attention
       '@tnega/tool-blackboard':
         specifier: workspace:*
         version: link:../tool-blackboard
@@ -2131,6 +2347,9 @@ importers:
 
   tnega/packages/project/http:
     dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
       '@tnega/blackboard':
         specifier: workspace:*
         version: link:../blackboard
@@ -2249,6 +2468,18 @@ importers:
       '@tnega/thread':
         specifier: workspace:*
         version: link:../thread
+
+  tnega/packages/project/tool-attention:
+    dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
 
   tnega/packages/project/tool-blackboard:
     dependencies:
@@ -2523,6 +2754,9 @@ importers:
       '@tnega/gateway-routing':
         specifier: workspace:*
         version: link:../gateway/routing
+      '@tnega/home':
+        specifier: workspace:*
+        version: link:../home
       '@tnega/jobs-local':
         specifier: workspace:*
         version: link:../jobs/jobs-local
@@ -2532,6 +2766,9 @@ importers:
       '@tnega/leases-pg':
         specifier: workspace:*
         version: link:../control/leases-pg
+      '@tnega/library-local':
+        specifier: workspace:*
+        version: link:../artifacts/library-local
       '@tnega/loop-guard':
         specifier: workspace:*
         version: link:../loop/loop-guard
@@ -2547,9 +2784,15 @@ importers:
       '@tnega/machine-pool':
         specifier: workspace:*
         version: link:../machine/machine-pool
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory/memory
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
+      '@tnega/memory-pg':
+        specifier: workspace:*
+        version: link:../memory/memory-pg
       '@tnega/mtls':
         specifier: workspace:*
         version: link:../gateway/mtls
@@ -2574,6 +2817,9 @@ importers:
       '@tnega/ptc-runtime-quickjs':
         specifier: workspace:*
         version: link:../ptc/ptc-runtime-quickjs
+      '@tnega/request-retry':
+        specifier: workspace:*
+        version: link:../loop/request-retry
       '@tnega/run-summary':
         specifier: workspace:*
         version: link:../run-summary
@@ -2610,9 +2856,15 @@ importers:
       '@tnega/spill-local':
         specifier: workspace:*
         version: link:../spill/spill-local
+      '@tnega/tool-artifact':
+        specifier: workspace:*
+        version: link:../artifacts/tool-artifact
       '@tnega/tool-browser':
         specifier: workspace:*
         version: link:../browser/tool-browser
+      '@tnega/tool-catalog':
+        specifier: workspace:*
+        version: link:../tool-catalog
       '@tnega/tool-computer':
         specifier: workspace:*
         version: link:../computer/tool-computer
@@ -2634,6 +2886,12 @@ importers:
       '@tnega/tool-ptc':
         specifier: workspace:*
         version: link:../ptc/tool-ptc
+      '@tnega/tool-pull-review':
+        specifier: workspace:*
+        version: link:../github/tool-pull-review
+      '@tnega/tool-recall':
+        specifier: workspace:*
+        version: link:../session-search/tool-recall
       '@tnega/tool-search':
         specifier: workspace:*
         version: link:../fs/tool-search
@@ -2910,6 +3168,18 @@ importers:
         specifier: workspace:*
         version: link:../../session-store/session-store-jsonl
 
+  tnega/packages/session-search/tool-recall:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../../session
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+
   tnega/packages/session-search/tool-session-search:
     dependencies:
       '@tnega/core':
@@ -3136,6 +3406,21 @@ importers:
         specifier: workspace:*
         version: link:../../web-kit
 
+  tnega/packages/tool-catalog:
+    dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../session
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../tools
+
   tnega/packages/tools:
     dependencies:
       '@tnega/core':
@@ -3206,6 +3491,67 @@ importers:
       '@tnega/session-store-jsonl':
         specifier: workspace:*
         version: link:../session-store/session-store-jsonl
+
+  tnega/packages/voice/speech:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  tnega/packages/voice/speech-deepseek:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/speech':
+        specifier: workspace:*
+        version: link:../speech
+
+  tnega/packages/voice/speech-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/speech':
+        specifier: workspace:*
+        version: link:../speech
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/speech-deepseek':
+        specifier: workspace:*
+        version: link:../speech-deepseek
+
+  tnega/packages/voice/voice-client: {}
+
+  tnega/packages/voice/voice-talk:
+    dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../../agent
+      '@tnega/compaction':
+        specifier: workspace:*
+        version: link:../../compaction
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../../session
+      '@tnega/session-store':
+        specifier: workspace:*
+        version: link:../../session-store/session-store
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/session-store-jsonl':
+        specifier: workspace:*
+        version: link:../../session-store/session-store-jsonl
 
   tnega/packages/web-kit:
     dependencies:
@@ -3279,6 +3625,9 @@ importers:
       '@tnega/home':
         specifier: workspace:*
         version: link:../home
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../session
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../web-kit
@@ -3286,9 +3635,6 @@ importers:
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
-      '@tnega/session':
-        specifier: workspace:*
-        version: link:../session
       '@tnega/tool-memory':
         specifier: workspace:*
         version: link:../memory/tool-memory

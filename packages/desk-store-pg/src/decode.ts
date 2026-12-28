@@ -342,6 +342,7 @@ export function work(value: unknown): Work {
     replyPaths: list(o, 'replyPaths', replyPath), inputs: list(o, 'inputs', input),
     ...(ask ? { ask: { question: str(ask, 'question'), at: num(ask, 'at') } } : {}),
     ...(o.latestReport ? { latestReport: report(o.latestReport) } : {}),
+    ...(o.reports ? { reports: list(o, 'reports', report) } : {}),
     ...(delivery ? { delivery: { error: str(delivery, 'error'), at: num(delivery, 'at') } } : {}),
     ...(o.handedBack ? { handedBack: strings(o, 'handedBack') } : {}),
     ...(ended ? { ended: { at: num(ended, 'at'), by: str(ended, 'by'), outcome: oneOf(ended, 'outcome', END_OUTCOMES), ...(reason !== undefined ? { reason } : {}) } } : {}),
