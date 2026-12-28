@@ -35,6 +35,11 @@ runs and comment edits still need the webhook (edits are not heard either way).
 `VIRGA_GITHUB_API` points the GitHub Source at GitHub Enterprise
 (`https://ghe.example.com/api/v3`; plain http only on localhost, for a mock).
 
+Mail and calendar Sources refuse a host on the server's own network
+(loopback, private ranges, link-local such as 169.254.169.254, `.local`),
+so a Desk cannot point the server at its own services. If your mail or
+calendar server is on your own network, set `VIRGA_ALLOW_PRIVATE_HOSTS=1`.
+
 The keys Sources write with (`GITHUB_TOKEN`, `SLACK_BOT_TOKEN`, …) live in the
 owner's folder secrets. The owner can type them on the Desk screen:
 `GET /api/desk/keys` lists the keys this server's Sources use and whether each

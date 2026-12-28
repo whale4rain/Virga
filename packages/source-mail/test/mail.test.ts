@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
 import type { SignalInput, SourceRecord } from '@virga/desk'
-import { sources } from '@virga/sources'
+import { anyHost, sources } from '@virga/sources'
 import { composeDraft, mailConfig, mailSignals, newText, sourceMail, verifiedSender, type MailConnect, type MailConnection, type StoredMessage } from '../src/index.js'
 
 const CREATED = Date.parse('2026-12-10T00:00:00Z')
@@ -35,6 +35,25 @@ describe('mail config', () => {
     expect(() => mailConfig({ ...config, authServId: '' })).toThrow(/Authentication-Results/)
     expect(() => mailConfig({ ...config, mailbox: 'IN\r\nBOX' })).toThrow(/folder/)
     expect(() => mailConfig({ ...config, port: 70000 })).toThrow(/port/)
+  })
+
+  it('keeps the IMAP host off the server\'s own network unless the operator allows it', async () => {
+    const ctx = new Context()
+    await ctx.plugin(sources)
+    let connected = 0
+    const connect: MailConnect = async () => { connected++; throw new Error('not reached') }
+    await ctx.plugin(sourceMail, { password: async () => 'app-password', connect, hostCheck: async (host: string) => { if (host === 'rebound.example.com') throw new Error(`${host} points at the server's own network`) } })
+    const kind = ctx.get('sources').kind('mail')
+    expect(() => kind?.validate({ ...config, host: '169.254.169.254' })).toThrow(/own network/)
+    expect(() => kind?.validate({ ...config, host: 'localhost' })).toThrow(/own network/)
+    // A name that pointed elsewhere when it was added is checked again before each connection.
+    const rebound = { ...source, config: mailConfig({ ...config, host: 'rebound.example.com' }) }
+    await expect(kind?.listen?.(rebound, async () => {}, new AbortController().signal)).rejects.toThrow(/own network/)
+    expect(connected).toBe(0)
+    const open = new Context()
+    await open.plugin(sources)
+    await open.plugin(sourceMail, { password: async () => 'app-password', connect, allowPrivateHosts: true })
+    expect(open.get('sources').kind('mail')?.validate({ ...config, host: '10.0.0.5' })).toMatchObject({ host: '10.0.0.5' })
   })
 })
 
@@ -149,7 +168,7 @@ function mailbox() {
 async function kind(box: ReturnType<typeof mailbox>) {
   const ctx = new Context()
   await ctx.plugin(sources)
-  await ctx.plugin(sourceMail, { password: async () => 'app-password', connect: box.connect, now: () => CREATED + 60_000 })
+  await ctx.plugin(sourceMail, { password: async () => 'app-password', connect: box.connect, now: () => CREATED + 60_000, hostCheck: anyHost })
   const found = ctx.get('sources').kind('mail')
   if (!found?.listen) throw new Error('no mail kind')
   return found

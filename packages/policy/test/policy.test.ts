@@ -109,7 +109,7 @@ describe('policy changes and Mandates', () => {
 
   it('says why a change bears on a Work, and stays quiet when it does not', () => {
     expect(policyEffects(explicit, base, { ...base, rules: [] })).toEqual([])
-    expect(policyEffects(explicit, base, { ...base, sources: { gh: { allowed: [], bots: [] } } })).toEqual(['alice, who asked for this Work, may no longer start work on this Source'])
+    expect(policyEffects(explicit, base, { ...base, sources: { gh: { allowed: [], bots: [] } } })).toEqual(['"alice", who asked for this Work, may no longer start work on this Source'])
     expect(policyEffects(inferred, base, { ...base, acceptMode: 'observe' })).toEqual(['the Desk no longer acts on inferred requests (accept mode observe)'])
     expect(policyEffects(inferred, base, { ...base, rules: [{ id: 'ci', text: 'Fix red CI on main and release', enabled: true }] })).toEqual(['rule ci, which this Work relies on, now reads: Fix red CI on main and release'])
     expect(policyEffects(inferred, base, { ...base, rules: [{ id: 'ci', text: 'Fix red CI on main', enabled: false }] })).toEqual(['rule ci, which this Work relies on, was turned off'])

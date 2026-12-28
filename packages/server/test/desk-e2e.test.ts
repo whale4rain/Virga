@@ -280,6 +280,8 @@ it('shares a Desk with another account, who acts on it but cannot change its Sou
   // Not shared yet: ben cannot open it.
   expect((await read(ben, own.desk.id)).status).toBe(404)
   expect((await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(olga), body: JSON.stringify({ login: 'nobody' }) })).status).toBe(404)
+  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(olga), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/shared', account: 'bot' } }) })
+  expect(added.status).toBe(201)
   const shared = await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(olga), body: JSON.stringify({ login: 'bea' }) })
   expect(shared.status).toBe(201)
 
@@ -289,6 +291,10 @@ it('shares a Desk with another account, who acts on it but cannot change its Sou
   expect(asBen.role).toBe('member')
   expect(asBen.desk.members).toEqual([expect.objectContaining({ name: 'bea' })])
   expect(asBen.desks.map(entry => [entry.role, entry.name])).toEqual([['owner', 'bea'], ['member', 'oona']])
+  // A member sees which Sources there are, not their hooks or setup.
+  const seen = await fetch(`${url}/api/desk/sources`, { headers: as(ben, own.desk.id) }).then(response => response.json()) as { sources: Record<string, unknown>[] }
+  expect(seen.sources).toEqual([expect.objectContaining({ kind: 'github', name: 'acme/shared', config: {} })])
+  expect(seen.sources[0]).not.toHaveProperty('hookPath')
   // Members act on the Desk's work and people, not on its Sources, rules or members.
   expect((await fetch(`${url}/api/desk/works`, { headers: as(ben, own.desk.id) })).status).toBe(200)
   expect((await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(ben, own.desk.id), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/app', account: 'bot' } }) })).status).toBe(403)

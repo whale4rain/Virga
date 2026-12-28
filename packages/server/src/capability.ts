@@ -86,6 +86,8 @@ export interface DeskCapabilitySpec {
   forgetSecret?(workspace: string, name: string): Promise<boolean>
   /** The server's public URL (`TNEGA_PUBLIC_URL`): whether platforms can reach its webhooks. */
   publicUrl?: string
+  /** Mail and calendar Sources may name hosts on the server's own network (`VIRGA_ALLOW_PRIVATE_HOSTS=1`). */
+  allowPrivateHosts?: boolean
 }
 
 /** The keys a Source needs to work: the kind's, and Socket Mode's app token. */
@@ -145,8 +147,9 @@ export const deskCapability: Plugin = {
         ...(extra.includes('lark') ? { apiBase: LARK_API } : {}),
       })
     }
-    if (extra.includes('mail')) await ctx.plugin(sourceMail, { password: (source: SourceRecord) => folderSecret(source, MAIL_PASSWORD_SECRET) })
-    if (extra.includes('calendar')) await ctx.plugin(sourceCalendar, { password: (source: SourceRecord) => folderSecret(source, CALDAV_PASSWORD_SECRET) })
+    const allowPrivateHosts = spec.allowPrivateHosts === true
+    if (extra.includes('mail')) await ctx.plugin(sourceMail, { password: (source: SourceRecord) => folderSecret(source, MAIL_PASSWORD_SECRET), allowPrivateHosts })
+    if (extra.includes('calendar')) await ctx.plugin(sourceCalendar, { password: (source: SourceRecord) => folderSecret(source, CALDAV_PASSWORD_SECRET), allowPrivateHosts })
     await ctx.plugin(deskEngine, spec.passMs !== undefined ? { passMs: spec.passMs } : {})
     await ctx.plugin(deskThreads, { host: spec.host })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.
