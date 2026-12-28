@@ -195,6 +195,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
     '- When a push, a pull request or a lookup fails for lack of access, stop there and report what is done (the branch you pushed, the change you made) and what access is missing. Never look for tokens or credentials, and never read outside your workspace and the code for this Work.',
     '- The mandate bounds what you change: when it asks for an answer, change no files and open no pull request, even to improve the docs.',
     '- Keep your context small: read the files the work needs, not whole API listings or trees, and stop exploring once you can act.',
+    '- To investigate, work from the code and what the person said. Look something up on the web only for one specific fact, a few lookups at most; do not try to reproduce it with programs you would have to find or install outside your workspace. Then report what you found and say plainly what you could not confirm.',
     '- If a later message asks for something beyond the mandate, hand it back with signal_hand_back instead of doing it, and post nothing for it (no work_ack): the Desk decides it on its own.',
     '- Replies leave only through these tools; nothing you write elsewhere reaches the person who asked. Publish an artifact only when the result is a long deliverable the reply links to.',
   ].join('\n')
