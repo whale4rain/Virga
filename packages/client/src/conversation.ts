@@ -229,21 +229,38 @@ export function parseFrame(frame: string): unknown {
   }
 }
 
+/** The sender id the Desk itself uses for what it posts (signals to the coordinator, notices to you). */
+export const DESK_SENDER = 'desk'
+
 /** What the conversation shows, in order: words, and the Works tnega took on between them. */
 export type ConversationItem =
   | { kind: 'you'; id: string; text: string; at: number }
   | { kind: 'tnega'; id: string; text: string; at: number }
   | { kind: 'works'; id: string; workIds: string[]; at: number }
+  /** The Desk telling you a Work needs you; `workId` when the message names the Work's thread. */
+  | { kind: 'notice'; id: string; text: string; at: number; workId?: string }
 
 /**
  * The timeline (docs/design/desk.md, "The conversation"): your words, tnega's
  * words, and a chip for each Work where it started. Works that start within
  * five minutes of each other, with nothing said between, share one row.
  */
-export function conversationItems(state: ConversationState, works: ReadonlyArray<{ id: string; createdAt: number }>): ConversationItem[] {
+export function conversationItems(
+  state: ConversationState,
+  works: ReadonlyArray<{ id: string; createdAt: number }>,
+  /** Every Work's thread, to link the Desk's notices, also for Works older than the chips shown. */
+  threads: ReadonlyArray<{ id: string; threadId?: string | undefined }> = [],
+): ConversationItem[] {
   const items: ConversationItem[] = []
+  const byThread = new Map<string, string>()
+  for (const work of threads) if (work.threadId) byThread.set(work.threadId, work.id)
   const words = state.messages.flatMap((message): ConversationItem[] => {
     if (message.kind === 'user-message' && message.sender.kind === 'user') return [{ kind: 'you', id: message.messageId, text: message.text, at: message.createdAt }]
+    // The Desk's own notices to you (sender `desk`), linked to the Work whose thread they name.
+    if (message.sender.kind === 'agent' && message.sender.id === DESK_SENDER && message.recipients.some(to => to.kind === 'user') && message.text.trim()) {
+      const workId = message.threadId ? byThread.get(message.threadId) : undefined
+      return [{ kind: 'notice', id: message.messageId, text: message.text, at: message.createdAt, ...(workId ? { workId } : {}) }]
+    }
     // Only words addressed to you: the coordinator's dispatches to threads are its own business.
     if ((message.kind === 'agent-reply' || message.kind === 'dispatch') && message.sender.kind === 'agent' && message.sender.id === state.coordinatorId
       && message.recipients.some(to => to.kind === 'user') && message.text.trim()) {

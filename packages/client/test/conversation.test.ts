@@ -70,4 +70,12 @@ describe('the Desk conversation', () => {
     ] })
     expect(state && conversationItems(state, []).map(item => item.id)).toEqual(['m1', 'm3'])
   })
+  it('shows the Desk\'s notice about a Work as a notice linked to that Work', () => {
+    const state = conversationFromSnapshot({ ...snapshot, messages: [
+      envelope('m1', 'agent-reply', 'agent', 'A Work is stuck. Open it to see what it needs from you.', 10, { sender: { kind: 'agent', id: 'desk' }, threadId: 'th-9' }),
+    ] })
+    expect(state && conversationItems(state, [], [{ id: 'w9', threadId: 'th-9' }])).toEqual([
+      { kind: 'notice', id: 'm1', text: 'A Work is stuck. Open it to see what it needs from you.', at: 10, workId: 'w9' },
+    ])
+  })
 })

@@ -230,3 +230,7 @@
 /* Setup moment: one line per thing that stops Virga, each with its fix. */
 .d-check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .d-check-list li { line-height: 1.5; }
+
+/* The Desk's notice that a Work needs you: smaller and grey, its Work below. */
+.d-msg.notice { display: flex; flex-direction: column; gap: 8px; }
+.d-notice-line { font-size: var(--d-text-sm); color: var(--d-text-2); display: flex; gap: 8px; align-items: baseline; }
