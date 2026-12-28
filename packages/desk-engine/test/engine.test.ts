@@ -455,7 +455,7 @@ it('keeps a reply behind an earlier one that failed, and drops one a locked issu
   expect(detail?.replies.map(reply => [reply.text, reply.state, reply.tries])).toEqual([['first', 'sent', 2], ['second', 'sent', 1], ['third', 'dropped', 0]])
   expect(detail?.replies[2]?.error).toBe('conversation locked')
   const told = ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text)
-  expect(told).toEqual([expect.stringMatching(/^A reply from "Go" to github acme\/widgets was given up: conversation locked\./)])
+  expect(told).toEqual([expect.stringMatching(/^A reply to your github Source was given up\./)])
 })
 
 it('shows a reply that keeps failing and tells the owner once', async () => {
@@ -474,6 +474,14 @@ it('shows a reply that keeps failing and tells the owner once', async () => {
   const detail = await engine.workDetail('desk-1', message?.workId ?? '')
   expect(detail?.replies[0]).toMatchObject({ state: 'failing', error: expect.any(String) })
   expect(ofKind(asked, DESK_EFFECTS.notify)).toHaveLength(1)
+  expect(ofKind(asked, DESK_EFFECTS.notify)[0]?.payload.text).toMatch(/has failed 3 times/)
+  // Later given up: the owner hears that too, once.
+  github.failNext.splice(0, github.failNext.length, 403)
+  clock += 60_000
+  await settle()
+  const notices = ofKind(asked, DESK_EFFECTS.notify).map(effect => String(effect.payload.text))
+  expect(notices).toHaveLength(2)
+  expect(notices[1]).toMatch(/was given up/)
 })
 
 it('refuses a Source the Desk already has, and a kind that is not installed', async () => {

@@ -39,7 +39,7 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   (`{ name, accounts: [{ sourceId, actorId }] }`), `PUT` / `DELETE /api/desk/contacts/<id>`.
  * - `GET /api/desk/memory?subject=<subject>` (all without one), `POST /api/desk/memory`
  *   (`{ subject, text }`, the owner's note), `DELETE /api/desk/memory/<id>`.
- * - `GET /api/desk/health`: `{ ok, checks }`, what keeps the Desk from working
+ * - `GET /api/desk/health` (the owner): `{ ok, checks }`, what keeps the Desk from working
  *   (the model, a Source's key or reach, replies that did not get through).
  * - `GET /api/desk/keys` (the owner): the keys this server's Sources use and
  *   whether each is saved, never a value; `PUT /api/desk/keys/<NAME>` (`{ value }`)
@@ -378,7 +378,8 @@ export const deskRoutes = {
     const health = config.health
     if (health) {
       handle('GET', '/api/desk/health', 'exact', async (req, res) => {
-        const checks = await health(await signedIn(req))
+        // The owner's: errors and key names are about their setup.
+        const checks = await health(await signedIn(req, 'owner'))
         sendJson(res, 200, { ok: checks.every(check => check.ok), checks })
       })
     }

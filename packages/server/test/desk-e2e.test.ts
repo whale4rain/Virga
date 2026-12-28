@@ -295,6 +295,10 @@ it('shares a Desk with another account, who acts on it but cannot change its Sou
   expect((await fetch(`${url}/api/desk/policy`, { method: 'PUT', headers: as(ben, own.desk.id), body: JSON.stringify({ policy: { acceptMode: 'observe', rules: [], sources: {} } }) })).status).toBe(403)
   expect((await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(ben, own.desk.id), body: JSON.stringify({ login: 'bea' }) })).status).toBe(403)
   expect((await fetch(`${url}/api/desk/members/${encodeURIComponent(own.you)}`, { method: 'DELETE', headers: as(ben, own.desk.id) })).status).toBe(403)
+  // Keys and the health list are the owner's setup.
+  expect((await fetch(`${url}/api/desk/keys`, { headers: as(ben, own.desk.id) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/keys/GITHUB_TOKEN`, { method: 'PUT', headers: as(ben, own.desk.id), body: JSON.stringify({ value: 'ghp_x' }) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/health`, { headers: as(ben, own.desk.id) })).status).toBe(403)
   // Ben's own Desk is still his alone.
   expect((await read(ben)).body.desk.id).not.toBe(own.desk.id)
   // A member can leave; then the Desk is closed to them again.

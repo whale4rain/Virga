@@ -43,14 +43,23 @@ export function lastTurnError(events: readonly SessionEvent[]): string | undefin
   return undefined
 }
 
-function local(url: string | undefined): boolean {
+/** Whether a platform on the internet cannot reach this address: loopback, a private network, `.local`. */
+export function unreachable(url: string | undefined): boolean {
   if (!url) return true
+  let host: string
   try {
-    const host = new URL(url).hostname
-    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.local')
+    host = new URL(url).hostname.toLowerCase()
   } catch {
     return true
   }
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || host === '[::1]') return true
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/u.exec(host)
+  if (v4) {
+    const a = Number(v4[1])
+    const b = Number(v4[2])
+    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || a === 0
+  }
+  return host.startsWith('[fc') || host.startsWith('[fd') || host.startsWith('[fe80')
 }
 
 /**
@@ -85,7 +94,7 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
       ? { id: `key:${source.id}`, ok: false, sourceId: source.id, title: `${source.name} has no key to reply with`, detail: missing.join(', '), fix: 'Save the key on the Sources page.' }
       : { id: `key:${source.id}`, ok: true, sourceId: source.id, title: `${source.name} can reply` })
     const listens = ctx.get('sources', false)?.kind(source.kind)?.listens?.(source.config) ?? false
-    if (source.hookId && !listens && local(input.publicUrl)) {
+    if (source.hookId && !listens && unreachable(input.publicUrl)) {
       checks.push({
         id: `reach:${source.id}`, ok: false, sourceId: source.id, title: `${source.name} cannot reach this server`,
         detail: input.publicUrl ? `${input.publicUrl} is not public` : 'the server has no public URL',
