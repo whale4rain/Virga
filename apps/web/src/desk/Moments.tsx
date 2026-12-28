@@ -3,7 +3,7 @@ import type { DeskRelay, DeskWorkView } from '@virga/client/desk'
 import { api } from '../lib/api'
 import { Bead } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
-import { deskHash, nextStep, originTopic, shortened, topicLabel } from './model'
+import { askedInDesk, deskHash, nextStep, originTopic, shortened, topicLabel } from './model'
 
 const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu', mail: 'Mail', calendar: 'Calendar' }
 
@@ -116,7 +116,7 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
   const id = `d-ask-${view.work.id}`
   return (
     <article className="d-moment" aria-label={view.work.ask ? `${view.work.title} asks you` : `${view.work.title} needs you`}>
-      <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span><a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a><span className="d-meta"> · {topicLabel(originTopic(view))}</span></p>
+      <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span><a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a><span className="d-meta"> · {askedInDesk(view) ? 'you asked' : topicLabel(originTopic(view))}</span></p>
       <p className="d-moment-text">{question}</p>
       {step && (
         <div className="d-actions">

@@ -8,7 +8,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
-import { askerName, budgetLine, nextStep, shortened, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
+import { askedInDesk, askerName, budgetLine, originLine, nextStep, shortened, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
 
 const INPUT_WHO: Record<DeskInput['kind'], string> = {
   signal: 'New message',
@@ -203,7 +203,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           <span aria-hidden><Signal kind={kind} label={stageLabel(detail)} time={shortTime(deskWorkTouched(detail), data.now)} /></span>
           <span>{stageLabel(detail)}</span>
           <span className="d-dot-sep" aria-hidden>·</span>
-          <span>{askerName(detail)} on {where?.url ? <a href={where.url} target="_blank" rel="noreferrer">{topicLabel(where)}</a> : topicLabel(where)}</span>
+          <span>{askedInDesk(detail) ? originLine(detail) : <>{askerName(detail)} on {where?.url ? <a href={where.url} target="_blank" rel="noreferrer">{topicLabel(where)}</a> : topicLabel(where)}</>}</span>
         </p>
       </header>
 
@@ -288,7 +288,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         )}
         <dl className="d-facts">
           <dt>Asked by</dt>
-          <dd>{askerName(detail)}{source ? <>, in {source.name}</> : null}</dd>
+          <dd>{askedInDesk(detail) ? 'You, in the Desk' : <>{askerName(detail)}{source ? <>, in {source.name}</> : null}</>}</dd>
           <dt>Allowed by</dt>
           <dd>{mandate.strength === 'explicit'
             ? (mandate.grantedBy ? 'You took it up after it was set aside' : 'They asked Virga by name')

@@ -4,7 +4,7 @@ import type { DeskWorkView } from '@virga/client/desk'
 import { deskWorkTouched } from '@virga/client/desk'
 import { Markdown } from '../ui/Markdown'
 import { Bead, Signal } from '../ui/Signal'
-import { deskHash, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, askerName } from './model'
+import { deskHash, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, originLine } from './model'
 
 function dayOf(at: number, now: number): string {
   const day = new Date(at)
@@ -25,7 +25,7 @@ function clock(at: number): string {
 function fromLine(view: DeskWorkView): string {
   const where = topicLabel(originTopic(view))
   if (view.work.mandate.strength === 'inferred') return `A rule took it on · ${where}`
-  return `${askerName(view)} on ${where}`
+  return originLine(view)
 }
 
 /** A Work where it started (desk.md: "a Work chip"): signal, title, one grey line, and it opens on the panel. */

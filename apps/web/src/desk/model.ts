@@ -150,6 +150,19 @@ export function ownPullRequests(view: DeskWorkView): DeskTopicView[] {
   return (view.topics ?? []).filter(topic => own.has(topic.id))
 }
 
+/** The source id of a Work asked for in the Desk itself (you, or Virga for you), not on GitHub or chat. */
+export const DESK_SOURCE = 'desk'
+
+/** Whether the Work was asked for in the Desk's own conversation. */
+export function askedInDesk(view: DeskWorkView): boolean {
+  return view.work.mandate.askedBy.sourceId === DESK_SOURCE
+}
+
+/** Where a Work came from, in a few words: "You asked the Desk", or "Dana on issue #212". */
+export function originLine(view: DeskWorkView): string {
+  return askedInDesk(view) ? 'You asked the Desk' : `${askerName(view)} on ${topicLabel(originTopic(view))}`
+}
+
 export function askerName(view: DeskWorkView): string {
   const actor = view.work.mandate.askedBy.actor
   return actor.name ?? actor.id
@@ -167,6 +180,7 @@ export function whyLine(view: DeskWorkView, rules: DeskPolicy['body']['rules'] =
     const under = named.length === 1 ? `Rule ${named[0]}` : named.length > 1 ? `Rules ${named.join(', ')}` : 'A rule'
     return `${under} · ${askerName(view)} on ${where}`
   }
+  if (askedInDesk(view)) return 'You asked the Desk'
   if (mandate.grantedBy) return `You took it up · ${askerName(view)} on ${where}`
   return `${askerName(view)} asked on ${where}`
 }

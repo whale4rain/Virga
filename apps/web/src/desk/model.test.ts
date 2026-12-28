@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { DeskReply, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
-import { age, budgetLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
+import { age, budgetLine, originLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
 
 function view(stage: DeskWorkStage, extra: Partial<DeskWorkView['work']> = {}, at = 1): DeskWorkView {
   return {
@@ -99,4 +99,12 @@ it('shortens a long report at a sentence, and says setup and messages wait too',
   expect(short.text.length).toBeLessThanOrEqual(280)
   expect(shortened('Short.')).toEqual({ text: 'Short.', rest: false })
   expect(todaySummary({ needs: 1, working: 0, ready: 0, others: 0, done: 0 }, { messages: 1, setup: 2 })).toBe('Virga needs a hand with its setup. Two things wait for you.')
+})
+
+it('says a Work asked for in the Desk came from you, not a repository', () => {
+  const base = view('tnega.working')
+  const asked = { ...base, work: { ...base.work, mandate: { ...base.work.mandate, askedBy: { sourceId: 'desk', actor: { id: 'acct-mia', bot: false } } } } }
+  expect(originLine(asked)).toBe('You asked the Desk')
+  expect(whyLine(asked)).toBe('You asked the Desk')
+  expect(originLine(base)).toBe('alice on issue #212')
 })
