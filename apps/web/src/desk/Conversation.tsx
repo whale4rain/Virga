@@ -78,7 +78,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   const { desk, role } = data.snapshot
   const member = role === 'member'
   const counts = turnCounts(data.works)
-  const checks = useHealth(data)
+  const { checks, reload: reloadHealth } = useHealth(data)
   const conversation = data.conversation
   // Only the person's own words count as having asked; the Desk's messages and notices do not.
   const said = conversation.state?.messages.some(message => message.sender.kind === 'user') ?? false
@@ -160,7 +160,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
             }} />
           ))}
           {relayError && relays.length === 0 && <div className="d-notice err" role="alert"><div className="grow"><span>Could not read messages for you: {relayError}</span></div></div>}
-          <Health data={data} checks={checks} firstRun={firstRun && !steps[0]?.done} />
+          <Health data={data} checks={checks} reload={reloadHealth} firstRun={firstRun && !steps[0]?.done} />
           <Moments data={data} relays={relays} openWorkId={openWork?.id} onRelayDone={signalId => setRelays(current => current.filter(entry => entry.signalId !== signalId))} />
         </div>
       </div>

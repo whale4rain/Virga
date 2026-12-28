@@ -148,6 +148,8 @@ export interface DeskCheck {
   detail?: string
   fix?: string
   sourceId?: string
+  /** A one-press fix: lay `config` over the Source's config (such as "Switch to polling"). */
+  action?: { label: string; sourceId: string; config: Record<string, unknown> }
 }
 
 /** A key a Source writes or listens with (`GET /api/desk/keys`): whether it is saved, never its value. */

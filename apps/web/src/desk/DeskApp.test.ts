@@ -291,3 +291,11 @@ it('walks a new Desk through its first steps, and puts an example ask in the com
   expect(localStorage.getItem('virga.firstRun.hidden.desk-1')).toBe('1')
   localStorage.removeItem('virga.firstRun.hidden.desk-1')
 })
+
+it('switches a Source to polling from the setup moment, in one press', async () => {
+  vi.spyOn(api, 'deskHealth').mockResolvedValue({ ok: false, checks: [{ id: 'reach:src-1', ok: false, title: 'GitHub cannot reach this server', sourceId: 'src-1', action: { label: 'Switch to polling', sourceId: 'src-1', config: { connection: 'poll' } } }] })
+  const set = vi.spyOn(api, 'deskSetSource').mockResolvedValue({ source: snapshot.sources[0]! })
+  show({ page: 'today' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Switch to polling' }))
+  await waitFor(() => expect(set).toHaveBeenCalledWith('src-1', { config: { connection: 'poll' } }))
+})

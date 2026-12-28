@@ -25,8 +25,9 @@ export function failingChecks(checks: readonly DeskCheck[], firstRun: boolean): 
  * moment with a way to fix each thing. Owner only; read again whenever the
  * Desk changes.
  */
-export function useHealth(data: DeskData): DeskCheck[] {
+export function useHealth(data: DeskData): { checks: DeskCheck[]; reload: () => void } {
   const [checks, setChecks] = useState<DeskCheck[]>([])
+  const [round, setRound] = useState(0)
   const owner = data.snapshot.role !== 'member'
   const version = `${data.snapshot.policy.version}:${data.snapshot.sources.map(source => `${source.id}${source.enabled ? '' : '-'}`).join(',')}`
   useEffect(() => {
@@ -35,12 +36,27 @@ export function useHealth(data: DeskData): DeskCheck[] {
     // A server without the health route, or a failed read, shows nothing: this moment only helps.
     api.deskHealth(stop.signal).then(result => setChecks(result.checks), () => undefined)
     return () => stop.abort()
-  }, [owner, version, data.now])
-  return owner ? checks : []
+  }, [owner, version, data.now, round])
+  return { checks: owner ? checks : [], reload: () => setRound(value => value + 1) }
 }
 
-export function Health({ data, checks, firstRun }: { data: DeskData; checks: readonly DeskCheck[]; firstRun: boolean }) {
+export function Health({ data, checks, reload, firstRun }: { data: DeskData; checks: readonly DeskCheck[]; reload: () => void; firstRun: boolean }) {
   const owner = data.snapshot.role !== 'member'
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+  const run = async (action: NonNullable<DeskCheck['action']>) => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await api.deskSetSource(action.sourceId, { config: action.config })
+      await data.reload()
+      reload()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
   const failing = failingChecks(checks, firstRun)
   if (!owner || failing.length === 0) return null
   // One button per page that fixes something, after the list; the same fix is said once.
@@ -50,9 +66,19 @@ export function Health({ data, checks, firstRun }: { data: DeskData; checks: rea
     <section className="d-moment" aria-label="Virga needs a hand">
       <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span><span>Virga needs a hand</span></p>
       <ul className="d-check-list">
-        {shown.map(check => <li key={check.id}><span className="d-moment-text">{check.title}.</span>{' '}<span className="d-meta">{check.fix ?? check.detail}</span></li>)}
+        {shown.map(check => (
+          <li key={check.id}>
+            <span className="d-moment-text">{check.title}.</span>{' '}<span className="d-meta">{check.fix ?? check.detail}</span>
+            {check.action && (
+              <div className="d-actions d-check-action">
+                <button type="button" className="d-btn primary" disabled={busy} onClick={() => { if (check.action) void run(check.action) }}>{check.action.label}</button>
+              </div>
+            )}
+          </li>
+        ))}
       </ul>
       {failing.length > shown.length && <p className="d-meta">And {failing.length - shown.length} more.</p>}
+      {error && <p className="d-error" role="alert">{error}</p>}
       {fixes.length > 0 && (
         <div className="d-actions">
           {fixes.map(fix => <button key={fix.label} type="button" className="d-btn" onClick={() => data.go(fix.route)}>{fix.label}</button>)}

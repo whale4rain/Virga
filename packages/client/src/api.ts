@@ -59,7 +59,8 @@ export function createDeskClient(options: DeskClientOptions = {}) {
     deskReassess: (signalId: string) => call<{ ok: true; disposition: DeskDisposition }>(desk(`/signals/${id(signalId)}/reassess`), { method: 'POST', body: {} }),
     deskAddSource: (kind: string, config: Readonly<Record<string, unknown>>, secret?: string) =>
       call<{ source: DeskSource; hookSecret?: string }>(desk('/sources'), { method: 'POST', body: { kind, config, ...(secret !== undefined ? { secret } : {}) } }),
-    deskSetSource: (sourceId: string, patch: { enabled: boolean }) =>
+    /** Pause or resume a Source, or lay `config` over its config (the repository it names stays). */
+    deskSetSource: (sourceId: string, patch: { enabled?: boolean; config?: Readonly<Record<string, unknown>> }) =>
       call<{ source: DeskSource }>(desk(`/sources/${id(sourceId)}`), { method: 'PUT', body: patch }),
     /** What the Desk would have taken on since a time (default: the last week). */
     deskForecast: (since?: number, signal?: AbortSignal) =>
