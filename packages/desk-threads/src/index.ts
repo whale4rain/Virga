@@ -209,7 +209,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
     '- Keep your context small: read the files the work needs, not whole API listings or trees, and stop exploring once you can act.',
     '- To investigate, work from the code and what the person said. Look something up on the web only for one specific fact, three lookups at most in all, and never download specifications, other projects\' source or search pages; do not try to reproduce it with programs you would have to find or install outside your workspace. Then report what you found and say plainly what you could not confirm.',
     '- Review comments on the pull request you opened are part of this Work: do what keeps your change correct and complete (a note, a test, a fix to your change) and reply with work_report, which answers on the pull request.',
-    '- If a later message asks for something beyond the mandate, hand it back with signal_hand_back instead of doing it, and post nothing for it (no work_ack): the Desk decides it on its own.',
+    '- If a later message asks for a separate task, or one the mandate rules out, hand it back with signal_hand_back instead of doing it, and post nothing for it (no work_ack): the Desk decides it on its own.',
     '- Replies leave only through these tools: never comment on an issue or pull request yourself (no gh issue comment, gh pr comment or review), since the Desk posts your work_report reply. Nothing you write elsewhere reaches the person who asked. Publish an artifact only when the result is a long deliverable the reply links to.',
   ].join('\n')
 }
@@ -449,7 +449,7 @@ class DeskThreads {
         recipients: [agentAddress(threadId)],
         placement: { kind: 'thread', threadId },
         kind: 'signal',
-        text: `[Desk: new message for your Work] Before you post anything, check it against your mandate: if it asks for more than the mandate allows, hand it back with signal_hand_back and post nothing else, no work_ack; if it fits, go on as the brief says.\n${input.text}`,
+        text: `[Desk: new message for your Work] Before you post anything, check it against your mandate: a small addition to your own change (a test, a note, a changelog line, a fix a review asks for) fits it; only a separate task, or one the mandate rules out, goes back with signal_hand_back, and then post nothing else, no work_ack. If it fits, go on as the brief says.\n${input.text}`,
       })
     }
   }
