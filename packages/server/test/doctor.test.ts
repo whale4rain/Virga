@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { DESK_SCHEMA_VERSION } from '@virga/desk-store-pg'
-import { doctor, formatDoctor } from '../src/doctor.js'
+import { doctor, formatDoctor, withoutLogin } from '../src/doctor.js'
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -55,4 +55,10 @@ it('refuses a database a newer Virga moved on, and notes proxies, bad settings a
     ['fail', expect.stringContaining('irc is not a Source kind')],
     ['warn', expect.stringContaining('webhooks will not arrive')],
   ])
+})
+
+it('shows a database address without its login, however it is written', () => {
+  expect(withoutLogin('postgresql://user:p@ss@db:5432/virga')).toBe('postgresql://db:5432/virga')
+  expect(withoutLogin('postgresql://db/virga?user=a&password=b&sslmode=require')).toBe('postgresql://db/virga?sslmode=require')
+  expect(withoutLogin('not a url with secret')).toBe('DATABASE_URL')
 })

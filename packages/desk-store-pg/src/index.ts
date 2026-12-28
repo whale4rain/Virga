@@ -557,7 +557,7 @@ export const name = '@virga/desk-store-pg'
  * (`undefined` before the first start made the tables). Reads only.
  */
 export async function probeDeskDatabase(url: string): Promise<{ version?: number }> {
-  const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 5_000 })
+  const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 5_000, query_timeout: 5_000 })
   try {
     await pool.query('select 1')
     const { rows } = await pool.query(`select to_regclass('desk_schema') is not null as present`)

@@ -193,28 +193,36 @@ public URL: each Source is held once in the cluster, like Socket Mode.
 
 ## Upgrades, backups and restores
 
-A Virga server keeps everything in three places: the Postgres database
-(Desks, Works, sessions, accounts, sealed secrets), `server.env` in the
-server folder (`~/.tnega/server/` by default; its `TNEGA_MASTER_KEY` unseals
-every saved secret) and the members folder (`TNEGA_MEMBERS_ROOT`, by default
-`members/` in the server folder: each person's Desk folder and workspaces).
+A Virga server keeps its state in these places (defaults shown):
 
-Back up all three, the database first:
+- the Postgres database: Desks, Works, sessions, accounts, sealed secrets;
+- `~/.tnega/server/server.env`: `DATABASE_URL`, and `TNEGA_MASTER_KEY`, which
+  unseals every saved secret (and `tls/` beside it on a gateway setup);
+- the members folder (`TNEGA_MEMBERS_ROOT`, default `~/.tnega/server/members`):
+  each person's Desk folder and workspaces;
+- the rest of `~/.tnega` (`TNEGA_HOME`): image blobs the sessions point at
+  (`blobs/`) and the boards of projects outside the members folder
+  (`workspaces/`);
+- the model settings, `~/.config/tnega/config.json`, if you made one.
+
+Back up all of them, the database first:
 
 ```sh
+. ~/.tnega/server/server.env                          # for DATABASE_URL
 pg_dump -Fc "$DATABASE_URL" -f virga-$(date +%F).dump
-cp ~/.tnega/server/server.env server.env.backup      # keep it private
-tar czf members-$(date +%F).tgz -C ~/.tnega/server members
+tar czf tnega-home-$(date +%F).tgz -C ~ .tnega .config/tnega   # keep it private
 ```
 
-Without `server.env` the dump's saved keys cannot be read: keep the two
-together, and keep them private.
+The archive holds `server.env`: without it the dump's saved keys cannot be
+read, so keep the two together, and keep them private. A members folder
+outside `~/.tnega` goes in the archive too.
 
-To restore, stop the server, make an empty database and load the dump, put
-`server.env` and the members folder back, and start:
+To restore, stop the server, make an empty database and load the dump, unpack
+the archive in your home folder, and start:
 
 ```sh
 createdb virga && pg_restore --no-owner -d virga virga-2026-12-28.dump
+tar xzf tnega-home-2026-12-28.tgz -C ~
 pnpm virga doctor && pnpm virga server start
 ```
 

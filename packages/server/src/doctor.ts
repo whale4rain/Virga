@@ -37,6 +37,19 @@ async function configuredModelKey(env: NodeJS.ProcessEnv): Promise<boolean> {
   return effectiveLlmConfig(config, env).apiKeySet
 }
 
+/** A database URL as it may be shown: no user, no password, in the address or its query. */
+export function withoutLogin(url: string): string {
+  try {
+    const parsed = new URL(url)
+    parsed.username = ''
+    parsed.password = ''
+    for (const key of [...parsed.searchParams.keys()]) if (/pass|user|key|secret/iu.test(key)) parsed.searchParams.delete(key)
+    return parsed.toString()
+  } catch {
+    return 'DATABASE_URL'
+  }
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -82,17 +95,21 @@ export async function doctor(input: DoctorInput): Promise<DoctorCheck[]> {
         checks.push({ status: 'ok', title: version === undefined ? 'The database answers; the Desk makes its tables on first start' : version < DESK_SCHEMA_VERSION ? `The database answers; its Desk tables move from version ${version} to ${DESK_SCHEMA_VERSION} on start` : 'The database answers, and its Desk tables are up to date' })
       }
     } catch (error) {
-      const where = databaseUrl.replace(/\/\/[^@/]*@/u, '//')
+      const where = withoutLogin(databaseUrl)
       checks.push({ status: 'fail', title: `The database at ${where} does not answer (${message(error)})`, fix: `start Postgres (${POSTGRES_HINT}), or fix DATABASE_URL in ${join(dir, 'server.env')}` })
     }
   }
 
   // The server reads a setting from the environment first, then server.env.
   const setting = (key: string): string | undefined => input.env[key]?.trim() || file[key]?.trim() || undefined
-  const key = await (input.modelKey ?? configuredModelKey)(input.env)
-  checks.push(key
-    ? { status: 'ok', title: 'A model key is set' }
-    : { status: 'fail', title: 'No model key: every turn would fail', fix: 'export DEEPSEEK_API_KEY=… (or OPENAI_API_KEY / TNEGA_API_KEY) before pnpm virga server start' })
+  try {
+    const key = await (input.modelKey ?? configuredModelKey)(input.env)
+    checks.push(key
+      ? { status: 'ok', title: 'A model key is set' }
+      : { status: 'fail', title: 'No model key: every turn would fail', fix: 'export DEEPSEEK_API_KEY=… (or OPENAI_API_KEY / TNEGA_API_KEY) before pnpm virga server start' })
+  } catch (error) {
+    checks.push({ status: 'fail', title: `The model settings file cannot be read (${message(error)})`, fix: `fix or move ${systemConfigPath()}` })
+  }
   if ((input.env.HTTPS_PROXY || input.env.https_proxy) && input.env.NODE_USE_ENV_PROXY !== '1') {
     checks.push({ status: 'warn', title: 'HTTPS_PROXY is set, but Node\'s fetch ignores it', fix: 'export NODE_USE_ENV_PROXY=1' })
   }
@@ -110,7 +127,7 @@ export async function doctor(input: DoctorInput): Promise<DoctorCheck[]> {
   if (publicUrl && unreachable(publicUrl)) {
     checks.push({ status: 'warn', title: `GitHub and Slack cannot reach ${publicUrl}: webhooks will not arrive`, fix: 'set TNEGA_PUBLIC_URL to the public address, or add GitHub Sources with "connection": "poll"' })
   }
-  if (setting('VIRGA') === 'off' || setting('TNEGA_DESK') === 'off') {
+  if ((setting('VIRGA') ?? setting('TNEGA_DESK')) === 'off') {
     checks.push({ status: 'warn', title: 'VIRGA=off: the server starts without the Desk', fix: 'remove VIRGA=off from server.env' })
   }
   return checks
