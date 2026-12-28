@@ -3,7 +3,7 @@ import type { DeskRelay, DeskWorkView } from '@virga/client/desk'
 import { api } from '../lib/api'
 import { Bead } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
-import { budgetUsed, deskHash, originTopic, topicLabel } from './model'
+import { deskHash, nextStep, originTopic, shortened, topicLabel } from './model'
 
 const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu', mail: 'Mail', calendar: 'Calendar' }
 
@@ -83,7 +83,9 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
-  const question = view.work.ask?.question ?? ''
+  const step = nextStep(view)
+  // A blocked or failed Work without a question says what stopped it, briefly; its page has the rest.
+  const question = view.work.ask?.question ?? shortened(view.work.latestReport?.text ?? 'It stopped.', 200).text
   const act = async (run: () => Promise<unknown>) => {
     setBusy(true)
     setError(undefined)
@@ -113,17 +115,18 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
   }
   const id = `d-ask-${view.work.id}`
   return (
-    <article className="d-moment" aria-label={`${view.work.title} asks you`}>
+    <article className="d-moment" aria-label={view.work.ask ? `${view.work.title} asks you` : `${view.work.title} needs you`}>
       <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span><a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a><span className="d-meta"> · {topicLabel(originTopic(view))}</span></p>
       <p className="d-moment-text">{question}</p>
-      {budgetUsed(view) && (
+      {step && (
         <div className="d-actions">
-          <button type="button" className="d-btn primary" disabled={busy} aria-label={`Run again with a fresh budget: ${view.work.title}`} onClick={() => void act(() => api.deskRetryWork(view.work.id))}>Run again with a fresh budget</button>
-          <button type="button" className="d-btn" disabled={busy} aria-label={`Stop it: ${view.work.title}`} onClick={() => void act(() => api.deskStopWork(view.work.id, 'Stopped when its budget ran out'))}>Stop it</button>
+          <button type="button" className="d-btn primary" disabled={busy} aria-label={`${step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}: ${view.work.title}`} onClick={() => void act(() => api.deskRetryWork(view.work.id))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>
+          <button type="button" className="d-btn" disabled={busy} aria-label={`Stop it: ${view.work.title}`} onClick={() => void act(() => api.deskStopWork(view.work.id, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped by its owner'))}>Stop it</button>
+          {!view.work.ask && <a className="d-btn quiet" href={deskHash({ page: 'work', workId: view.work.id })} aria-label={`Open ${view.work.title}`}>Open</a>}
         </div>
       )}
       {error && <p className="d-error" role="alert">{error}</p>}
-      <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
+      {view.work.ask && <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
         <label className="visually-hidden" htmlFor={id}>Answer: {view.work.title}</label>
         <textarea id={id} className="d-field" rows={1} value={text} placeholder="Your answer"
           onChange={event => setText(event.target.value)}
@@ -132,7 +135,7 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
           <button type="submit" className="d-btn primary" disabled={busy || !text.trim()} aria-label={`Send answer: ${view.work.title}`}>Send answer</button>
           <a className="d-btn quiet" href={deskHash({ page: 'work', workId: view.work.id })} aria-label={`Open ${view.work.title}`}>Open</a>
         </div>
-      </form>
+      </form>}
     </article>
   )
 }
@@ -144,7 +147,7 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
  */
 export function Moments({ data, relays, onRelayDone, openWorkId }: { data: DeskData; relays: readonly DeskRelay[]; onRelayDone: (signalId: string) => void; openWorkId?: string | undefined }) {
   // A Work open on the panel asks there, not twice.
-  const asking = data.works.filter(view => view.stage === 'you.answer' && view.work.ask && view.work.id !== openWorkId)
+  const asking = data.works.filter(view => view.work.id !== openWorkId && ((view.stage === 'you.answer' && view.work.ask) || nextStep(view) !== undefined))
   if (relays.length === 0 && asking.length === 0) return null
   return (
     <section className="d-moments" aria-label="Your move">

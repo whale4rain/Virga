@@ -8,7 +8,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
-import { askerName, budgetLine, budgetUsed, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
+import { askerName, budgetLine, nextStep, shortened, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
 
 const INPUT_WHO: Record<DeskInput['kind'], string> = {
   signal: 'New message',
@@ -128,6 +128,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const { detail, missing, error: loadError, load } = useWorkDetail(workId, data.now)
   const [answer, setAnswer] = useState('')
   const [busy, setBusy] = useState(false)
+  const [allNow, setAllNow] = useState(false)
   const [error, setError] = useState<string | undefined>()
 
   const act = async (run: () => Promise<unknown>): Promise<boolean> => {
@@ -166,7 +167,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const ruleNames = mandate.rules.map(id => rules.find(rule => rule.id === id)?.text ?? id)
   const ended = Boolean(work.ended)
   const canRetry = work.ended?.outcome === 'stopped' || detail.stage === 'you.failed' || detail.stage === 'you.blocked' || detail.stage === 'you.delivery' || detail.stage === 'you.answer'
-  const outOfBudget = Boolean(work.ask) && budgetUsed(detail)
+  const step = nextStep(detail)
   const source = data.snapshot.sources.find(entry => entry.id === mandate.askedBy.sourceId)
   const pulls = ownPullRequests(detail)
   const kind = signalOf(detail)
@@ -206,17 +207,18 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         </p>
       </header>
 
-      {work.ask && (
-        <section className="d-moment" aria-label="Its question">
-          <p className="d-moment-head">It asks you</p>
-          <p className="d-moment-text">{work.ask.question}</p>
-          {outOfBudget && (
+      {(work.ask || step) && (
+        <section className="d-moment" aria-label={work.ask ? 'Its question' : 'Its next step'}>
+          <p className="d-moment-head">{work.ask ? 'It asks you' : step === 'rerun' ? 'It stopped' : 'Its budget ran out'}</p>
+          {work.ask && <p className="d-moment-text">{work.ask.question}</p>}
+          {step && (
             <div className="d-actions">
-              <button type="button" className="d-btn primary" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>Run again with a fresh budget</button>
-              <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskStopWork(workId, 'Stopped when its budget ran out'))}>Stop it</button>
+              <button type="button" className="d-btn primary" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>
+              <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskStopWork(workId, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped by its owner'))}>Stop it</button>
             </div>
           )}
-          <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
+          {work.ask && (
+            <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
               <label htmlFor="d-work-answer" className="visually-hidden">Your answer</label>
               <textarea id="d-work-answer" className="d-field" rows={2} value={answer} placeholder="Your answer"
                 onChange={event => setAnswer(event.target.value)}
@@ -225,6 +227,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
                 <button type="submit" className="d-btn primary" disabled={!answer.trim() || busy}>Send answer</button>
               </div>
             </form>
+          )}
         </section>
       )}
 
@@ -242,7 +245,15 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           <h3 id="d-work-now" className="d-section-head">{ended ? 'How it ended' : 'Now'}</h3>
           {work.ended
             ? <p className="d-prose">{stageLabel(detail)} {when(work.ended.at)}{work.ended.reason ? `. ${work.ended.reason}` : '.'}</p>
-            : work.latestReport && <p className="d-prose d-now">{work.latestReport.text}</p>}
+            : work.latestReport && (() => {
+              const short = shortened(work.latestReport.text)
+              return (
+                <>
+                  <p className="d-prose d-now">{allNow || !short.rest ? work.latestReport.text : short.text}</p>
+                  {short.rest && <button type="button" className="d-btn quiet small d-more" aria-expanded={allNow} onClick={() => setAllNow(value => !value)}>{allNow ? 'Show less' : 'Show all'}</button>}
+                </>
+              )
+            })()}
         </section>
       )}
 

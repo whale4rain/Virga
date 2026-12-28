@@ -25,7 +25,7 @@ export function failingChecks(checks: readonly DeskCheck[], firstRun: boolean): 
  * moment with a way to fix each thing. Owner only; read again whenever the
  * Desk changes.
  */
-export function Health({ data, firstRun }: { data: DeskData; firstRun: boolean }) {
+export function useHealth(data: DeskData): DeskCheck[] {
   const [checks, setChecks] = useState<DeskCheck[]>([])
   const owner = data.snapshot.role !== 'member'
   const version = `${data.snapshot.policy.version}:${data.snapshot.sources.map(source => `${source.id}${source.enabled ? '' : '-'}`).join(',')}`
@@ -36,7 +36,11 @@ export function Health({ data, firstRun }: { data: DeskData; firstRun: boolean }
     api.deskHealth(stop.signal).then(result => setChecks(result.checks), () => undefined)
     return () => stop.abort()
   }, [owner, version, data.now])
+  return owner ? checks : []
+}
 
+export function Health({ data, checks, firstRun }: { data: DeskData; checks: readonly DeskCheck[]; firstRun: boolean }) {
+  const owner = data.snapshot.role !== 'member'
   const failing = failingChecks(checks, firstRun)
   if (!owner || failing.length === 0) return null
   // One button per page that fixes something, after the list; the same fix is said once.

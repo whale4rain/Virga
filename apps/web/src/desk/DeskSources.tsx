@@ -66,7 +66,7 @@ const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> 
   github: {
     fields: [
       { key: 'repo', label: 'Repository', placeholder: 'owner/name', pattern: '[\\w.\\-]+/[\\w.\\-]+' },
-      { key: 'account', label: "Virga's GitHub account", placeholder: 'tnega-bot' },
+      { key: 'account', label: "Virga's GitHub account", placeholder: 'acme-virga' },
     ],
     note: "Virga answers as that account; people ask it by mentioning @account. Its token is the GitHub key under Keys below.",
   },

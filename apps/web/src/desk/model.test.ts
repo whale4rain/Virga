@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { DeskReply, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
-import { age, budgetLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, rowLine, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
+import { age, budgetLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
 
 function view(stage: DeskWorkStage, extra: Partial<DeskWorkView['work']> = {}, at = 1): DeskWorkView {
   return {
@@ -82,4 +82,21 @@ it('says which replies are not getting through, and nothing for sent ones', () =
     { id: 'r4', line: '2 replies on issue #212 are not getting through. Virga keeps trying.', detail: 'GitHub said 404' },
     { id: 'r3', line: 'A reply on its thread was given up after failing.' },
   ])
+})
+
+it('offers Run again for a blocked or failed Work, a fresh budget when it ran out', () => {
+  expect(nextStep(view('you.blocked'))).toBe('rerun')
+  expect(nextStep(view('you.failed'))).toBe('rerun')
+  expect(nextStep(view('you.answer'))).toBeUndefined()
+  expect(nextStep(view('you.answer', { mandate: { ...view('you.answer').work.mandate, budget: { tokens: 10, minutes: 5 } }, spent: { tokens: 12, minutes: 1, at: 1 } }))).toBe('budget')
+})
+
+it('shortens a long report at a sentence, and says setup and messages wait too', () => {
+  const long = `${'The build fails on Node 24 because the docs plugin uses a removed API. '.repeat(6)}`
+  const short = shortened(long)
+  expect(short.rest).toBe(true)
+  expect(short.text.endsWith('.')).toBe(true)
+  expect(short.text.length).toBeLessThanOrEqual(280)
+  expect(shortened('Short.')).toEqual({ text: 'Short.', rest: false })
+  expect(todaySummary({ needs: 1, working: 0, ready: 0, others: 0, done: 0 }, { messages: 1, setup: 2 })).toBe('Virga needs a hand with its setup. Two things wait for you.')
 })

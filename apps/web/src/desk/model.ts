@@ -196,9 +196,12 @@ function count(n: number, one: string, many: string, lower = false): string {
 }
 
 /** The line under the greeting: what waits for you, what runs, what is ready. */
-export function todaySummary(lanes: Readonly<Record<DeskLane, number>>): string {
+export function todaySummary(lanes: Readonly<Record<DeskLane, number>>, more: { messages?: number; setup?: number } = {}): string {
   const parts: string[] = []
-  if (lanes.needs) parts.push(`${count(lanes.needs, 'thing waits', 'things wait')} for you`)
+  // Messages for you wait for you as much as Works do; setup problems are said first, as Virga's own.
+  const waiting = lanes.needs + (more.messages ?? 0)
+  if (more.setup) parts.push('Virga needs a hand with its setup')
+  if (waiting) parts.push(`${count(waiting, 'thing waits', 'things wait', parts.length > 0)} for you`)
   if (lanes.working) parts.push(`${count(lanes.working, 'piece of work is', 'pieces of work are', parts.length > 0)} running`)
   if (lanes.ready) parts.push(`${count(lanes.ready, 'is', 'are', parts.length > 0)} ready to look at`)
   if (parts.length === 0) return 'Nothing needs you. Virga is listening.'
@@ -326,4 +329,25 @@ export function stuckReplies(detail: DeskWorkDetail): Array<{ id: string; line: 
     seen.set(`${reply.topicId}:${reply.state}`, { id: reply.id, line, ...(reply.error ? { detail: reply.error } : {}) })
   }
   return [...seen.values()]
+}
+
+/**
+ * The button a Work's next step needs from you, besides an answer: a fresh
+ * budget when its run used it up, or a plain run again when it is blocked or
+ * failed. Undefined when an answer (or nothing) is the next step.
+ */
+export function nextStep(view: DeskWorkView): 'budget' | 'rerun' | undefined {
+  if (view.group !== 'you') return undefined
+  if (budgetUsed(view)) return 'budget'
+  if (view.stage === 'you.blocked' || view.stage === 'you.failed') return 'rerun'
+  return undefined
+}
+
+/** A long report, shortened at a sentence near `max` characters; `rest` says whether anything was left out. */
+export function shortened(text: string, max = 280): { text: string; rest: boolean } {
+  const clean = text.trim()
+  if (clean.length <= max) return { text: clean, rest: false }
+  const cut = clean.slice(0, max)
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '))
+  return { text: end > max / 3 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : max)}…`, rest: true }
 }
