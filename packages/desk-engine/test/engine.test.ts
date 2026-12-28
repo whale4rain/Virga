@@ -606,6 +606,12 @@ it('follows the pull request its Work opened: a review reaches the thread with n
   expect(view?.stage).toBe('tnega.working')
   expect(view?.work.inputs.at(-1)).toMatchObject({ kind: 'signal', deliveredAt: expect.any(Number) })
   expect(view?.work.inputs.at(-1)?.text).toContain('Please also fix the second typo.')
+  // Its answer goes back where the review came from: the pull request, not the issue it started on.
+  await engine.report('desk-1', 'thread-1', { kind: 'progress', text: 'fixing', reply: 'Fixed the second typo too.' })
+  const answer = (await engine.outbox('desk-1', workId)).at(-1)
+  expect(answer?.text).toBe('Fixed the second typo too.')
+  expect(answer?.topicId).not.toBe(view?.work.origin.topicId)
+  expect(answer?.replyPath.address).toMatchObject({ number: 9 })
 
   // A red check on the PR reaches the Work too, from the CI app.
   await event('check_run', {
@@ -1199,4 +1205,54 @@ it('runs what the owner asks the Desk directly as a Work with the Policy\'s budg
   expect(github.comments).toEqual([])
   expect(await engine.outbox('desk-1', view.work.id)).toEqual([])
   await expect(engine.startOwnWork('desk-1', { title: ' ', scope: 'x', text: 'y', by: 'acct-alice' })).rejects.toThrow(/title/)
+})
+
+it('brings an own Work\'s reply back to the owner, and refuses an ack for it', async () => {
+  const { engine, asked, settle } = await desk()
+  const view = await engine.startOwnWork('desk-1', { title: 'Summarise Virga', scope: 'Summarise it.', text: 'summarise whale4rain/Virga', by: 'acct-alice' })
+  await settle()
+  await expect(engine.ack('desk-1', 'thread-1', 'On it.')).rejects.toThrow(/nothing to acknowledge/)
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'Summarised.', reply: 'Virga is the Desk: it hears GitHub and chat and runs Works.' })
+  await settle()
+  const notices = ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload)
+  expect(notices).toContainEqual(expect.objectContaining({ workId: view.work.id, text: 'Virga is the Desk: it hears GitHub and chat and runs Works.' }))
+  // The reply was the whole message: no "needs you" notice beside it.
+  expect(notices.filter(payload => payload.workId === view.work.id)).toHaveLength(1)
+})
+
+it('tells the owner an own Work is stuck even when it replied, and brings a result without a reply', async () => {
+  const { engine, asked, settle } = await desk()
+  const view = await engine.startOwnWork('desk-1', { title: 'Check CI', scope: 'Look at CI.', text: 'why is CI red?', by: 'acct-alice' })
+  await settle()
+  await engine.report('desk-1', 'thread-1', { kind: 'blocked', text: 'No access to the CI logs.', reply: 'I could not read the CI logs: they need a token.' })
+  await settle()
+  const texts = () => ofKind(asked, DESK_EFFECTS.notify).filter(effect => effect.payload.workId === view.work.id).map(effect => effect.payload.text)
+  expect(texts()).toEqual(['I could not read the CI logs: they need a token.', 'A Work is stuck. Open it to see what it needs from you.'])
+  clock += 1_000
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'CI is red because the lockfile is stale.' })
+  await settle()
+  expect(texts().at(-1)).toBe('CI is red because the lockfile is stale.')
+})
+
+it('posts one result per message from outside, and tells the owner when a Work needs them', async () => {
+  const { engine, asked, github, hook, settle } = await desk()
+  await hook({ repo: REPO, number: 22, login: 'alice', body: '@tnega-bot please fix the typo', id: 2201 })
+  await settle()
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Fix typo', scope: 'Fix it.' }])
+  await settle()
+  await engine.follow('desk-1', 'thread-1', { ref: `https://github.com/${REPO}/pull/9`, opened: true })
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'Fixed.', reply: 'Fixed in pull/9.' })
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'Fixed.', reply: 'Done: fixed in pull/9.' })
+  await settle()
+  expect(github.comments.map(comment => comment.body)).toEqual(['Fixed in pull/9.'])
+  // Something new for the Work (the owner's note) earns a new result.
+  clock += 1_000
+  await engine.note('desk-1', (await engine.works('desk-1'))[0]?.work.id ?? '', { from: 'person', by: 'acct-alice', text: 'Also mention the changelog.' })
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'Mentioned.', reply: 'Also noted it in the changelog.' })
+  await settle()
+  expect(github.comments.map(comment => comment.body)).toEqual(['Fixed in pull/9.', 'Also noted it in the changelog.'])
+  await engine.report('desk-1', 'thread-1', { kind: 'blocked', text: 'The push was refused.' })
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text)).toContain('A Work is stuck. Open it to see what it needs from you.')
 })

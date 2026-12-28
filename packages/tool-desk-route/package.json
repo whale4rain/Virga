@@ -7,8 +7,11 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@tnega/agent": "workspace:*",
+    "@tnega/box": "workspace:*",
     "@tnega/core": "workspace:*",
-    "@virga/desk": "workspace:*",
-    "@tnega/tools": "workspace:*"
+    "@tnega/session": "workspace:*",
+    "@tnega/tools": "workspace:*",
+    "@virga/desk": "workspace:*"
   }
 }

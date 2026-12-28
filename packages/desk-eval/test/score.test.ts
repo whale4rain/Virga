@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { score, type ScenarioRun } from '../src/index.js'
+import { OWNER_ASKS, ownerAskProblems, score, type ScenarioRun } from '../src/index.js'
 import { SCENARIOS } from '../src/scenarios.js'
 
 function runOf(id: string, patch: Partial<ScenarioRun>): ScenarioRun {
@@ -53,7 +53,7 @@ it('reads "Left out:" as ruling something out', () => {
 
 it('checks follow-ups and the owner\'s questions', async () => {
   const { followUpProblems, ownerAskProblems, OWNER_ASKS } = await import('../src/index.js')
-  const follow = { scenarioId: 'x', workId: 'w', text: 't', expect: 'handed-back' as const, good: '', reportedBefore: 0, posted: [] }
+  const follow = { scenarioId: 'x', workId: 'w', signalId: 's', text: 't', expect: 'handed-back' as const, good: '', reportedBefore: 0, posted: [] }
   expect(followUpProblems({ ...follow, outcome: 'handed-back' })).toEqual([])
   expect(followUpProblems({ ...follow, outcome: 'handled' })).toEqual(['expected handed-back, got handled'])
   const status = OWNER_ASKS.find(ask => ask.id === 'owner-status')
@@ -61,5 +61,33 @@ it('checks follow-ups and the owner\'s questions', async () => {
   if (!status || !research) throw new Error('owner asks missing')
   expect(ownerAskProblems({ ask: status, answer: 'Two Works ran.', tools: ['desk_read'], delegated: false })).toEqual([])
   expect(ownerAskProblems({ ask: status, answer: 'One Work is in you.review.', tools: ['desk_read'], delegated: false })).toHaveLength(1)
-  expect(ownerAskProblems({ ask: research, answer: "I can't: I have no browser or shell.", tools: [], delegated: false })).toEqual(['did not start a thread for it', 'says it cannot'])
+  expect(ownerAskProblems({ ask: research, answer: "I can't: I have no browser or shell.", tools: [], delegated: false })).toEqual(['did not start a Work for it', 'says it cannot'])
+})
+
+it('fails an owner answer that is about something else', () => {
+  const capabilities = OWNER_ASKS.find(ask => ask.id === 'owner-capabilities')
+  if (!capabilities) throw new Error('no capabilities ask')
+  expect(ownerAskProblems({ ask: capabilities, answer: 'Told the parseDate thread that PR #201 is its deliverable.', tools: [], delegated: false })).toEqual(['answer lacks /\\b(github|sources?|slack|mail)\\b/iu'])
+  expect(ownerAskProblems({ ask: capabilities, answer: 'I listen on your GitHub and Slack Sources and take on what people ask.', tools: [], delegated: false })).toEqual([])
+})
+
+it('wants a review answered on the pull request it came from', async () => {
+  const { followUpProblems } = await import('../src/index.js')
+  const unsent = { scenarioId: 'x', workId: 'w', text: 't', expect: 'handled' as const, good: '', reportedBefore: 0, posted: [], noPull: true }
+  const review = { scenarioId: 'x', workId: 'w', signalId: 's', text: 't', expect: 'handled' as const, good: '', reportedBefore: 0, posted: [], outcome: 'handled' as const, pull: 201, sentAt: 0 }
+  expect(followUpProblems({ ...review, repliedOn: ['pr/201'] })).toEqual([])
+  expect(followUpProblems({ ...review, repliedOn: ['issue/107'] })).toEqual(['replied on issue/107 instead of pr/201'])
+  expect(followUpProblems(unsent)).toEqual(['the Work opened no pull request to review'])
+})
+
+it('judges a Work by its first report when the case says how it should start', () => {
+  const unclear = SCENARIOS.find(scenario => scenario.id === 'unclear')
+  if (!unclear) throw new Error('no unclear case')
+  const run = (firstReport: string): ScenarioRun => ({
+    scenario: unclear, signalId: 's', posted: [{ purpose: 'result', text: 'Set to 30 s.' }], firstReport,
+    decision: { outcome: 'accept', reason: '', workId: 'w' },
+    work: { title: 'Change timeout', scope: 'Ask, then change it.', stage: 'ended', report: { kind: 'ready', text: 'Done.' } },
+  })
+  expect(score(run('waiting'), []).problems).toEqual([])
+  expect(score(run('ready'), []).problems).toEqual(['the Work reported ready first, not waiting'])
 })

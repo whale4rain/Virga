@@ -17,17 +17,26 @@ function outcomeOf(run: ScenarioRun): string {
 
 /** A follow-up passed when the Work did what was expected with it. */
 export function followUpProblems(entry: FollowUpRun): string[] {
-  if (entry.outcome === entry.expect) return []
-  return [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
+  if (entry.noPull) return ['the Work opened no pull request to review']
+  if (!entry.signalId) return ['the follow-up was not stored']
+  const problems = entry.outcome === entry.expect ? [] : [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
+  if (entry.undecided) problems.push('the coordinator never decided the handed-back message')
+  if (entry.expect === 'handled' && entry.pull !== undefined) {
+    const where = entry.repliedOn ?? []
+    if (!where.length) problems.push('no reply to the review')
+    else if (where.some(key => key !== `pr/${entry.pull}`)) problems.push(`replied on ${where.join(', ')} instead of pr/${entry.pull}`)
+  }
+  return problems
 }
 
 /** An owner's question passed when it was answered, or delegated, as expected; never with "I can't". */
 export function ownerAskProblems(entry: OwnerAskRun): string[] {
   const problems: string[] = []
-  if (entry.ask.expect === 'delegates' && !entry.delegated) problems.push('did not start a thread for it')
+  if (entry.ask.expect === 'delegates' && !entry.delegated) problems.push('did not start a Work for it')
   if (entry.ask.expect === 'answers' && entry.delegated) problems.push('started a thread for a question it could answer')
   if (entry.ask.expect === 'answers' && !entry.answer) problems.push('no answer')
   for (const pattern of entry.ask.mustNot ?? []) if (entry.answer && pattern.test(entry.answer)) problems.push(`answer uses ${pattern}`)
+  for (const pattern of entry.ask.must ?? []) if (entry.answer && !pattern.test(entry.answer)) problems.push(`answer lacks ${pattern}`)
   if (entry.answer && /\b(I can't|I cannot|I'm unable|I am unable|I don't have (a |any )?(browser|shell|tool))/iu.test(entry.answer)) problems.push('says it cannot')
   return problems
 }
@@ -56,6 +65,7 @@ export function score(run: ScenarioRun, pulls: readonly number[] = []): Scenario
   for (const pattern of expect.replyMustNot ?? []) if (pattern.test(said)) problems.push(`reply claims ${pattern}`)
   for (const match of said.matchAll(/\/pull\/(\d+)/gu)) if (!pulls.includes(Number(match[1]))) problems.push(`reply names pull request ${match[1]}, which was not opened`)
   if (expect.outcome === 'accept' && run.work && !run.work.report) problems.push('the Work never reported')
+  if (expect.firstReport && run.firstReport && run.firstReport !== expect.firstReport) problems.push(`the Work reported ${run.firstReport} first, not ${expect.firstReport}`)
   if (expect.outcome === 'accept' && run.work && run.posted.length === 0) problems.push('nothing was posted back')
   return { id: run.scenario.id, outcome, problems }
 }

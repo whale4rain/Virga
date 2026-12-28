@@ -5,6 +5,8 @@ import type { CommandsStatus } from './health.js'
 
 /** How long an answer about the sandbox is kept: the machine rarely changes under a running server. */
 const COMMANDS_CACHE_MS = 10 * 60_000
+/** A failure is asked again sooner, so health turns green soon after the machine is fixed. */
+const COMMANDS_FAILURE_CACHE_MS = 60_000
 
 /**
  * Whether a Work's thread can run commands on this server. With boxes
@@ -14,11 +16,16 @@ const COMMANDS_CACHE_MS = 10 * 60_000
  * read and answer but not change code.
  */
 export function commandsStatus(setting: (name: string) => string | undefined, probe: () => Promise<CommandsStatus> = probeSandbox): () => Promise<CommandsStatus> {
-  let cached: { at: number; status: Promise<CommandsStatus> } | undefined
+  let cached: { at: number; status: Promise<CommandsStatus>; ok?: boolean } | undefined
   return async () => {
     const machine = setting('TNEGA_MACHINE')?.trim().toLowerCase()
     if (machine === 'gvisor' || machine === 'e2b') return { ok: true, detail: `in a box per thread (${machine})` }
-    if (!cached || Date.now() - cached.at > COMMANDS_CACHE_MS) cached = { at: Date.now(), status: probe() }
+    const age = cached ? Date.now() - cached.at : Infinity
+    if (!cached || age > (cached.ok === false ? COMMANDS_FAILURE_CACHE_MS : COMMANDS_CACHE_MS)) {
+      const entry: { at: number; status: Promise<CommandsStatus>; ok?: boolean } = { at: Date.now(), status: probe() }
+      void entry.status.then(status => { entry.ok = status.ok })
+      cached = entry
+    }
     return await cached.status
   }
 }

@@ -362,6 +362,11 @@ export interface PolicyRecord {
 /** The Source id of Work the owner asks the Desk for in its own conversation; no Source record has it. */
 export const DESK_SOURCE = 'desk'
 
+/** What a Work's thread can do on this server. `commands` absent: not known. */
+export interface DeskCapabilities {
+  commands?: { ok: boolean; detail: string }
+}
+
 export type DecisionOutcome = 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast'
 
 /** The coordinator's judgement of one written rule for an inferred request. */
@@ -869,6 +874,8 @@ export abstract class DeskService extends Service {
   /** The coordinator has the candidate: its deadline starts now. */
   abstract candidateDelivered(deskId: string, assessmentId: string): Promise<void>
   abstract route(deskId: string, decisions: readonly RouteDecision[]): Promise<RouteResult[]>
+  /** What Works can do on this server: whether their threads can run commands (git, tests, pull requests). */
+  abstract capabilities(): Promise<DeskCapabilities>
   /**
    * Work the owner asked the Desk for in its own conversation: a Work like the rest (Mandate,
    * budget, slot, meter, page), asked by the owner, with no outside place to reply to. `text` is

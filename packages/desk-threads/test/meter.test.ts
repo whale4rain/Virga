@@ -184,4 +184,20 @@ it('keeps a run that reported, or still runs, as it is', () => {
   expect(stalledRun(events, START, START + 5_000, START + 600_000)).toBeUndefined()
   expect(stalledRun([...events, ...turn(START + 20_000)], START, undefined, START + 600_000)).toBeUndefined()
   expect(stalledRun(events, START, undefined, START + 600_000)).toEqual({})
+  // A turn that handed its message back said what it had to.
+  const handedBack: SessionEvent[] = [
+    { id: 'h1', seq: 900, ts: START + 30_000, type: 'turn/start', payload: { turn: 9 } },
+    { id: 'h2', seq: 901, ts: START + 31_000, type: 'tool/result', payload: { id: 'r', toolCallId: 'c', name: 'signal_hand_back', ok: true } },
+    { id: 'h3', seq: 902, ts: START + 32_000, type: 'turn/end', payload: { turn: 9 } },
+  ]
+  expect(stalledRun([...events, ...handedBack], START, START + 5_000, START + 600_000)).toBeUndefined()
+  // Handing back alone, with the Work's own ask never answered, is still a run that stopped.
+  expect(stalledRun([...events, ...handedBack], START, undefined, START + 600_000)).toEqual({})
+  // A progress report is not an answer: reportedAt leaves it out, and nothing else exempts it.
+  const progressOnly: SessionEvent[] = [
+    { id: 'p1', seq: 910, ts: START + 40_000, type: 'turn/start', payload: { turn: 10 } },
+    { id: 'p2', seq: 911, ts: START + 41_000, type: 'tool/result', payload: { id: 'r', toolCallId: 'c', name: 'work_report', ok: true } },
+    { id: 'p3', seq: 912, ts: START + 42_000, type: 'turn/end', payload: { turn: 10 } },
+  ]
+  expect(stalledRun([...events, ...progressOnly], START, START + 5_000, START + 600_000)).toEqual({})
 })

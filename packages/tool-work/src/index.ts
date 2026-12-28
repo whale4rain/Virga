@@ -52,7 +52,12 @@ function flag(input: Record<string, unknown>, name: string): boolean {
 const deskOnly = (): ToolApproval => ({ need: 'none' })
 
 /** What a Desk's threads are told besides the host's thread prompt; it only speaks of Desk Works. */
-export const DESK_WORK_INSTRUCTIONS = `In a Desk, a thread whose brief starts with "[Desk work ...]" runs one Work for someone outside this project. That person sees only what you post with work_ack and work_report, in the conversation they asked in. The Desk's owner hears from you only through work_report too: a report with kind "blocked" or "failed", or a question without a reply, tells them it needs them. Other messages in this thread reach no one in time. Follow the brief's "How to run this Work". Do the work yourself in this thread: do not spawn threads for it, and ask the person who asked through work_report with kind "waiting", not through the owner. For a Desk Work this replaces the general thread steps where they differ: skip the opening read_project unless the brief points to earlier work, your result goes out with work_report (do not use send_project_message or send_thread_message), and toward the person who asked you speak as Virga, in the first person.`
+export const DESK_WORK_INSTRUCTIONS = `In a Desk, a thread whose brief starts with "[Desk work ...]" runs one Work for whoever asked: someone outside this project, or the Desk's owner in the Desk's conversation (the brief says which). The person who asked sees only what you post with work_ack and work_report. The Desk's owner hears from you only through work_report too: a report with kind "blocked" or "failed", or a question without a reply, tells them it needs them. Other messages in this thread reach no one in time. Follow the brief's "How to run this Work". Do the work yourself in this thread, and ask the person who asked through work_report with kind "waiting". For a Desk Work this replaces the general thread steps where they differ: skip the opening read_project unless the brief points to earlier work, your result goes out with work_report, and toward the person who asked you speak as Virga, in the first person.`
+
+/** Project tools a Desk Work's thread never sees: it reports through work_report, never to the owner's conversation, and spawns no threads. */
+export const WORK_HIDDEN_TOOLS: readonly string[] = [
+  'spawn_thread', 'list_threads', 'send_thread_message', 'send_project_message', 'react_to_message', 'ask_user', 'close_decision', 'decide_thread_approval',
+]
 
 /** The extension; the Desk is looked up when a project mounts. */
 export function workTools(deskOf: () => DeskService) {
@@ -62,6 +67,8 @@ export function workTools(deskOf: () => DeskService) {
     // A Work's result reaches the person on the Desk screen; its thread's
     // reports only join the coordinator's context and never start a turn.
     quietReports: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal),
+    // A Work talks only through the Desk's tools: the project's coordination tools would only grow each request.
+    hiddenTools: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal) ? WORK_HIDDEN_TOOLS : undefined,
     apply(ctx: Context, project: DeskProjectTarget): void {
       if (project.record.kind !== 'desk') return
       const deskId = project.record.id
@@ -90,9 +97,9 @@ export function workTools(deskOf: () => DeskService) {
             type: 'object',
             properties: {
               kind: { type: 'string', enum: [...REPORT_KINDS] },
-              text: { type: 'string', minLength: 1, description: 'For the Desk: what happened, in a sentence or two.' },
+              text: { type: 'string', minLength: 1, description: 'For the Desk\'s owner: what happened and anything they can decide, in one or two plain sentences, true to what you did (say what you posted). No tool, sandbox or config internals.' },
               question: { type: 'string', description: 'waiting: the question that needs an answer.' },
-              reply: { type: 'string', description: 'A message for the person who asked, posted where they asked.' },
+              reply: { type: 'string', description: 'A message for the person who asked, posted where they asked. It never names this server, its sandbox, approvals, tools or session.' },
               pr: { type: 'string', description: 'The pull request this Work opened (its link). The Desk follows it: reviews, comments and failed checks reach you, and the Work ends when it is merged or closed.' },
             },
             required: ['kind', 'text'],

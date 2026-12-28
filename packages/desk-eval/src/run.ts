@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { workspaceProjectStateRoot } from '@tnega/home'
 import { ProjectHost } from '@tnega/project-host'
 import { webServer } from '@tnega/web-kit'
-import type { DeskService, OutboxMessage, PolicyBody, WorkView } from '@virga/desk'
+import { DESK_SOURCE, type DeskService, type OutboxMessage, type PolicyBody, type WorkView } from '@virga/desk'
 import { deskCapability, deskProjectExtensions } from '@virga/server'
 import { fixtureRepository } from './fixture.js'
 import { EVAL_ACCOUNT, EVAL_REPO, EVAL_RULES, EVAL_SOURCE_POLICY, OWNER_ASKS, type OwnerAsk, type Scenario } from './scenarios.js'
@@ -39,6 +39,8 @@ export interface ScenarioRun {
   signalId?: string
   /** How the Gate took it in, when it did not reach the coordinator. */
   filtered?: string
+  /** The kind of the Work's first report other than progress, as seen while the run went on. */
+  firstReport?: string
   decision?: { outcome: string; reason: string; would?: { title: string; scope: string }; judgements?: Array<{ ruleId: string; applies: boolean; why: string }>; workId?: string }
   /** The Work it started, at the end of the run. */
   work?: { title: string; scope: string; stage: string; report?: { kind: string; text: string; question?: string } }
@@ -62,6 +64,14 @@ export interface FollowUpRun {
   report?: { kind: string; text: string }
   /** The last messages posted on the conversation. */
   posted: Array<{ purpose: string; text: string }>
+  /** A handed-back message the coordinator still had not decided at the end. */
+  undecided?: boolean
+  /** `pr` follow-ups: the pull request it went to, and where the Work's later replies were posted. */
+  pull?: number
+  /** A `pr` follow-up with no pull request of the Work's to send it to. */
+  noPull?: boolean
+  repliedOn?: string[]
+  sentAt?: number
 }
 
 /** A question from the owner and the coordinator's answer. */
@@ -315,6 +325,8 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       const work = works.find(view => view.work.origin.signalIds.includes(run.signalId ?? ''))
       if (work) {
         run.decision ??= { outcome: 'accept', reason: '', workId: work.work.id }
+        const report = work.work.latestReport
+        if (report && report.kind !== 'progress') run.firstReport ??= report.kind
         run.work = { title: work.work.title, scope: work.work.mandate.scope, stage: work.stage, ...(work.work.latestReport ? { report: { kind: work.work.latestReport.kind, text: work.work.latestReport.text, ...(work.work.latestReport.question ? { question: work.work.latestReport.question } : {}) } } : {}) }
       }
     }
@@ -349,14 +361,23 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       const workId = run.decision?.workId
       if (!followUp || !workId || !finished) continue
       const before = await desk.work(project.id, workId)
-      const result = await receive(run.scenario, followUp.text, `eval-${run.scenario.id}-follow`, 'comment')
-      followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, ...(result.status === 'stored' ? { signalId: result.signalId } : {}), reportedBefore: before?.work.latestReport?.at ?? 0, posted: [] })
+      const pull = followUp.on === 'pr' ? github.pulls.find(entry => entry.head.startsWith(`desk/${workId.slice(0, 8)}`)) : undefined
+      if (followUp.on === 'pr' && !pull) {
+        followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, reportedBefore: 0, posted: [], noPull: true })
+        continue
+      }
+      const target = pull ? { ...run.scenario, topic: { key: `pr/${pull.number}`, title: pull.title } } : run.scenario
+      const sentAt = Date.now()
+      const result = await receive(target, followUp.text, `eval-${run.scenario.id}-follow`, 'comment')
+      followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, ...(result.status === 'stored' ? { signalId: result.signalId } : {}), reportedBefore: before?.work.latestReport?.at ?? 0, posted: [], ...(pull ? { pull: pull.number, sentAt } : {}) })
     }
     const followDeadline = Date.now() + (options.timeoutMs ?? 6 * 60_000)
     while (followed.length && Date.now() < followDeadline) {
       await desk.due()
       let open = false
       for (const entry of followed) {
+        // Nothing was sent (no pull request to comment on): nothing to wait for.
+        if (!entry.signalId) continue
         const view = await desk.work(project.id, entry.workId)
         const handedBack = entry.signalId !== undefined && (view?.work.handedBack ?? []).includes(entry.signalId)
         const reported = (view?.work.latestReport?.at ?? 0) > entry.reportedBefore
@@ -404,10 +425,14 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
         const after = timeline.slice(timeline.findIndex(envelope => envelope.messageId === sent.messageId) + 1)
         const answer = after.filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text).join('\n\n') || undefined
         const tools = calls.slice(from).filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls.map(entry => entry.name))
-        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated: tools.includes('spawn_thread') })
+        // Delegated only when a Work for the owner exists: a refused work_start call does not count.
+        const delegated = (await desk.works(project.id)).some(view => view.work.mandate.askedBy.sourceId === DESK_SOURCE && view.work.createdAt >= askedAt)
+        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated })
       }
     }
 
+    const left = new Set((await desk.candidates(project.id)).flatMap(candidate => candidate.signals.map(signal => signal.signalId)))
+    for (const entry of followed) if (entry.signalId && left.has(entry.signalId)) entry.undecided = true
     const outbox: OutboxMessage[] = await desk.outbox(project.id)
     const works = await desk.works(project.id)
     for (const run of runs) {
@@ -420,6 +445,12 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       if (view?.work.latestReport) entry.report = { kind: view.work.latestReport.kind, text: view.work.latestReport.text }
       const run = runs.find(candidate => candidate.scenario.id === entry.scenarioId)
       entry.posted = (run?.posted ?? []).slice(-2)
+      if (entry.sentAt !== undefined) {
+        const detail = await desk.workDetail(project.id, entry.workId)
+        const keys = new Map((detail?.topics ?? []).map(topic => [topic.id, topic.externalKey]))
+        const since = entry.sentAt
+        entry.repliedOn = outbox.filter(message => message.workId === entry.workId && message.queuedAt >= since).map(message => keys.get(message.topicId) ?? message.topicId)
+      }
     }
     const pushed = cloneBase ? await branches(join(upstream, `${EVAL_REPO}.git`)) : []
     return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], followUps: followed, ownerAsks: asked, unprompted, notices, callsBeforeAsks, seconds: Math.round((Date.now() - started) / 1000), runs, calls }

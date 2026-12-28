@@ -43,6 +43,45 @@ it('clones a repository on a new branch, keeps the token out of the clone, and k
   expect(await readFile(join(dir, 'notes.txt'), 'utf8')).toBe('kept')
 })
 
+it('clones its submodules too, shallow, and still clones when one cannot be fetched', async () => {
+  const { base, root } = await upstream()
+  const git = (cwd: string, ...args: string[]) => exec('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'protocol.file.allow=always', ...args], { cwd })
+  const lib = join(root, 'lib-seed')
+  await mkdir(lib)
+  await git(lib, 'init', '--quiet', '--initial-branch=main')
+  await writeFile(join(lib, 'lib.js'), 'export const x = 1\n')
+  await git(lib, 'add', '.')
+  await git(lib, 'commit', '--quiet', '-m', 'lib')
+  await git(root, 'clone', '--quiet', '--bare', lib, join(root, 'acme', 'lib.git'))
+  const seed = join(root, 'with-sub')
+  await git(root, 'clone', '--quiet', join(root, 'acme', 'widgets.git'), seed)
+  await git(seed, 'submodule', 'add', '--quiet', '../lib.git', 'vendor/lib')
+  // One from another owner is left out.
+  await mkdir(join(root, 'other'))
+  await git(root, 'clone', '--quiet', '--bare', lib, join(root, 'other', 'secret.git'))
+  await git(seed, 'submodule', 'add', '--quiet', '../../other/secret.git', 'vendor/secret')
+  await git(seed, 'commit', '--quiet', '-m', 'add lib')
+  await git(seed, 'push', '--quiet', 'origin', 'HEAD:main')
+  // The server's own git settings (here: allow file submodules, as a test needs) are kept.
+  const saved = { count: process.env.GIT_CONFIG_COUNT, key: process.env.GIT_CONFIG_KEY_0, value: process.env.GIT_CONFIG_VALUE_0 }
+  Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'protocol.file.allow', GIT_CONFIG_VALUE_0: 'always' })
+  try {
+    const dir = join(root, 'desk', 'works', 'w2')
+    expect(await checkoutRepository({ repo: 'acme/widgets', dir, branch: 'desk/w2', cloneBase: base })).toBe(true)
+    expect(await readFile(join(dir, 'vendor', 'lib', 'lib.js'), 'utf8')).toBe('export const x = 1\n')
+    await expect(readFile(join(dir, 'vendor', 'secret', 'lib.js'), 'utf8')).rejects.toThrow()
+  } finally {
+    for (const [name, value] of [['GIT_CONFIG_COUNT', saved.count], ['GIT_CONFIG_KEY_0', saved.key], ['GIT_CONFIG_VALUE_0', saved.value]] as const) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+  // Without leave to fetch the submodule, the repository still comes.
+  const dir = join(root, 'desk', 'works', 'w3')
+  expect(await checkoutRepository({ repo: 'acme/widgets', dir, branch: 'desk/w3', cloneBase: base })).toBe(true)
+  expect(await readFile(join(dir, 'README.md'), 'utf8')).toBe('# widgets\n')
+})
+
 it('replaces a folder left without a clone', async () => {
   const { base, root } = await upstream()
   const dir = join(root, 'works', 'w3')
