@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import type { SessionEvent } from '@tnega/session'
+import { commandsStatus } from '../src/commands.js'
 import { keysFor, lastTurnError, unreachable } from '../src/index.js'
 import type { SourceRecord } from '@virga/desk'
 
@@ -22,4 +23,15 @@ it('needs the kind\'s key, and the app token only on Socket Mode', () => {
 it('counts loopback, private networks and .local as out of a platform\'s reach', () => {
   for (const url of [undefined, 'http://localhost:8765', 'http://127.0.0.1', 'http://10.0.0.5', 'http://192.168.1.2', 'http://172.20.0.1', 'http://box.local', 'http://[::1]:80', 'not a url']) expect(unreachable(url)).toBe(true)
   for (const url of ['https://tnega.example.com', 'http://172.32.0.1', 'https://8.8.8.8']) expect(unreachable(url)).toBe(false)
+})
+
+it('says Works run commands in boxes without probing, and asks the sandbox once otherwise', async () => {
+  let probes = 0
+  const probe = async () => { probes += 1; return { ok: false, detail: 'bubblewrap cannot make a user namespace' } }
+  expect(await commandsStatus(name => name === 'TNEGA_MACHINE' ? 'gvisor' : undefined, probe)()).toEqual({ ok: true, detail: 'in a box per thread (gvisor)' })
+  expect(probes).toBe(0)
+  const local = commandsStatus(() => undefined, probe)
+  expect(await local()).toEqual({ ok: false, detail: 'bubblewrap cannot make a user namespace' })
+  await local()
+  expect(probes).toBe(1)
 })

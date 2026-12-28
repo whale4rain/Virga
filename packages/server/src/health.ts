@@ -14,6 +14,26 @@ export interface DeskCheck {
   fix?: string
   /** The Source it is about. */
   sourceId?: string
+  /**
+   * A fix the screen can offer as a button: `PUT /api/desk/sources/<sourceId>` with `{ config }`
+   * (switch a GitHub Source to polling). Absent, the fix is for whoever runs the server.
+   */
+  action?: { label: string; sourceId: string; config: Record<string, unknown> }
+}
+
+/** Whether a Work's thread can run commands (git, tests) on this server, and why not. */
+export interface CommandsStatus {
+  ok: boolean
+  /** How they run (`in boxes`, `in a bwrap sandbox`), or why they cannot. */
+  detail: string
+}
+
+/** How each kind gets by without webhooks, in the owner's words, and the change that does it. */
+const NO_WEBHOOK: Record<string, { fix: string; label?: string; config?: Record<string, unknown> }> = {
+  github: { fix: 'Switch this Source to polling: the Desk then reads the repository every 30 seconds itself.', label: 'Switch to polling', config: { connection: 'poll' } },
+  slack: { fix: 'Use Socket Mode for this Source (it needs the Slack app\'s App-Level token), so Slack needs no address to send to.' },
+  feishu: { fix: 'Use the long connection for this Source, so Feishu needs no address to send to.' },
+  lark: { fix: 'Use the long connection for this Source, so Lark needs no address to send to.' },
 }
 
 export interface DeskHealthInput {
@@ -25,6 +45,8 @@ export interface DeskHealthInput {
   publicUrl?: string
   /** The keys each Source kind needs. */
   keyFor(source: SourceRecord): string[]
+  /** Whether Works can run commands here; absent, nothing is said. */
+  commands?(): Promise<CommandsStatus>
   now?(): number
 }
 
@@ -82,8 +104,18 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
     // No turn yet, or the session is unreadable: nothing to say about the model.
   }
   checks.push(modelError
-    ? { id: 'model', ok: false, title: 'The Desk could not reach its model', detail: modelError, fix: 'Check the server\'s model key and base URL (server.env), then reassess the request.' }
+    ? { id: 'model', ok: false, title: 'The Desk could not reach its model', detail: modelError, fix: 'Whoever runs this server needs to check its model key; then ask the Desk again.' }
     : { id: 'model', ok: true, title: 'The model answers' })
+
+  if (input.commands) {
+    const commands = await input.commands()
+    checks.push(commands.ok
+      ? { id: 'commands', ok: true, title: 'Works can run commands', detail: commands.detail }
+      : {
+        id: 'commands', ok: false, title: 'Works cannot run commands on this server, so they can answer but not change code or open pull requests',
+        detail: commands.detail, fix: 'Whoever runs this server can turn on boxes, or a sandbox the machine supports; until then, ask for answers rather than changes.',
+      })
+  }
 
   const sources = (await desk.sources(deskId)).filter(source => source.enabled)
   if (sources.length === 0) checks.push({ id: 'sources', ok: false, title: 'No Source yet', fix: 'Add a GitHub repository (or Slack, mail) on the Sources page.' })
@@ -95,10 +127,12 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
       : { id: `key:${source.id}`, ok: true, sourceId: source.id, title: `${source.name} can reply` })
     const listens = ctx.get('sources', false)?.kind(source.kind)?.listens?.(source.config) ?? false
     if (source.hookId && !listens && unreachable(input.publicUrl)) {
+      const way = NO_WEBHOOK[source.kind]
       checks.push({
-        id: `reach:${source.id}`, ok: false, sourceId: source.id, title: `${source.name} cannot reach this server`,
-        detail: input.publicUrl ? `${input.publicUrl} is not public` : 'the server has no public URL',
-        fix: 'Set TNEGA_PUBLIC_URL to an address the platform can reach, or use a connection that needs none (polling, Socket Mode, long connection).',
+        id: `reach:${source.id}`, ok: false, sourceId: source.id, title: `${source.name} cannot send anything to this server`,
+        detail: input.publicUrl ? `this server's address, ${input.publicUrl}, is not reachable from the internet` : 'this server has no address on the internet',
+        fix: way?.fix ?? 'Whoever runs this server can give it a public address.',
+        ...(way?.label && way.config ? { action: { label: way.label, sourceId: source.id, config: way.config } } : {}),
       })
     }
   }

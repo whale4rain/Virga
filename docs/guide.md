@@ -190,3 +190,51 @@ public URL: each Source is held once in the cluster, like Socket Mode.
   tnega: it reaches a Work only through an admission row in Rules and a
   written rule. tnega never changes the calendar.
 
+
+## Upgrades, backups and restores
+
+A Virga server keeps its state in these places (defaults shown):
+
+- the Postgres database: Desks, Works, sessions, accounts, sealed secrets;
+- `~/.tnega/server/server.env`: `DATABASE_URL`, and `TNEGA_MASTER_KEY`, which
+  unseals every saved secret (and `tls/` beside it on a gateway setup);
+- the members folder (`TNEGA_MEMBERS_ROOT`, default `~/.tnega/server/members`):
+  each person's Desk folder and workspaces;
+- the rest of `~/.tnega` (`TNEGA_HOME`): image blobs the sessions point at
+  (`blobs/`) and the boards of projects outside the members folder
+  (`workspaces/`);
+- the model settings, `~/.config/tnega/config.json`, if you made one.
+
+Back up all of them, the database first:
+
+```sh
+. ~/.tnega/server/server.env                          # for DATABASE_URL
+pg_dump -Fc "$DATABASE_URL" -f virga-$(date +%F).dump
+tar czf tnega-home-$(date +%F).tgz -C ~ .tnega .config/tnega   # keep it private
+```
+
+The archive holds `server.env`: without it the dump's saved keys cannot be
+read, so keep the two together, and keep them private. A members folder
+outside `~/.tnega` goes in the archive too.
+
+To restore, stop the server, make an empty database and load the dump, unpack
+the archive in your home folder, and start:
+
+```sh
+createdb virga && pg_restore --no-owner -d virga virga-2026-12-28.dump
+tar xzf tnega-home-2026-12-28.tgz -C ~
+pnpm virga doctor && pnpm virga server start
+```
+
+An upgrade is `git pull && git submodule update && pnpm install && pnpm build`,
+then a restart. On start the Desk brings its tables to the version the code
+expects (`desk_schema`), in one transaction, while other servers on the same
+database wait. `pnpm virga doctor` says beforehand which version the database
+is at and where it will move. A database that a newer Virga already moved on
+is refused rather than misread: run the newer Virga, or restore the backup
+taken before it. Take a backup before every upgrade.
+
+A server stopped at any moment (even `kill -9`) loses no work: every Desk
+write is one transaction, and what it asks of Projects and platforms waits in
+the effects queue until a server has done it. After a restart, a running
+Work's thread picks up where it was, and a reply that was owed is posted.

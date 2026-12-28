@@ -16,7 +16,7 @@ import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
-import { deskHealth, type DeskCheck } from './health.js'
+import { deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
 
 /** How long a Desk's health answer is reused. */
 const HEALTH_CACHE_MS = 15_000
@@ -86,6 +86,8 @@ export interface DeskCapabilitySpec {
   forgetSecret?(workspace: string, name: string): Promise<boolean>
   /** The server's public URL (`TNEGA_PUBLIC_URL`): whether platforms can reach its webhooks. */
   publicUrl?: string
+  /** Whether Works can run commands on this server, for the health list. */
+  commands?: () => Promise<CommandsStatus>
   /** Mail and calendar Sources may name hosts on the server's own network (`VIRGA_ALLOW_PRIVATE_HOSTS=1`). */
   allowPrivateHosts?: boolean
 }
@@ -219,6 +221,7 @@ export const deskCapability: Plugin = {
           secret: async (workspace: string, name: string) => name === GITHUB_TOKEN_SECRET ? await spec.githubToken(workspace) : await spec.secret?.(workspace, name),
           keyFor: keysFor,
           ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
+          ...(spec.commands ? { commands: spec.commands } : {}),
         })
         healthCache.set(deskId, { at: Date.now(), checks })
         void checks.catch(() => healthCache.delete(deskId))

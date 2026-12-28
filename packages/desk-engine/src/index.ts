@@ -1461,11 +1461,23 @@ class DeskEngine extends DeskService {
     })
   }
 
-  async setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord> {
+  async setSource(deskId: string, sourceId: string, patch: { enabled?: boolean; config?: Readonly<Record<string, unknown>> }): Promise<SourceRecord> {
     return await this.store.atomic(deskId, async tx => {
       const source = await tx.source(sourceId)
       if (!source) throw new DeskError(`no Source ${sourceId}`, 'DESK_NOT_FOUND')
-      const next: SourceRecord = { ...source, enabled: patch.enabled }
+      let config = source.config
+      if (patch.config) {
+        const kind = this.sourceKinds.kind(source.kind)
+        if (!kind) throw new DeskError(`no Source kind ${source.kind} is installed`, 'DESK_INVALID')
+        try {
+          config = kind.validate({ ...source.config, ...patch.config })
+        } catch (error) {
+          throw new DeskError(error instanceof Error ? error.message : String(error), 'DESK_INVALID', { cause: error })
+        }
+        // A Source is found by what it names (`owner/repo`): a change may tune it, not point it elsewhere.
+        if (kind.name(config) !== source.name) throw new DeskError('this change would make it another Source: add that one instead', 'DESK_INVALID')
+      }
+      const next: SourceRecord = { ...source, enabled: patch.enabled ?? source.enabled, config }
       await tx.putSource(next)
       return next
     })

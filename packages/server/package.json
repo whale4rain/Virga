@@ -9,10 +9,12 @@
   },
   "dependencies": {
     "@tnega/cli": "workspace:*",
+    "@tnega/config": "workspace:*",
     "@tnega/core": "workspace:*",
     "@tnega/host": "workspace:*",
     "@tnega/project": "workspace:*",
     "@tnega/runtime": "workspace:*",
+    "@tnega/sandbox-local": "workspace:*",
     "@tnega/session": "workspace:*",
     "@tnega/web-kit": "workspace:*",
     "@virga/desk": "workspace:*",
