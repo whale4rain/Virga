@@ -958,6 +958,7 @@ class DeskEngine extends DeskService {
       if (earlier) throw new DeskError(`already acknowledged ("${earlier.text}"); post nothing more until there is a result or a question`, 'DESK_INVALID')
       const topic = await tx.topic(work.origin.topicId)
       const queued = topic ? await this.queueReply(tx, work, topic, 'ack', text.trim()) : undefined
+      if (!queued && work.mandate.askedBy.sourceId === DESK_SOURCE) throw new DeskError('the owner asked for this Work in the Desk\'s conversation: there is nothing to acknowledge; report the result with work_report', 'DESK_INVALID')
       if (!queued) throw new DeskError('the Work’s Topic has no reply path', 'DESK_INVALID')
       return queued
     })
@@ -981,7 +982,18 @@ class DeskEngine extends DeskService {
       // After the report is written: naming a pull request that already closed ends the Work, which clears its ask.
       if (input.pr?.trim()) await this.followIn(tx, work, { ref: input.pr.trim(), opened: true })
       const topic = await tx.topic(work.origin.topicId)
-      if (input.reply?.trim() && topic) await this.queueReply(tx, work, topic, input.kind === 'ready' ? 'result' : 'answer', input.reply.trim())
+      const reply = input.reply?.trim()
+      const own = work.mandate.askedBy.sourceId === DESK_SOURCE
+      if (reply && own) {
+        // The owner asked in the Desk's conversation: the reply goes back there.
+        await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `own:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, text: reply } })
+      } else if (reply && topic) {
+        const purpose = input.kind === 'ready' ? 'result' : 'answer'
+        // One result per message from outside, as with acks: a second "done" only repeats the first.
+        const newest = Math.max(0, ...work.inputs.filter(entry => entry.kind === 'signal').map(entry => entry.at))
+        const repeated = purpose === 'result' && (await tx.outbox(work.id)).some(message => message.purpose === 'result' && message.status !== 'dropped' && message.queuedAt >= newest)
+        if (!repeated) await this.queueReply(tx, work, topic, purpose, reply)
+      }
       if (work.ended) {
         // Its pull request had already merged or closed: the Work ended when it was named.
       } else if (input.kind === 'dropped') {
@@ -992,8 +1004,9 @@ class DeskEngine extends DeskService {
         if (!own) await this.end(tx, work, { by: threadId, outcome: 'completed' })
       }
       // A question that went out with a reply is for the person who asked, not the owner.
-      const forOwner = input.kind === 'blocked' || input.kind === 'failed' || (work.ask !== undefined && !input.reply?.trim())
-      if (!work.ended && forOwner) await this.needsYou(tx, work, input.kind === 'failed' ? 'failed' : input.kind === 'blocked' ? 'is stuck' : 'has a question for you')
+      const forOwner = input.kind === 'blocked' || input.kind === 'failed' || (work.ask !== undefined && !reply)
+      // An own Work's reply already reached the owner.
+      if (!work.ended && forOwner && !(own && reply)) await this.needsYou(tx, work, input.kind === 'failed' ? 'failed' : input.kind === 'blocked' ? 'is stuck' : 'has a question for you')
       return await this.view(tx, work)
     })
     this.kick()

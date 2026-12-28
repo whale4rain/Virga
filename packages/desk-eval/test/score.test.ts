@@ -61,5 +61,5 @@ it('checks follow-ups and the owner\'s questions', async () => {
   if (!status || !research) throw new Error('owner asks missing')
   expect(ownerAskProblems({ ask: status, answer: 'Two Works ran.', tools: ['desk_read'], delegated: false })).toEqual([])
   expect(ownerAskProblems({ ask: status, answer: 'One Work is in you.review.', tools: ['desk_read'], delegated: false })).toHaveLength(1)
-  expect(ownerAskProblems({ ask: research, answer: "I can't: I have no browser or shell.", tools: [], delegated: false })).toEqual(['did not start a thread for it', 'says it cannot'])
+  expect(ownerAskProblems({ ask: research, answer: "I can't: I have no browser or shell.", tools: [], delegated: false })).toEqual(['did not start a Work for it', 'says it cannot'])
 })

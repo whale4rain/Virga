@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
 import type { EffectService } from '@tnega/effects'
-import { ackOfNewest, DESK_EFFECTS, quotedField, workMarker, type WorkView } from '@virga/desk'
+import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, quotedField, workMarker, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
 import { sessionTotals } from '@tnega/project-host'
 import type { SessionEvent } from '@tnega/session'
@@ -170,6 +170,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
   // The asker's display name is their own words: quoted on one line, like the title the Desk gave the Work.
   const asker = quotedField(mandate.askedBy.actor.name ?? mandate.askedBy.actor.id)
   const origin = context.origin
+  const own = mandate.askedBy.sourceId === DESK_SOURCE
   const repo = origin?.kind === 'github' ? githubRepo(origin.url) : undefined
   return [
     `${workMarker(work.id)} ${quotedField(work.title)}`,
@@ -186,7 +187,9 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
     ...inputs.map(input => input.text),
     '',
     'How to run this Work:',
-    context.acked
+    own
+      ? '- The Desk\'s owner asked for this in the Desk\'s conversation: post no work_ack; the reply in your work_report goes back to them there.'
+      : context.acked
       ? `- An acknowledgement was already posted where it was asked (${quotedField(context.acked)}). Do not post another one.`
       : '- If the work will take more than a few minutes, post one short acknowledgement with work_ack first: what you will look at, in a few words, promising no outcome.',
     '- Do the work, then call work_report once with kind "ready" and the reply. If you need an answer before you can go on, call it with kind "waiting" and one concrete question. If you cannot do it (no access, out of the mandate, not possible), call it with kind "blocked" or "dropped" and a reply that says so plainly and what would make it possible.',
@@ -198,7 +201,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
     '- Keep your context small: read the files the work needs, not whole API listings or trees, and stop exploring once you can act.',
     '- To investigate, work from the code and what the person said. Look something up on the web only for one specific fact, a few lookups at most; do not try to reproduce it with programs you would have to find or install outside your workspace. Then report what you found and say plainly what you could not confirm.',
     '- If a later message asks for something beyond the mandate, hand it back with signal_hand_back instead of doing it, and post nothing for it (no work_ack): the Desk decides it on its own.',
-    '- Replies leave only through these tools; nothing you write elsewhere reaches the person who asked. Publish an artifact only when the result is a long deliverable the reply links to.',
+    '- Replies leave only through these tools: never comment on an issue or pull request yourself (no gh issue comment, gh pr comment or review), since the Desk posts your work_report reply. Nothing you write elsewhere reaches the person who asked. Publish an artifact only when the result is a long deliverable the reply links to.',
   ].join('\n')
 }
 

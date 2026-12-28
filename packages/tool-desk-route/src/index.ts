@@ -13,7 +13,10 @@ import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
  * tools. It registers them only in a Desk.
  */
 
-export const DESK_ROUTE_TOOLS = ['desk_read', 'work_route', 'work_note', 'desk_remember'] as const
+export const DESK_ROUTE_TOOLS = ['desk_read', 'work_route', 'work_start', 'work_note', 'desk_remember'] as const
+
+/** Project tools the Desk's coordinator does without: the person's own asks become Works (work_start), with a budget and a page. */
+export const DESK_COORDINATOR_HIDDEN: readonly string[] = ['spawn_thread']
 
 /** The part of a Project host's extension target this package reads. */
 export interface DeskProjectTarget {
@@ -160,7 +163,7 @@ When the person asks what you do, speak about their Desk, not about projects or 
 
 Reports from Work threads never start a turn: the Desk records each Work's result on its page and itself tells the person when a Work needs them. The general rules about the last report, re-briefing failed threads and answering a thread's questions apply only to threads the person started; failures, questions and results held from Work threads are the Desk's, so do not settle, forward or recap them. A Work thread's approval request does wake you: decide it with decide_thread_approval, allowing what its Mandate needs and refusing the rest. When the person asks, read Works with desk_read; never post a roundup of finished Works.
 
-With the person: answer what came in, what is running and what needs them from desk_read, in a sentence or two that link the Works' threads; put the key words in bold. Anything else they ask that needs looking something up, reading code or the web, or doing something goes to a thread with spawn_thread, as in any project: you have no web or shell tools, threads do, so never answer that you cannot. Pass what they say about a running Work on with work_note. When they tell you how someone works or what they prefer, keep it with desk_remember on one of that person's signals.`
+With the person: answer what came in, what is running and what needs them from desk_read, in a sentence or two that link the Works' threads; put the key words in bold. Anything else they ask that needs looking something up, reading code or the web, or doing something becomes a Work with work_start: a short title, a scope that says what done means, and their words as they wrote them. It runs on its own thread with a budget, and its result comes back to them here. You have no web or shell tools, Works do, so never answer that you cannot. After work_start, end your turn with one short line such as "I've started on that." Pass what they say about a running Work on with work_note. When they tell you how someone works or what they prefer, keep it with desk_remember on one of that person's signals.`
 
 /**
  * The extension: `new ProjectHost({ …, extensions: [deskRouteTools(() => ctx.get('desk'))] })`.
@@ -174,6 +177,7 @@ export function deskRouteTools(deskOf: () => DeskService) {
     // Deciding a Desk candidate is the whole answer: the closing words stay out of your conversation.
     settles: (call: { name: string }, input: { kind: string }) => call.name === 'work_route' && input.kind === 'signal',
     instructions: (record: { kind?: string }) => record.kind === 'desk' ? { coordinator: DESK_COORDINATOR_INSTRUCTIONS } : undefined,
+    hiddenTools: (record: { kind?: string }, thread: { parentId?: string }) => record.kind === 'desk' && thread.parentId === undefined ? DESK_COORDINATOR_HIDDEN : undefined,
     apply(ctx: Context, project: DeskProjectTarget): void {
       if (project.record.kind !== 'desk') return
       const deskId = project.record.id
@@ -270,6 +274,35 @@ export function deskRouteTools(deskOf: () => DeskService) {
           if (typeof value.text !== 'string' || !value.text.trim()) throw new ToolInputError('text must not be empty')
           const note = await desk.remember(deskId, { subject: `signal:${signalId}`, text: value.text, by: 'coordinator' })
           return `Kept: ${note.text}`
+        },
+      })
+      tools.register({
+        approval: deskOnly,
+        schema: {
+          name: 'work_start',
+          description: 'Start a Work for something the person who owns this Desk asked you, in this conversation, to look up or do. It runs on its own thread within the Policy\'s budget, and its result comes back here. Not for requests from outside: those come as signals and are decided with work_route.',
+          parameters: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', minLength: 1, description: 'A short title for the Work, in plain words.' },
+              scope: { type: 'string', minLength: 1, description: 'What to do and what done means, no wider than what they asked.' },
+              ask: { type: 'string', minLength: 1, description: 'Their message, as they wrote it.' },
+            },
+            required: ['title', 'scope', 'ask'],
+            additionalProperties: false,
+          },
+        },
+        async execute(input) {
+          const value = record(input)
+          const field = (name: string): string => {
+            const text = value[name]
+            if (typeof text !== 'string' || !text.trim()) throw new ToolInputError(`${name} must not be empty`)
+            return text
+          }
+          const owner = (await desk.desk(deskId))?.owner
+          if (!owner) throw new ToolInputError('this Desk has no owner')
+          const view = await desk.startOwnWork(deskId, { title: field('title'), scope: field('scope'), text: field('ask'), by: owner })
+          return `Started work ${view.work.id} (${STAGE_WORDS[view.stage]}). Its result comes back to the person here; end your turn with one short line.`
         },
       })
       tools.register({

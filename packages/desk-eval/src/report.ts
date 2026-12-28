@@ -24,7 +24,7 @@ export function followUpProblems(entry: FollowUpRun): string[] {
 /** An owner's question passed when it was answered, or delegated, as expected; never with "I can't". */
 export function ownerAskProblems(entry: OwnerAskRun): string[] {
   const problems: string[] = []
-  if (entry.ask.expect === 'delegates' && !entry.delegated) problems.push('did not start a thread for it')
+  if (entry.ask.expect === 'delegates' && !entry.delegated) problems.push('did not start a Work for it')
   if (entry.ask.expect === 'answers' && entry.delegated) problems.push('started a thread for a question it could answer')
   if (entry.ask.expect === 'answers' && !entry.answer) problems.push('no answer')
   for (const pattern of entry.ask.mustNot ?? []) if (entry.answer && pattern.test(entry.answer)) problems.push(`answer uses ${pattern}`)

@@ -404,7 +404,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
         const after = timeline.slice(timeline.findIndex(envelope => envelope.messageId === sent.messageId) + 1)
         const answer = after.filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text).join('\n\n') || undefined
         const tools = calls.slice(from).filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls.map(entry => entry.name))
-        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated: tools.includes('spawn_thread') })
+        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated: tools.includes('work_start') })
       }
     }
 
