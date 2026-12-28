@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { HttpError } from '@tnega/web-kit'
+import { GITHUB_TOKEN_SECRET } from '@tnega/runtime'
 import type { Context, Plugin } from '@tnega/core'
 import { deskRole, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
@@ -22,6 +23,8 @@ import { workTools } from '@virga/tool-work'
 export type DeskExtraSource = 'slack' | 'feishu' | 'lark' | 'mail' | 'calendar'
 
 /** The secrets in a Desk folder that its Sources write with. */
+/** The token GitHub replies are written with: tnega's own name, the one its threads push with. */
+export { GITHUB_TOKEN_SECRET }
 export const SLACK_BOT_TOKEN_SECRET = 'SLACK_BOT_TOKEN'
 /** Slack's app-level token (`xapp-…`), for a Source on Socket Mode. */
 export const SLACK_APP_TOKEN_SECRET = 'SLACK_APP_TOKEN'
@@ -74,7 +77,20 @@ export interface DeskCapabilitySpec {
   extraSources?: readonly DeskExtraSource[]
   /** A secret remembered in a Desk folder: the Slack bot token, the Feishu App Secret. */
   secret?(workspace: string, name: string): Promise<string | undefined>
+  /** Remembers a key the owner typed on the Desk screen in the Desk's folder; absent, keys are set elsewhere only. */
+  rememberSecret?(workspace: string, name: string, value: string): Promise<void>
+  forgetSecret?(workspace: string, name: string): Promise<boolean>
 }
+
+/** The keys a Desk's Sources write or listen with, and the Source kinds each is for. */
+export const DESK_KEYS: ReadonlyArray<{ name: string; kinds: readonly string[]; title: string }> = [
+  { name: GITHUB_TOKEN_SECRET, kinds: ['github'], title: 'GitHub token: replies on issues and pull requests' },
+  { name: SLACK_BOT_TOKEN_SECRET, kinds: ['slack'], title: 'Slack bot token (xoxb-…): replies in threads' },
+  { name: SLACK_APP_TOKEN_SECRET, kinds: ['slack'], title: 'Slack app-level token (xapp-…): Socket Mode only' },
+  { name: FEISHU_APP_SECRET, kinds: ['feishu'], title: 'Feishu / Lark App Secret' },
+  { name: MAIL_PASSWORD_SECRET, kinds: ['mail'], title: 'Mail app password (IMAP)' },
+  { name: CALDAV_PASSWORD_SECRET, kinds: ['calendar'], title: 'Calendar app password (CalDAV)' },
+]
 
 /**
  * The super-agent Desk on a server (docs/plans/super-agent-backend.md, SA0 +
@@ -174,8 +190,46 @@ export const deskCapability: Plugin = {
         return out
       },
       ...(spec.findAccount ? { findAccount: spec.findAccount } : {}),
+      ...(spec.rememberSecret && spec.forgetSecret && spec.secret ? { keys: deskKeys(ctx, spec.secret, spec.rememberSecret, spec.forgetSecret) } : {}),
     })
   },
+}
+
+/** The keys `GET`/`PUT`/`DELETE /api/desk/keys` show and keep, in the Desk's folder, for the kinds this server has. */
+function deskKeys(
+  ctx: Context,
+  read: (workspace: string, name: string) => Promise<string | undefined>,
+  remember: (workspace: string, name: string, value: string) => Promise<void>,
+  forget: (workspace: string, name: string) => Promise<boolean>,
+) {
+  const folder = async (deskId: string): Promise<string> => {
+    const record = await ctx.get('desk').desk(deskId)
+    if (!record) throw new HttpError(404, 'no such Desk')
+    return record.workspace
+  }
+  const offered = () => {
+    const kinds = new Set((ctx.get('sources', false)?.kinds() ?? []).map(kind => kind.kind))
+    return DESK_KEYS.filter(key => key.kinds.some(kind => kinds.has(kind)))
+  }
+  const known = (name: string) => {
+    const key = offered().find(entry => entry.name === name)
+    if (!key) throw new HttpError(404, `${name} is not a key this server's Sources use`)
+    return key
+  }
+  return {
+    async list(deskId: string) {
+      const workspace = await folder(deskId)
+      return await Promise.all(offered().map(async key => ({ name: key.name, title: key.title, kinds: [...key.kinds], saved: Boolean(await read(workspace, key.name)) })))
+    },
+    async set(deskId: string, name: string, value: string) {
+      known(name)
+      await remember(await folder(deskId), name, value)
+    },
+    async forget(deskId: string, name: string) {
+      known(name)
+      return await forget(await folder(deskId), name)
+    },
+  }
 }
 
 /**

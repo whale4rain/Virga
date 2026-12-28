@@ -449,7 +449,7 @@ it('keeps the expiry count across a Policy save, and a save that changes nothing
 })
 
 it('keeps a reply behind an earlier one that failed, and drops one a locked issue cannot take', async () => {
-  const { engine, github, hook, settle } = await desk()
+  const { engine, github, hook, asked, settle } = await desk()
   await hook({ repo: REPO, number: 10, login: 'alice', body: '@tnega-bot go' })
   await settle()
   const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
@@ -470,6 +470,31 @@ it('keeps a reply behind an earlier one that failed, and drops one a locked issu
   await settle()
   const third = (await engine.outbox('desk-1')).find(message => message.text === 'third')
   expect(third).toMatchObject({ status: 'dropped', dropped: { reason: 'conversation locked' } })
+  // The Work's page shows each reply's fate, and the owner hears of the dropped one once.
+  const workId = third?.workId ?? ''
+  const detail = await engine.workDetail('desk-1', workId)
+  expect(detail?.replies.map(reply => [reply.text, reply.state, reply.tries])).toEqual([['first', 'sent', 2], ['second', 'sent', 1], ['third', 'dropped', 0]])
+  expect(detail?.replies[2]?.error).toBe('conversation locked')
+  const told = ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text)
+  expect(told).toEqual([expect.stringMatching(/^A reply from "Go" to github acme\/widgets was given up: conversation locked\./)])
+})
+
+it('shows a reply that keeps failing and tells the owner once', async () => {
+  const { engine, github, hook, asked, settle } = await desk()
+  await hook({ repo: REPO, number: 11, login: 'alice', body: '@tnega-bot go' })
+  await settle()
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  github.failNext.push(401, 401, 401, 401)
+  await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Go', scope: 'Go.', ack: 'first' }])
+  for (let i = 0; i < 4; i += 1) {
+    await settle()
+    clock += 60_000
+  }
+  const [message] = await engine.outbox('desk-1')
+  expect(message?.failures).toBeGreaterThanOrEqual(3)
+  const detail = await engine.workDetail('desk-1', message?.workId ?? '')
+  expect(detail?.replies[0]).toMatchObject({ state: 'failing', error: expect.any(String) })
+  expect(ofKind(asked, DESK_EFFECTS.notify)).toHaveLength(1)
 })
 
 it('refuses a Source the Desk already has, and a kind that is not installed', async () => {
@@ -939,7 +964,10 @@ it('stops a Work past its budget and asks; running it again starts a fresh budge
   const stopped = await engine.work('desk-1', workId)
   expect(stopped?.work.latestReport).toMatchObject({ kind: 'blocked', text: expect.stringMatching(/12,000 tokens of its 10,000/) })
   expect(stopped?.assignment).toMatchObject({ status: 'ended' })
+  expect(stopped?.stage).toBe('you.answer')
   expect(ofKind(asked, DESK_EFFECTS.halt)).toHaveLength(1)
+  // The person raises the budget in Rules: the next run gets it, an open Work included.
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { budget: { tokens: 50_000, minutes: 5 } } }, { by: 'acct-alice' })
   // Spending on an ended Assignment does nothing.
   expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 99_000, minutes: 2 })).toBe(false)
   await engine.retry('desk-1', workId, 'acct-alice')
@@ -947,6 +975,8 @@ it('stops a Work past its budget and asks; running it again starts a fresh budge
   const again = await engine.work('desk-1', workId)
   expect(again?.assignment?.status).toBe('running')
   expect(again?.work.spent).toBeUndefined()
+  expect(again?.work.ask).toBeUndefined()
+  expect(again?.work.mandate.budget).toEqual({ tokens: 50_000, minutes: 5 })
   // The old run's meter reading does not land on the new run.
   expect(await engine.spend('desk-1', workId, assignmentId, { tokens: 99_000, minutes: 2 })).toBe(false)
   expect((await engine.work('desk-1', workId))?.assignment?.status).toBe('running')

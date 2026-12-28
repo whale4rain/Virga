@@ -124,6 +124,28 @@ export interface DeskTopicView {
 export interface DeskWorkDetail extends DeskWorkView {
   origin?: { actor: DeskActor; text: string; url?: string; at: number }
   topics: DeskTopicView[]
+  /** The Work's replies, oldest first; absent from servers before this field. */
+  replies?: DeskReply[]
+}
+
+/** A reply and whether it reached the platform: `failing` is still tried but failed 3 times or more; `dropped` was given up. */
+export interface DeskReply {
+  id: string
+  topicId: string
+  purpose: 'ack' | 'answer' | 'result' | 'ask'
+  text: string
+  state: 'sent' | 'pending' | 'failing' | 'dropped'
+  tries: number
+  error?: string
+  queuedAt: number
+}
+
+/** A key a Source writes or listens with (`GET /api/desk/keys`): whether it is saved, never its value. */
+export interface DeskKey {
+  name: string
+  title: string
+  kinds: string[]
+  saved: boolean
 }
 
 export interface DeskSource {

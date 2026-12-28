@@ -13,11 +13,25 @@ pnpm install && pnpm build          # the Desk screen, served at /virga/
 pnpm virga server start             # was: tnega server start with TNEGA_DESK=on
 ```
 
+`pnpm build` builds tnega's own app (sign-in, the owner's invite link,
+sessions at `/`) and the Desk screen (`/virga/`). A model key alone is
+enough: with only `DEEPSEEK_API_KEY` set, turns go to DeepSeek's API. Behind
+an HTTPS proxy, Node's `fetch` uses it only with `NODE_USE_ENV_PROXY=1`.
+
 `VIRGA=off` in `server.env` (or the environment) leaves the Desk out. The
 old `TNEGA_DESK=off` still counts. A systemd unit that ran
 `tnega server start` now runs `pnpm --dir <Virga> virga server start`.
 `virga server deploy` is not offered yet: tnega's Docker image runs tnega
 alone, without the Desk.
+
+`VIRGA_GITHUB_API` points the GitHub Source at GitHub Enterprise
+(`https://ghe.example.com/api/v3`; plain http only on localhost, for a mock).
+
+The keys Sources write with (`GITHUB_TOKEN`, `SLACK_BOT_TOKEN`, …) live in the
+owner's folder secrets. The owner can type them on the Desk screen:
+`GET /api/desk/keys` lists the keys this server's Sources use and whether each
+is saved (never a value), `PUT /api/desk/keys/<NAME>` with `{"value": "…"}`
+keeps one, `DELETE` forgets it.
 
 Each person then has a Desk at `/virga/` (the Desk screen) and `GET /api/desk`. `POST /api/desk/sources` with
 `{"kind": "github", "config": {"repo": "owner/name", "account": "<bot login>"}}`

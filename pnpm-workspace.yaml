@@ -34,6 +34,8 @@ packages:
   - tnega/packages/web/*
   - tnega/packages/reply/*
   - tnega/packages/voice/*
+  # tnega's own app: sign-in, invites and sessions at the server's root.
+  - tnega/apps/web
 
 onlyBuiltDependencies:
   - esbuild
