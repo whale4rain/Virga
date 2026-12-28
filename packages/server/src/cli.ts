@@ -8,7 +8,8 @@ Usage: virga server <command>
 The \`tnega server\` commands init, start, user, invite and pair work here with
 the same settings (server.env); \`start\` also mounts the Desk. \`deploy\` is
 not offered: its image runs tnega alone. See docs/guide.md.
-Settings it reads: VIRGA=off, VIRGA_SOURCES=slack,feishu|lark,mail,calendar.
+Settings it reads: VIRGA=off, VIRGA_SOURCES=slack,feishu|lark,mail,calendar,
+VIRGA_GITHUB_API (GitHub Enterprise's REST API).
 `
 
 /** `virga server …`: tnega's server command, with the Desk mounted on \`start\`. */

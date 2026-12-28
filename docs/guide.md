@@ -19,6 +19,15 @@ old `TNEGA_DESK=off` still counts. A systemd unit that ran
 `virga server deploy` is not offered yet: tnega's Docker image runs tnega
 alone, without the Desk.
 
+`VIRGA_GITHUB_API` points the GitHub Source at GitHub Enterprise
+(`https://ghe.example.com/api/v3`; plain http only on localhost, for a mock).
+
+The keys Sources write with (`GITHUB_TOKEN`, `SLACK_BOT_TOKEN`, …) live in the
+owner's folder secrets. The owner can type them on the Desk screen:
+`GET /api/desk/keys` lists the keys this server's Sources use and whether each
+is saved (never a value), `PUT /api/desk/keys/<NAME>` with `{"value": "…"}`
+keeps one, `DELETE` forgets it.
+
 Each person then has a Desk at `/virga/` (the Desk screen) and `GET /api/desk`. `POST /api/desk/sources` with
 `{"kind": "github", "config": {"repo": "owner/name", "account": "<bot login>"}}`
 answers with the webhook path and its secret, shown once: point a GitHub

@@ -3,9 +3,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@tnega/core'
 import type { ServerExtension, ServerExtensionHost } from '@tnega/host'
-import { GITHUB_TOKEN_SECRET } from '@tnega/runtime'
 import type { SqlClient } from '@virga/desk-store-pg'
-import { deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
+import { GITHUB_TOKEN_SECRET, deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
 import { virgaWeb } from './web.js'
 
 export * from './capability.js'
@@ -28,6 +27,24 @@ export interface VirgaOptions {
   passMs?: number
   /** A database client the caller owns, instead of the server's Postgres (PGlite in tests). */
   sql?: SqlClient
+}
+
+/**
+ * `VIRGA_GITHUB_API`: GitHub Enterprise's REST API (`https://ghe.example.com/api/v3`).
+ * The Desk's GitHub token goes there, so it must be https, or http on this machine (a local mock).
+ */
+export function githubApiFrom(value: string | undefined): string | undefined {
+  const raw = value?.trim()
+  if (!raw) return undefined
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new TypeError(`VIRGA_GITHUB_API: ${raw} is not a URL`)
+  }
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]'
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new TypeError('VIRGA_GITHUB_API must be https (http only on localhost)')
+  return url.toString().replace(/\/+$/u, '')
 }
 
 /** Why a server cannot have the Desk, or nothing when it can. */
@@ -53,12 +70,13 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         console.warn(`[virga] the Desk is off: ${missing}`)
         return
       }
+      const githubApiBase = options.githubApiBase ?? githubApiFrom(host.setting('VIRGA_GITHUB_API'))
       const extraSources = deskSourcesFrom(host.setting('VIRGA_SOURCES') ?? host.setting('TNEGA_DESK_SOURCES'))
       // Before the engine starts: a Desk effect from before a restart may make a Project host at once.
       ctx.fiber.effect(() => host.addProjectExtensions(deskProjectExtensions(() => ctx.get('desk'))), 'desk project tools')
       const spec: DeskCapabilitySpec = {
         ...(options.sql ? { sql: options.sql } : host.databaseUrl ? { url: host.databaseUrl } : {}),
-        ...(options.githubApiBase ? { githubApiBase: options.githubApiBase } : {}),
+        ...(githubApiBase ? { githubApiBase } : {}),
         ...(options.passMs !== undefined ? { passMs: options.passMs } : {}),
         host: (workspace: string) => host.projectHost(workspace),
         owner: req => {
@@ -71,6 +89,8 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         },
         githubToken: (workspace: string) => host.secret(workspace, GITHUB_TOKEN_SECRET),
         secret: (workspace: string, name: string) => host.secret(workspace, name),
+        rememberSecret: (workspace: string, name: string, value: string) => host.rememberSecret(workspace, name, value),
+        forgetSecret: (workspace: string, name: string) => host.forgetSecret(workspace, name),
         extraSources,
       }
       await ctx.plugin(deskCapability, spec)
