@@ -64,6 +64,7 @@ export function report(run: EvalRun): string {
   const lines = [
     `# Desk agent eval (${run.model})`,
     '',
+    ...(run.timedOut ? ['**The run stopped at its deadline: undecided cases and unfinished Works are not results.**', ''] : []),
     `${passed} of ${scores.length} cases passed; outcomes right in ${scores.filter(entry => entry.outcome).length}. Took ${run.seconds} s.`,
     `Coordinator: ${coordinator.calls} calls, ${coordinator.prompt.toLocaleString('en-US')} prompt and ${coordinator.completion.toLocaleString('en-US')} output tokens, ${coordinator.seconds} s in the model.`,
     `Work threads: ${thread.calls} calls, ${thread.prompt.toLocaleString('en-US')} prompt and ${thread.completion.toLocaleString('en-US')} output tokens, ${thread.seconds} s in the model.`,

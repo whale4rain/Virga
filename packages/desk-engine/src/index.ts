@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import {
+  ackOfNewest,
   limitsOf,
   DESK_EFFECTS,
   DeskError,
@@ -751,7 +752,10 @@ class DeskEngine extends DeskService {
   }
 
   private async addInput(tx: DeskTx, work: Work, input: { kind: 'signal' | 'note' | 'notice'; signalId?: string; text: string }): Promise<void> {
-    const entry = { id: randomUUID(), kind: input.kind, text: input.text, at: this.now(), ...(input.signalId ? { signalId: input.signalId } : {}) }
+    // A message from outside is stamped after every ack of its Work (their queue times can run a
+    // little ahead of the clock), so none of them counts as its acknowledgement.
+    const acked = input.kind === 'signal' ? (await tx.outbox(work.id)).filter(message => message.purpose === 'ack').map(message => message.queuedAt + 1) : []
+    const entry = { id: randomUUID(), kind: input.kind, text: input.text, at: Math.max(this.now(), ...acked), ...(input.signalId ? { signalId: input.signalId } : {}) }
     work.inputs.push(entry)
     await tx.putWork(work)
     const latest = (await tx.assignmentsOf(work.id)).at(-1)
@@ -891,8 +895,7 @@ class DeskEngine extends DeskService {
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
       // One acknowledgement per message from outside: a second one (the coordinator's ack and
       // then the thread's) only repeats "on it" to the person who asked.
-      const newest = Math.max(0, ...work.inputs.filter(input => input.kind === 'signal').map(input => input.at))
-      const earlier = (await tx.outbox(work.id)).find(message => message.purpose === 'ack' && message.status !== 'dropped' && message.queuedAt >= newest)
+      const earlier = ackOfNewest(work, await tx.outbox(work.id))
       if (earlier) throw new DeskError(`already acknowledged ("${earlier.text}"); post nothing more until there is a result or a question`, 'DESK_INVALID')
       const topic = await tx.topic(work.origin.topicId)
       const queued = topic ? await this.queueReply(tx, work, topic, 'ack', text.trim()) : undefined

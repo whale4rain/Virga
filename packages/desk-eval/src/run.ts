@@ -1,6 +1,5 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
@@ -46,6 +45,8 @@ export interface ScenarioRun {
 
 export interface EvalRun {
   model: string
+  /** The run stopped at its deadline: undecided cases and unfinished Works are not results. */
+  timedOut: boolean
   startedAt: number
   seconds: number
   runs: ScenarioRun[]
@@ -95,7 +96,9 @@ async function fakeGithub(): Promise<{ apiBase: string; close(): Promise<void> }
     })
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
-  return { apiBase: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => new Promise<void>(done => server.close(() => done())) }
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('the stand-in GitHub did not bind a port')
+  return { apiBase: `http://127.0.0.1:${address.port}`, close: () => new Promise<void>(done => server.close(() => done())) }
 }
 
 export interface RunOptions {
@@ -121,10 +124,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
   const log = options.log ?? (() => undefined)
   const calls: CallRecord[] = []
   const llm = recording(options.llm, calls)
-  const db = new PGlite()
-  await db.waitReady
-  const github = await fakeGithub()
-  const workspace = await mkdtemp(join(tmpdir(), 'virga-eval-'))
+  const cleanups: Array<() => Promise<unknown>> = []
   const root = new Context()
   let host: ProjectHost | undefined
   const extensions = deskProjectExtensions(() => root.get('desk'))
@@ -136,7 +136,19 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     return host
   }
   const started = Date.now()
+  let workspace = ''
   try {
+    const db = new PGlite()
+    cleanups.push(() => db.close())
+    await db.waitReady
+    const github = await fakeGithub()
+    cleanups.push(() => github.close())
+    workspace = await mkdtemp(join(tmpdir(), 'virga-eval-'))
+    const folder = workspace
+    cleanups.push(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+    cleanups.push(() => rm(workspaceProjectStateRoot(folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+    cleanups.push(() => root.fiber.dispose())
+    cleanups.push(async () => { await host?.dispose() })
     await root.plugin(webServer)
     await root.plugin(effectsPg, { sql: db, intervalMs: 250 })
     await root.plugin(deskCapability, {
@@ -186,6 +198,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     log(`sent ${runs.length} signals; ${runs.filter(run => run.filtered).length} filtered by the Gate`)
 
     const deadline = Date.now() + (options.timeoutMs ?? 6 * 60_000)
+    let finished = false
     const decisionOf = async (run: ScenarioRun) => {
       if (!run.signalId) return
       const [works, forecasts] = await Promise.all([desk.works(project.id), desk.forecasts(project.id)])
@@ -204,17 +217,22 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       await desk.due()
       for (const run of runs) await decisionOf(run)
       const pending = await desk.candidates(project.id)
+      const waiting = new Set(pending.flatMap(candidate => candidate.signals.map(signal => signal.signalId)))
       const routed = new Set(calls.flatMap(call => call.toolCalls)
         .filter(call => call.name === 'work_route')
         .flatMap(call => decisionsIn(call.arguments)))
       for (const run of runs) {
-        if (run.signalId && routed.has(run.signalId) && !run.decision) run.decision = { outcome: routedOutcome(calls, run.signalId), reason: routedReason(calls, run.signalId) }
+        // A work_route call counts only once the Desk took it: the signal no longer waits.
+        if (run.signalId && routed.has(run.signalId) && !waiting.has(run.signalId) && !run.decision) run.decision = { outcome: routedOutcome(calls, run.signalId), reason: routedReason(calls, run.signalId) }
         if (run.signalId && run.decision && run.decideSeconds === undefined) run.decideSeconds = Math.round((Date.now() - (sentAt.get(run.signalId) ?? started)) / 1000)
       }
       const works = await desk.works(project.id)
       const open = runs.filter(run => run.decision?.outcome === 'accept').some(run => !settled(works.find(view => view.work.origin.signalIds.includes(run.signalId ?? ''))))
       const undecided = runs.filter(run => run.signalId && !run.decision).length
-      if (pending.length === 0 && undecided === 0 && !open) break
+      if (pending.length === 0 && undecided === 0 && !open) {
+        finished = true
+        break
+      }
       await new Promise(done => setTimeout(done, 1_000))
     }
     for (const run of runs) await decisionOf(run)
@@ -225,14 +243,10 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       if (!work) continue
       run.posted = outbox.filter(message => message.workId === work.work.id).map(message => ({ purpose: message.purpose, text: message.text }))
     }
-    return { model: options.model, startedAt: started, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
+    return { model: options.model, startedAt: started, timedOut: !finished, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
   } finally {
-    await host?.dispose()
-    await root.fiber.dispose()
-    await github.close()
-    await db.close()
-    await rm(workspaceProjectStateRoot(workspace), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
-    await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    // Last made, first undone; one failing step does not leave the rest behind.
+    for (const cleanup of cleanups.reverse()) await cleanup().catch((error: unknown) => log(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`))
   }
 }
 

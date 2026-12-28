@@ -160,14 +160,16 @@ it('acknowledges each message from outside once', async () => {
   await settle()
   // The coordinator acknowledged it: the thread's own ack would only say "on it" again.
   await expect(engine.ack('desk-1', 'thread-1', 'On it!')).rejects.toThrow(/already acknowledged \("Looking at the flaky test\."\)/)
-  // A new message on the conversation may be acknowledged, once.
-  clock += 1_000
+  // Replies queued in the same millisecond run their queue times ahead of the clock; a new
+  // message on the conversation in that same millisecond may still be acknowledged, once.
+  await engine.report('desk-1', 'thread-1', { kind: 'progress', text: 'p', reply: 'Found the timer.' })
+  await engine.report('desk-1', 'thread-1', { kind: 'progress', text: 'p', reply: 'Testing a fix.' })
   await hook({ repo: REPO, number: 21, login: 'alice', body: 'Also the Windows job, please.', id: 2102 })
   await settle()
   await engine.ack('desk-1', 'thread-1', 'Adding the Windows job.')
   await expect(engine.ack('desk-1', 'thread-1', 'And again.')).rejects.toThrow(/already acknowledged/)
   await settle()
-  expect(github.comments.map(comment => comment.body)).toEqual(['Looking at the flaky test.', 'Adding the Windows job.'])
+  expect(github.comments.map(comment => comment.body)).toEqual(['Looking at the flaky test.', 'Found the timer.', 'Testing a fix.', 'Adding the Windows job.'])
 })
 
 it('stores a redelivered webhook once and refuses bad signatures and unknown hooks', async () => {

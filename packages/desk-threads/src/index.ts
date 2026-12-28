@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
 import type { EffectService } from '@tnega/effects'
-import { DESK_EFFECTS, type WorkView } from '@virga/desk'
+import { ackOfNewest, DESK_EFFECTS, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
 import { sessionTotals } from '@tnega/project-host'
 import type { SessionEvent } from '@tnega/session'
@@ -276,7 +276,8 @@ class DeskThreads {
     const [detail, outbox, sourcesOf] = await Promise.all([desk.workDetail(deskId, workId), desk.outbox(deskId, workId), desk.sources(deskId)])
     const topic = detail?.topics.find(entry => entry.id === detail.work.origin.topicId)
     const kind = topic ? sourcesOf.find(source => source.id === topic.sourceId)?.kind : undefined
-    const acked = outbox.find(message => message.purpose === 'ack' && message.status !== 'dropped')?.text
+    // The same rule the engine keeps: an ack counts only for the newest message from outside.
+    const acked = detail ? ackOfNewest(detail.work, outbox)?.text : undefined
     return {
       ...(topic && kind ? { origin: { kind, ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}) } } : {}),
       ...(acked ? { acked } : {}),
