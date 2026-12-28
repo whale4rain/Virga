@@ -27,7 +27,7 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  * - `POST /api/desk/works/<id>/stop` (`{ reason? }`), `/retry`.
  * - `POST /api/desk/signals/<id>/reassess`: a Signal the Desk set aside goes to
  *   the coordinator again.
- * - `GET /api/desk/sources`, `PUT /api/desk/sources/<id>` (`{ enabled }`).
+ * - `GET /api/desk/sources`, `PUT /api/desk/sources/<id>` (`{ enabled }` and/or `{ config }`, laid over the current configuration).
  * - `GET /api/desk` also says the sender's `role` and the `desks` they can open
  *   (send `x-virga-desk: <id>` to open a shared one). `POST /api/desk/members`
  *   (`{ login }`, the owner) shares the Desk; `DELETE /api/desk/members/<accountId>`
@@ -493,8 +493,15 @@ export const deskRoutes = {
       const { id, action } = pathParts(url.pathname, SOURCES)
       if (action) throw new HttpError(404, 'not found')
       const body = await readJsonBody(req)
-      if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false')
-      sendJson(res, 200, { source: shown(await desk.setSource(deskId, id, { enabled: body.enabled })) })
+      if (body.enabled !== undefined && typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false')
+      const config = body.config
+      if (config !== undefined && (typeof config !== 'object' || config === null || Array.isArray(config))) throw new HttpError(400, 'config must be an object')
+      if (body.enabled === undefined && config === undefined) throw new HttpError(400, 'give enabled or config')
+      const patch = {
+        ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+        ...(config ? { config: Object.fromEntries(Object.entries(config)) } : {}),
+      }
+      sendJson(res, 200, { source: shown(await desk.setSource(deskId, id, patch)) })
     })
   },
 }

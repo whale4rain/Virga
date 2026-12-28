@@ -275,6 +275,9 @@ importers:
       '@tnega/runtime':
         specifier: workspace:*
         version: link:../../tnega/packages/runtime
+      '@tnega/sandbox-local':
+        specifier: workspace:*
+        version: link:../../tnega/packages/sandbox/sandbox-local
       '@tnega/session':
         specifier: workspace:*
         version: link:../../tnega/packages/session

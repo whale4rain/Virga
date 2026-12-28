@@ -878,7 +878,11 @@ export abstract class DeskService extends Service {
   abstract forecasts(deskId: string, options?: { since?: number; limit?: number }): Promise<{ forecasts: ForecastView[]; summary: ForecastSummary }>
   /** A person says whether a forecast was right. */
   abstract reviewForecast(deskId: string, decisionId: string, input: { right: boolean; by: string; note?: string }): Promise<Decision>
-  abstract setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord>
+  /**
+   * Turns a Source on or off, or changes its configuration: `config` is laid over the current
+   * one and checked by its kind (`{ connection: 'poll' }`); what it names stays the same.
+   */
+  abstract setSource(deskId: string, sourceId: string, patch: { enabled?: boolean; config?: Readonly<Record<string, unknown>> }): Promise<SourceRecord>
   abstract workDetail(deskId: string, workId: string): Promise<WorkDetail | undefined>
   /** Every open Work and the latest `ended` ended ones ({@link WORK_LIST_ENDED} by default), oldest first. */
   abstract works(deskId: string, options?: { ended?: number }): Promise<WorkView[]>
