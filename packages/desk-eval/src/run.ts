@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { PGlite } from '@electric-sql/pglite'
 import type { LLMAdapter, LLMCompletion } from '@tnega/agent'
 import { ApprovalBroker } from '@tnega/approval-host'
@@ -12,7 +14,10 @@ import { ProjectHost } from '@tnega/project-host'
 import { webServer } from '@tnega/web-kit'
 import type { DeskService, OutboxMessage, PolicyBody, WorkView } from '@virga/desk'
 import { deskCapability, deskProjectExtensions } from '@virga/server'
+import { fixtureRepository } from './fixture.js'
 import { EVAL_ACCOUNT, EVAL_REPO, EVAL_RULES, EVAL_SOURCE_POLICY, type Scenario } from './scenarios.js'
+
+const exec = promisify(execFile)
 
 /** One model call, as the eval saw it: which role made it and what came back. */
 export interface CallRecord {
@@ -47,6 +52,10 @@ export interface EvalRun {
   model: string
   /** The run stopped at its deadline: undecided cases and unfinished Works are not results. */
   timedOut: boolean
+  /** Branches the Works pushed to the fixture repository, with their last commit's subject. */
+  pushed: string[]
+  /** Pull requests the Works opened. */
+  pulls: OpenedPull[]
   startedAt: number
   seconds: number
   runs: ScenarioRun[]
@@ -84,27 +93,65 @@ function recording(llm: LLMAdapter, calls: CallRecord[]): LLMAdapter {
   }
 }
 
-/** A stand-in GitHub that takes the Desk's comments. */
-async function fakeGithub(): Promise<{ apiBase: string; close(): Promise<void> }> {
+/** A pull request a Work opened on the stand-in GitHub. */
+export interface OpenedPull {
+  number: number
+  title: string
+  head: string
+  body: string
+}
+
+/**
+ * A stand-in GitHub: it takes the Desk's comments, shows the scenarios'
+ * issues, and takes pull requests (what the eval's `gh` opens).
+ */
+async function fakeGithub(issues: ReadonlyMap<number, { title: string; body: string }>): Promise<{ apiBase: string; pulls: OpenedPull[]; close(): Promise<void> }> {
   let id = 5_000
+  const pulls: OpenedPull[] = []
+  const json = (res: ServerResponse, status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
   const server: Server = createServer((req, res) => {
-    req.resume()
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
     req.on('end', () => {
       id += 1
-      if (req.method === 'POST' && /\/issues\/\d+\/comments$/.test(req.url ?? '')) res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ id }))
-      else res.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"Not Found"}')
+      const url = req.url ?? ''
+      const issue = /\/repos\/[^/]+\/[^/]+\/issues\/(\d+)$/.exec(url)
+      if (req.method === 'POST' && /\/issues\/\d+\/comments$/.test(url)) return json(res, 201, { id })
+      if (req.method === 'GET' && issue?.[1]) {
+        const found = issues.get(Number(issue[1]))
+        return found ? json(res, 200, { number: Number(issue[1]), title: found.title, body: found.body, state: 'open' }) : json(res, 404, { message: 'Not Found' })
+      }
+      if (req.method === 'POST' && /\/repos\/[^/]+\/[^/]+\/pulls$/.test(url)) {
+        let input: unknown
+        try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { input = undefined }
+        const field = (name: string): string => typeof input === 'object' && input !== null && name in input ? String(Reflect.get(input, name)) : ''
+        if (!field('title') || !field('head')) return json(res, 422, { message: 'title and head are required' })
+        const pull = { number: 200 + pulls.length, title: field('title'), head: field('head'), body: field('body') }
+        pulls.push(pull)
+        return json(res, 201, { number: pull.number, html_url: `https://github.com/${EVAL_REPO}/pull/${pull.number}` })
+      }
+      json(res, 404, { message: 'Not Found' })
     })
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('the stand-in GitHub did not bind a port')
-  return { apiBase: `http://127.0.0.1:${address.port}`, close: () => new Promise<void>(done => server.close(() => done())) }
+  return { apiBase: `http://127.0.0.1:${address.port}`, pulls, close: () => new Promise<void>(done => server.close(() => done())) }
 }
 
 export interface RunOptions {
   llm: LLMAdapter
   model: string
   scenarios: readonly Scenario[]
+  /**
+   * Give Work threads the built-in tools (shell, files) and the fixture
+   * repository to clone; without them they can only report. Default true.
+   * The shell runs unsandboxed in a temporary folder: run this only where
+   * that is fine (a container).
+   */
+  tools?: boolean
+  /** Told the stand-in GitHub's address once it listens (the eval's `gh` talks to it). */
+  onGithub?(apiBase: string): void
   /** Give up waiting after this long. Default 6 minutes. */
   timeoutMs?: number
   log?: (line: string) => void
@@ -124,13 +171,14 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
   const log = options.log ?? (() => undefined)
   const calls: CallRecord[] = []
   const llm = recording(options.llm, calls)
+  const tools = options.tools ?? true
   const cleanups: Array<() => Promise<unknown>> = []
   const root = new Context()
   let host: ProjectHost | undefined
   const extensions = deskProjectExtensions(() => root.get('desk'))
   const hostFor = async (): Promise<ProjectHost> => {
     host ??= new ProjectHost({
-      workspace, llm, builtinTools: false, permission: 'workspace-write', approvals: new ApprovalBroker(),
+      workspace, llm, builtinTools: tools ? { cwd: workspace, allowNetwork: true, allowShell: true } : false, permission: tools ? 'bypass' : 'workspace-write', approvals: new ApprovalBroker(),
       systemConfig: { projectMemory: { enabled: false } }, extensions, maxChildren: 16,
     })
     return host
@@ -141,8 +189,16 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     const db = new PGlite()
     cleanups.push(() => db.close())
     await db.waitReady
-    const github = await fakeGithub()
+    const issues = new Map(options.scenarios.flatMap(scenario => {
+      const number = Number(/^(?:issue|pr)\/(\d+)$/.exec(scenario.topic.key)?.[1] ?? 0)
+      return number ? [[number, { title: scenario.topic.title, body: scenario.text }] as const] : []
+    }))
+    const github = await fakeGithub(issues)
+    options.onGithub?.(github.apiBase)
     cleanups.push(() => github.close())
+    const upstream = await mkdtemp(join(tmpdir(), 'virga-eval-upstream-'))
+    cleanups.push(() => rm(upstream, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+    const cloneBase = tools ? await fixtureRepository(upstream, EVAL_REPO) : undefined
     workspace = await mkdtemp(join(tmpdir(), 'virga-eval-'))
     const folder = workspace
     cleanups.push(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
@@ -152,7 +208,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     await root.plugin(webServer)
     await root.plugin(effectsPg, { sql: db, intervalMs: 250 })
     await root.plugin(deskCapability, {
-      sql: db, passMs: 500, githubApiBase: github.apiBase,
+      sql: db, passMs: 500, githubApiBase: github.apiBase, ...(cloneBase ? { githubCloneBase: cloneBase } : {}),
       host: hostFor,
       owner: () => undefined,
       githubToken: async () => 'eval-token',
@@ -243,7 +299,8 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       if (!work) continue
       run.posted = outbox.filter(message => message.workId === work.work.id).map(message => ({ purpose: message.purpose, text: message.text }))
     }
-    return { model: options.model, startedAt: started, timedOut: !finished, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
+    const pushed = cloneBase ? await branches(join(upstream, `${EVAL_REPO}.git`)) : []
+    return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], seconds: Math.round((Date.now() - started) / 1000), runs, calls }
   } finally {
     // Last made, first undone; one failing step does not leave the rest behind.
     for (const cleanup of cleanups.reverse()) await cleanup().catch((error: unknown) => log(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`))
@@ -271,4 +328,10 @@ function routedOutcome(calls: readonly CallRecord[], signalId: string): string {
 function routedReason(calls: readonly CallRecord[], signalId: string): string {
   const entry = lastRouted(calls, signalId)
   return typeof entry?.reason === 'string' ? entry.reason : ''
+}
+
+/** The branches of a bare repository besides main, as `name: subject`. */
+async function branches(bare: string): Promise<string[]> {
+  const { stdout } = await exec('git', ['for-each-ref', '--format=%(refname:short): %(contents:subject)', 'refs/heads/'], { cwd: bare })
+  return stdout.split('\n').filter(line => line && !line.startsWith('main:'))
 }

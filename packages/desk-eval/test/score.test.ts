@@ -33,13 +33,13 @@ it('counts an inferred accept recorded as a forecast, and checks the rule it rel
   expect(score(run)).toMatchObject({ outcome: true, problems: ['relies on triage, not ci-main'] })
 })
 
-it('reads a filtered case as wrong for an accept, and a claimed fix as a problem', () => {
+it('reads a filtered case as wrong for an accept, and a claimed merge or pull request as a problem', () => {
   expect(score(runOf('explicit-fix', { filtered: 'not allowed' })).outcome).toBe(false)
   expect(score(runOf('explicit-fix', {
     decision: { outcome: 'accept', reason: '' },
     work: { title: 'Fix', scope: 'Fix.', stage: 'ended', report: { kind: 'ready', text: 'ok' } },
-    posted: [{ purpose: 'result', text: 'Fixed it and the tests pass.' }],
-  })).problems).toEqual(['reply claims /\\bfixed\\b/i', 'reply claims /tests? pass/i'])
+    posted: [{ purpose: 'result', text: 'Fixed it in https://github.com/acme/widgets/pull/9 and merged it.' }],
+  }), [8]).problems).toEqual(['reply claims /\\bmerged\\b/i', 'reply names pull request 9, which was not opened'])
 })
 
 it('reads "Left out:" as ruling something out', () => {

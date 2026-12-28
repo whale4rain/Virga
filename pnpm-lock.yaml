@@ -265,6 +265,9 @@ importers:
       '@virga/desk':
         specifier: workspace:*
         version: link:../desk
+      '@virga/sources':
+        specifier: workspace:*
+        version: link:../sources
       '@virga/tool-desk-route':
         specifier: workspace:*
         version: link:../tool-desk-route
@@ -284,9 +287,6 @@ importers:
       '@virga/desk-store-pg':
         specifier: workspace:*
         version: link:../desk-store-pg
-      '@virga/sources':
-        specifier: workspace:*
-        version: link:../sources
 
   packages/policy:
     dependencies:

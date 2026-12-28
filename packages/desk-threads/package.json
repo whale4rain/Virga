@@ -15,6 +15,7 @@
     "@tnega/session": "workspace:*",
     "@tnega/thread": "workspace:*",
     "@virga/desk": "workspace:*",
+    "@virga/sources": "workspace:*",
     "@virga/tool-desk-route": "workspace:*"
   },
   "devDependencies": {

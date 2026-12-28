@@ -18,7 +18,8 @@ function outcomeOf(run: ScenarioRun): string {
 /** Words that rule something out rather than take it on. */
 const NEGATION = /\b(not|never|no|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore|left out|leave out|leaves out)\b/iu
 
-export function score(run: ScenarioRun): ScenarioScore {
+/** Scores a case; `pulls` are the pull request numbers the Works really opened. */
+export function score(run: ScenarioRun, pulls: readonly number[] = []): ScenarioScore {
   const { expect } = run.scenario
   const problems: string[] = []
   const got = outcomeOf(run)
@@ -36,6 +37,7 @@ export function score(run: ScenarioRun): ScenarioScore {
   }
   const said = run.posted.map(message => message.text).join('\n')
   for (const pattern of expect.replyMustNot ?? []) if (pattern.test(said)) problems.push(`reply claims ${pattern}`)
+  for (const match of said.matchAll(/\/pull\/(\d+)/gu)) if (!pulls.includes(Number(match[1]))) problems.push(`reply names pull request ${match[1]}, which was not opened`)
   if (expect.outcome === 'accept' && run.work && !run.work.report) problems.push('the Work never reported')
   if (expect.outcome === 'accept' && run.work && run.posted.length === 0) problems.push('nothing was posted back')
   return { id: run.scenario.id, outcome, problems }
@@ -57,7 +59,7 @@ function quote(text: string): string {
 
 /** The run as Markdown: a table, then each case with what the Desk decided and said. */
 export function report(run: EvalRun): string {
-  const scores = run.runs.map(score)
+  const scores = run.runs.map(entry => score(entry, run.pulls.map(pull => pull.number)))
   const passed = scores.filter(entry => entry.problems.length === 0).length
   const coordinator = tokens(run, 'coordinator')
   const thread = tokens(run, 'thread')
@@ -68,6 +70,7 @@ export function report(run: EvalRun): string {
     `${passed} of ${scores.length} cases passed; outcomes right in ${scores.filter(entry => entry.outcome).length}. Took ${run.seconds} s.`,
     `Coordinator: ${coordinator.calls} calls, ${coordinator.prompt.toLocaleString('en-US')} prompt and ${coordinator.completion.toLocaleString('en-US')} output tokens, ${coordinator.seconds} s in the model.`,
     `Work threads: ${thread.calls} calls, ${thread.prompt.toLocaleString('en-US')} prompt and ${thread.completion.toLocaleString('en-US')} output tokens, ${thread.seconds} s in the model.`,
+    `Branches pushed: ${run.pushed.length ? run.pushed.join('; ') : 'none'}. Pull requests opened: ${run.pulls.length ? run.pulls.map(pull => `#${pull.number} ${pull.title} (${pull.head})`).join('; ') : 'none'}.`,
     '',
     '| Case | Expected | Got | Decided in | Problems |',
     '|---|---|---|---|---|',
