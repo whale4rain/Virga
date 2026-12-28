@@ -26,6 +26,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   // Node's fetch ignores HTTPS_PROXY: route it through the proxy when one is set (NO_PROXY still holds).
   if (process.env.HTTPS_PROXY ?? process.env.https_proxy) setGlobalDispatcher(new EnvHttpProxyAgent())
   const llm = createLlmAdapter({ apiKey: process.env.DEEPSEEK_API_KEY ?? 'sk-proxy', baseUrl: 'https://api.deepseek.com', model, protocol: 'openai' })
+  // The adapter holds the key now; the Works' shells must not find it.
+  for (const key of Object.keys(process.env)) if (/(_API_KEY|_TOKEN|_SECRET|PASSWORD)$/u.test(key)) delete process.env[key]
   // The Works' shells run in this process's environment, unsandboxed: keep this machine's
   // credentials and home out of their reach, and give them a gh that talks to the stand-in GitHub.
   for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete process.env[key]
@@ -39,8 +41,12 @@ export async function main(argv: readonly string[]): Promise<number> {
   process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`
   // Works commit in their clones: give git a name when the machine has none.
   for (const [key, value] of [['GIT_AUTHOR_NAME', 'Virga eval'], ['GIT_AUTHOR_EMAIL', 'eval@virga.invalid'], ['GIT_COMMITTER_NAME', 'Virga eval'], ['GIT_COMMITTER_EMAIL', 'eval@virga.invalid']] as const) process.env[key] ??= value
-  const run = await runEval({ llm, model, scenarios, tools: !argv.includes('--no-tools'), timeoutMs: Number(flag('minutes') ?? 10) * 60_000, onGithub: apiBase => { process.env.VIRGA_EVAL_GITHUB = apiBase }, log: line => console.log(`[eval] ${line}`) })
-  await rm(sandboxHome, { recursive: true, force: true })
+  let run: Awaited<ReturnType<typeof runEval>>
+  try {
+    run = await runEval({ llm, model, scenarios, tools: !argv.includes('--no-tools'), timeoutMs: Number(flag('minutes') ?? 10) * 60_000, onGithub: apiBase => { process.env.VIRGA_EVAL_GITHUB = apiBase }, log: line => console.log(`[eval] ${line}`) })
+  } finally {
+    await rm(sandboxHome, { recursive: true, force: true })
+  }
   await mkdir(out, { recursive: true })
   await writeFile(join(out, 'run.json'), JSON.stringify(run, null, 2))
   const text = report(run)

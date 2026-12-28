@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
 import type { EffectService } from '@tnega/effects'
@@ -32,6 +34,8 @@ import { renderCandidate } from '@virga/tool-desk-route'
  * absorbed by the Box. A launch finds its thread again by the Work id written
  * in the brief, so a retry after a crash does not spawn a second one.
  */
+
+const exec = promisify(execFile)
 
 export const DESK_SENDER = 'desk'
 
@@ -101,6 +105,16 @@ function text(payload: Readonly<Record<string, unknown>>, name: string): string 
   const value = payload[name]
   if (typeof value !== 'string' || !value) throw new TypeError(`desk effect payload has no ${name}`)
   return value
+}
+
+/** Whether a folder is inside a git work tree. */
+async function insideGitRepository(folder: string): Promise<boolean> {
+  try {
+    const { stdout } = await exec('git', ['rev-parse', '--is-inside-work-tree'], { cwd: folder, timeout: 10_000, windowsHide: true })
+    return stdout.trim() === 'true'
+  } catch {
+    return false
+  }
 }
 
 /** The line a Work's thread brief starts with; also how a launch finds the thread again. */
@@ -298,6 +312,9 @@ class DeskThreads {
     const source = topic ? sourcesOf.find(entry => entry.id === topic.sourceId) : undefined
     const kind = source ? this.ctx.get('sources', false)?.kind(source.kind) : undefined
     if (!record || !source || !kind?.checkout) return {}
+    // In a Desk folder that is itself a git repository, threads work in their own clones of it,
+    // where a checkout here would not be: the thread then clones the code itself.
+    if (await insideGitRepository(record.workspace)) return {}
     const path = join('works', workId)
     try {
       const what = await kind.checkout(source, { dir: join(record.workspace, path), branch: `desk/${workId.slice(0, 8)}` })

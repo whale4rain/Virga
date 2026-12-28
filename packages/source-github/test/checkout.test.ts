@@ -43,6 +43,15 @@ it('clones a repository on a new branch, keeps the token out of the clone, and k
   expect(await readFile(join(dir, 'notes.txt'), 'utf8')).toBe('kept')
 })
 
+it('replaces a folder left without a clone', async () => {
+  const { base, root } = await upstream()
+  const dir = join(root, 'works', 'w3')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'stray.txt'), 'left over')
+  expect(await checkoutRepository({ repo: 'acme/widgets', dir, branch: 'desk/w3', cloneBase: base })).toBe(true)
+  expect(await readFile(join(dir, 'README.md'), 'utf8')).toBe('# widgets\n')
+})
+
 it('says why a clone failed and leaves nothing half made', async () => {
   const { base, root } = await upstream()
   const dir = join(root, 'works', 'w2')
