@@ -995,14 +995,17 @@ class DeskEngine extends DeskService {
       if (input.pr?.trim()) await this.followIn(tx, work, { ref: input.pr.trim(), opened: true })
       const topic = await this.replyTopic(tx, work)
       const reply = input.reply?.trim()
-      const own = work.mandate.askedBy.sourceId === DESK_SOURCE
-      if (reply && own) {
-        // The owner asked in the Desk's conversation: the reply goes back there.
-        await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `own:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, text: reply } })
+      // The owner asked in the Desk's conversation, and the newest message is not from somewhere
+      // with its own reply path (a review on a pull request the Work opened): it goes back to them.
+      const own = work.mandate.askedBy.sourceId === DESK_SOURCE && !topic?.replyPaths.length
+      const forOwnerText = own ? reply ?? (input.kind === 'ready' ? input.text.trim() : undefined) : undefined
+      if (forOwnerText) {
+        await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `own:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, text: forOwnerText } })
       } else if (reply && topic) {
         const purpose = input.kind === 'ready' ? 'result' : 'answer'
-        // One result per message from outside, as with acks: a second "done" only repeats the first.
-        const newest = Math.max(0, ...work.inputs.filter(entry => entry.kind === 'signal').map(entry => entry.at))
+        // One result per thing the Work was given (a message from outside, a note, a run again),
+        // as with acks: a second "done" only repeats the first.
+        const newest = Math.max(0, ...work.inputs.map(entry => entry.at))
         const repeated = purpose === 'result' && (await tx.outbox(work.id)).some(message => message.purpose === 'result' && message.status !== 'dropped' && message.queuedAt >= newest)
         if (!repeated) await this.queueReply(tx, work, topic, purpose, reply)
       }
@@ -1017,8 +1020,8 @@ class DeskEngine extends DeskService {
       }
       // A question that went out with a reply is for the person who asked, not the owner.
       const forOwner = input.kind === 'blocked' || input.kind === 'failed' || (work.ask !== undefined && !reply)
-      // An own Work's reply already reached the owner.
-      if (!work.ended && forOwner && !(own && reply)) await this.needsYou(tx, work, input.kind === 'failed' ? 'failed' : input.kind === 'blocked' ? 'is stuck' : 'has a question for you')
+      // An own Work's question already reached the owner with its reply; being stuck or failing still says so.
+      if (!work.ended && forOwner && !(own && reply && input.kind !== 'blocked' && input.kind !== 'failed')) await this.needsYou(tx, work, input.kind === 'failed' ? 'failed' : input.kind === 'blocked' ? 'is stuck' : 'has a question for you')
       return await this.view(tx, work)
     })
     this.kick()

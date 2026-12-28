@@ -11,6 +11,33 @@ function exists(path: string): Promise<boolean> {
   return stat(path).then(() => true, () => false)
 }
 
+/**
+ * The paths of a clone's submodules whose address is under `prefix` (the
+ * repository's owner on the same host) or relative to the repository itself.
+ */
+async function ownSubmodules(dir: string, prefix: string): Promise<string[]> {
+  if (!await exists(join(dir, '.gitmodules'))) return []
+  const read = async (pattern: string): Promise<Map<string, string>> => {
+    const { stdout } = await exec('git', ['config', '-f', '.gitmodules', '--get-regexp', pattern], { cwd: dir, timeout: 30_000, windowsHide: true }).catch(() => ({ stdout: '' }))
+    const found = new Map<string, string>()
+    for (const line of stdout.split('\n')) {
+      const match = /^submodule\.(.+)\.(?:url|path) (.+)$/u.exec(line.trim())
+      if (match?.[1] && match[2]) found.set(match[1], match[2])
+    }
+    return found
+  }
+  const [urls, paths] = await Promise.all([read('^submodule\\..*\\.url$'), read('^submodule\\..*\\.path$')])
+  const own: string[] = []
+  for (const [name, address] of urls) {
+    const path = paths.get(name)
+    if (!path || path.startsWith('-')) continue
+    // `../name` is a sibling under the same owner; anything that climbs further or steps back out is not.
+    const sibling = /^\.\.\/[\w.-]+$/u.test(address) && !address.endsWith('/..')
+    if (sibling || (address.startsWith(prefix) && !address.slice(prefix.length).split('/').some(part => part === '..' || part === '.'))) own.push(path)
+  }
+  return own
+}
+
 function hasClone(dir: string): Promise<boolean> {
   return exists(join(dir, '.git'))
 }
@@ -40,7 +67,8 @@ export async function checkoutRepository(input: CheckoutInput): Promise<boolean>
   if (!/^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/u.test(input.repo)) throw new TypeError(`${input.repo} is not owner/name`)
   if (!/^[\w./-]+$/u.test(input.branch) || input.branch.startsWith('-')) throw new TypeError(`${input.branch} is not a branch name`)
   if (await hasClone(input.dir)) return false
-  const url = `${(input.cloneBase ?? 'https://github.com').replace(/\/+$/u, '')}/${input.repo}.git`
+  const base = (input.cloneBase ?? 'https://github.com').replace(/\/+$/u, '')
+  const url = `${base}/${input.repo}.git`
   // Only the Source's token may reach the repository: no credential helper, askpass or config of
   // the server's own user (they could clone what the Source's token cannot).
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull }
@@ -64,9 +92,11 @@ export async function checkoutRepository(input: CheckoutInput): Promise<boolean>
   try {
     await exec('git', ['clone', '--quiet', '--depth', String(CHECKOUT_DEPTH), '--no-tags', url, partial], { env, timeout: 120_000, windowsHide: true })
     await exec('git', ['checkout', '--quiet', '-b', input.branch], { cwd: partial, timeout: 30_000, windowsHide: true })
-    // Submodules, shallow, when it has any; one that cannot be fetched (another host, no access) leaves the rest usable.
-    if (await exists(join(partial, '.gitmodules'))) {
-      await exec('git', ['submodule', 'update', '--quiet', '--init', '--recursive', '--depth', '1'], { cwd: partial, env, timeout: 120_000, windowsHide: true }).catch(() => undefined)
+    // Submodules of the same owner, shallow: the Work reads its own code, not whatever else the token
+    // reaches. One that cannot be fetched leaves the rest usable.
+    const paths = await ownSubmodules(partial, `${base}/${input.repo.split('/')[0] ?? ''}/`)
+    if (paths.length) {
+      await exec('git', ['submodule', 'update', '--quiet', '--init', '--depth', '1', '--', ...paths], { cwd: partial, env, timeout: 120_000, windowsHide: true }).catch(() => undefined)
     }
     // A folder left without a clone (a clone that was removed) is ours to replace.
     if (!await hasClone(input.dir)) await rm(input.dir, { recursive: true, force: true })

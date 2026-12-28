@@ -56,6 +56,10 @@ it('clones its submodules too, shallow, and still clones when one cannot be fetc
   const seed = join(root, 'with-sub')
   await git(root, 'clone', '--quiet', join(root, 'acme', 'widgets.git'), seed)
   await git(seed, 'submodule', 'add', '--quiet', '../lib.git', 'vendor/lib')
+  // One from another owner is left out.
+  await mkdir(join(root, 'other'))
+  await git(root, 'clone', '--quiet', '--bare', lib, join(root, 'other', 'secret.git'))
+  await git(seed, 'submodule', 'add', '--quiet', '../../other/secret.git', 'vendor/secret')
   await git(seed, 'commit', '--quiet', '-m', 'add lib')
   await git(seed, 'push', '--quiet', 'origin', 'HEAD:main')
   // The server's own git settings (here: allow file submodules, as a test needs) are kept.
@@ -65,6 +69,7 @@ it('clones its submodules too, shallow, and still clones when one cannot be fetc
     const dir = join(root, 'desk', 'works', 'w2')
     expect(await checkoutRepository({ repo: 'acme/widgets', dir, branch: 'desk/w2', cloneBase: base })).toBe(true)
     expect(await readFile(join(dir, 'vendor', 'lib', 'lib.js'), 'utf8')).toBe('export const x = 1\n')
+    await expect(readFile(join(dir, 'vendor', 'secret', 'lib.js'), 'utf8')).rejects.toThrow()
   } finally {
     for (const [name, value] of [['GIT_CONFIG_COUNT', saved.count], ['GIT_CONFIG_KEY_0', saved.key], ['GIT_CONFIG_VALUE_0', saved.value]] as const) {
       if (value === undefined) delete process.env[name]

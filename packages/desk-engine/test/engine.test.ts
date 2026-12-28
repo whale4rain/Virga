@@ -1220,6 +1220,20 @@ it('brings an own Work\'s reply back to the owner, and refuses an ack for it', a
   expect(notices.filter(payload => payload.workId === view.work.id)).toHaveLength(1)
 })
 
+it('tells the owner an own Work is stuck even when it replied, and brings a result without a reply', async () => {
+  const { engine, asked, settle } = await desk()
+  const view = await engine.startOwnWork('desk-1', { title: 'Check CI', scope: 'Look at CI.', text: 'why is CI red?', by: 'acct-alice' })
+  await settle()
+  await engine.report('desk-1', 'thread-1', { kind: 'blocked', text: 'No access to the CI logs.', reply: 'I could not read the CI logs: they need a token.' })
+  await settle()
+  const texts = () => ofKind(asked, DESK_EFFECTS.notify).filter(effect => effect.payload.workId === view.work.id).map(effect => effect.payload.text)
+  expect(texts()).toEqual(['I could not read the CI logs: they need a token.', 'A Work is stuck. Open it to see what it needs from you.'])
+  clock += 1_000
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'CI is red because the lockfile is stale.' })
+  await settle()
+  expect(texts().at(-1)).toBe('CI is red because the lockfile is stale.')
+})
+
 it('posts one result per message from outside, and tells the owner when a Work needs them', async () => {
   const { engine, asked, github, hook, settle } = await desk()
   await hook({ repo: REPO, number: 22, login: 'alice', body: '@tnega-bot please fix the typo', id: 2201 })
@@ -1232,6 +1246,12 @@ it('posts one result per message from outside, and tells the owner when a Work n
   await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'Fixed.', reply: 'Done: fixed in pull/9.' })
   await settle()
   expect(github.comments.map(comment => comment.body)).toEqual(['Fixed in pull/9.'])
+  // Something new for the Work (the owner's note) earns a new result.
+  clock += 1_000
+  await engine.note('desk-1', (await engine.works('desk-1'))[0]?.work.id ?? '', { from: 'person', by: 'acct-alice', text: 'Also mention the changelog.' })
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'Mentioned.', reply: 'Also noted it in the changelog.' })
+  await settle()
+  expect(github.comments.map(comment => comment.body)).toEqual(['Fixed in pull/9.', 'Also noted it in the changelog.'])
   await engine.report('desk-1', 'thread-1', { kind: 'blocked', text: 'The push was refused.' })
   await settle()
   expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text)).toContain('A Work is stuck. Open it to see what it needs from you.')

@@ -1,4 +1,6 @@
 import type { Context } from '@tnega/core'
+import type {} from '@tnega/agent'
+import type {} from '@tnega/box'
 import { quotedField, quotedLines, type Candidate, type DeskService, type RouteDecision, type RuleJudgement, type WorkStage, type WorkView } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
@@ -26,6 +28,25 @@ export const DESK_COORDINATOR_HIDDEN: readonly string[] = ['spawn_thread', 'send
 /** The part of a Project host's extension target this package reads. */
 export interface DeskProjectTarget {
   record: { id: string; kind?: string }
+}
+
+/**
+ * Whether the person spoke in the coordinator's current turn: a message of
+ * theirs in the Desk's conversation started it or was steered into it. Only
+ * then may the coordinator act in their name (start a Work for them, pass on
+ * their answer), never in a turn an outside signal or a report started.
+ */
+export async function personSpokeThisTurn(ctx: Context, agentId: string | undefined): Promise<boolean> {
+  const agent = agentId ? ctx.get('agents', false)?.get(agentId) : undefined
+  const box = ctx.get('box', false)
+  if (!agent || !box) return false
+  const events = await agent.session.read()
+  let start = events.length - 1
+  while (start > 0 && events[start]?.type !== 'turn/start') start -= 1
+  const ids = events.slice(Math.max(0, start)).flatMap(event => event.type === 'user/message' && typeof event.payload.name === 'string' && event.payload.name.startsWith('box:') ? [event.payload.name.slice(4)] : [])
+  if (!ids.length) return false
+  const said = new Set((await box.timeline()).filter(message => message.sender.kind === 'user' && message.kind === 'user-message').map(message => message.messageId))
+  return ids.some(id => said.has(id))
 }
 
 function candidateText(candidate: Candidate): string {
@@ -166,7 +187,7 @@ Here you are called Virga, and acks speak as "I".
 
 When the person asks what you do, speak about their Desk, not about projects or threads: you listen on the Sources they connected, take on what the people and rules they allowed ask for, reply where it was asked, and tell them when something needs them.
 
-Reports from Work threads never start a turn: the Desk records each Work's result on its page and itself tells the person when a Work needs them. The general rules about the last report, re-briefing failed threads and answering a thread's questions apply only to threads the person started; failures, questions and results held from Work threads are the Desk's, so do not settle, forward or recap them. A Work thread's approval request does wake you: decide it with decide_thread_approval, allowing what its Mandate needs and refusing the rest. When the person asks, read Works with desk_read; never post a roundup of finished Works. When the person's message arrives together with held reports, answer the person: the reports are context, not something to act on.
+Reports from Work threads never start a turn: the Desk records each Work's result on its page and itself tells the person when a Work needs them. Here every piece of work is a Work, so the general rules about spawning threads, the last report, re-briefing failed threads and answering a thread's messages do not apply: failures, questions and results held from Work threads are the Desk's, so do not settle, forward or recap them. A decision only the person can make goes in your reply to them, in one plain sentence. A Work thread's approval request does wake you: decide it with decide_thread_approval, allowing what its Mandate needs and refusing the rest. When the person asks, read Works with desk_read; never post a roundup of finished Works. When the person's message arrives together with held reports, answer the person: the reports are context, not something to act on.
 
 With the person: answer what came in, what is running and what needs them from desk_read, in a sentence or two that link the Works' threads; put the key words in bold. Anything else they ask that needs looking something up, reading code or the web, or doing something becomes a Work with work_start: a short title, a scope that says what done means, and their words as they wrote them. It runs on its own thread with a budget, and its result comes back to them here. You have no web or shell tools, Works do, so never answer that you cannot. After work_start, end your turn with one short line such as "I've started on that." Pass what they say about a running Work on with work_note. When they tell you how someone works or what they prefer, keep it with desk_remember on one of that person's signals.`
 
@@ -297,7 +318,10 @@ export function deskRouteTools(deskOf: () => DeskService) {
             additionalProperties: false,
           },
         },
-        async execute(input) {
+        async execute(input, options) {
+          if (!await personSpokeThisTurn(ctx, options.agentId)) {
+            throw new ToolInputError('work_start is only for what the person asked you in this turn; decide requests from outside with work_route')
+          }
           const value = record(input)
           const field = (name: string): string => {
             const text = value[name]
@@ -322,11 +346,13 @@ export function deskRouteTools(deskOf: () => DeskService) {
             additionalProperties: false,
           },
         },
-        async execute(input) {
+        async execute(input, options) {
           const value = record(input)
           if (typeof value.work_id !== 'string' || !value.work_id.trim()) throw new ToolInputError('work_id must be a Work id')
           if (typeof value.text !== 'string' || !value.text.trim()) throw new ToolInputError('text must not be empty')
-          const view = await desk.note(deskId, value.work_id.trim(), { from: 'coordinator', by: 'coordinator', text: value.text })
+          // In a turn the person spoke in, what is passed on is theirs (an answer to the Work's question).
+          const from = await personSpokeThisTurn(ctx, options.agentId) ? 'person' : 'coordinator'
+          const view = await desk.note(deskId, value.work_id.trim(), { from, by: from === 'person' ? (await desk.desk(deskId))?.owner ?? 'coordinator' : 'coordinator', text: value.text })
           return `Passed on to work ${view.work.id} (${view.stage}).`
         },
       })
