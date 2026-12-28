@@ -15,7 +15,7 @@ server has sign-in, Postgres and the control loop; `virga server start` runs it.
 | `desk-store` (`@virga/desk-store`) | Service Definition of `ctx.deskStore`: one transaction per command under the Desk's lock |
 | `desk-store-pg` (`@virga/desk-store-pg`) | Postgres Provider of `ctx.deskStore` (PGlite in tests) |
 | `sources` (`@virga/sources`) | `ctx.sources`: the registry of Source kinds |
-| `source-github` (`@virga/source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), issue comments out |
+| `source-github` (`@virga/source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), or polling the REST API (`connection: 'poll'`); issue comments out |
 | `source-slack` (`@virga/source-slack`) | The Slack kind: Events API webhooks signed with the app's signing secret, or Socket Mode, in; thread replies out |
 | `source-feishu` (`@virga/source-feishu`) | The Feishu / Lark kind: encrypted, signed event callbacks, or the long connection, in; thread replies out |
 | `source-mail` (`@virga/source-mail`) | The mail kind: an IMAP mailbox in (senders checked by DMARC/DKIM), replies saved as drafts |
@@ -74,6 +74,6 @@ The app reads all of this through `@tnega/client` (`api.desk*`, and
 
 ## Not yet (SA5 and later)
 
-Polling for servers without a public URL, following a pull request a thread
+Following a pull request a thread
 opened without saying so (by its branch), the Desk view in the app (the client API is ready). A Desk's coordinator can have at most
 `maxChildren` threads at once, as any project.

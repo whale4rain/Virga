@@ -2,7 +2,10 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@virga/desk'
 import { CHECKOUT_DEPTH, checkoutRepository } from './checkout.js'
-import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
+import type { OutgoingMessage, SendResult, SignalSink, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
+import { GithubPoller, type PollMemory } from './poll.js'
+
+export { GITHUB_CATCH_UP_MS, GITHUB_POLL_MS, GithubPoller, RateLimited, rateLimitWait, type PollCursors, type PollMemory } from './poll.js'
 
 /**
  * The GitHub Source kind. One Source instance watches one repository:
@@ -14,7 +17,7 @@ import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookRe
  * Signals; a pull request merged or closed and an issue closed or reopened
  * change their Topic's state (which ends the Works that own it); a failed
  * check run is a Signal from the CI app on each pull request it ran for.
- * Polling the notifications API for servers with no public URL comes later.
+ * A Source with `connection: 'poll'` asks the REST API instead (see `poll.ts`).
  */
 
 export type GithubSourceConfig = {
@@ -22,6 +25,11 @@ export type GithubSourceConfig = {
   repo: string
   /** The account tnega writes as; its own comments are dropped, and `@account` addresses it. */
   account: string
+  /**
+   * `poll`: ask GitHub's API every 30 s instead of waiting for webhooks, for
+   * a server GitHub cannot reach. Needs the Desk's GitHub token.
+   */
+  connection?: 'poll'
 }
 
 export interface SourceGithubOptions {
@@ -41,6 +49,9 @@ export interface SourceGithubOptions {
    */
   cloneBase?: string
   fetch?: typeof fetch
+  /** How often a polling Source asks; tests make it short. */
+  pollMs?: number
+  now?(): number
 }
 
 /** The web address repositories are cloned from, for an API address. */
@@ -92,8 +103,10 @@ export function githubConfig(value: unknown): GithubSourceConfig {
   if (!repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new TypeError('repo must be owner/name')
   const account = str(input, 'account')?.trim().replace(/^@/, '')
   if (!account || !/^[A-Za-z0-9-]+(\[bot\])?$/.test(account)) throw new TypeError('account must be the GitHub login tnega writes as')
+  const connection = str(input, 'connection')
+  if (connection !== undefined && connection !== 'poll' && connection !== 'webhook') throw new TypeError('connection must be poll or webhook')
   // Anything else in the input (an `apiBase`, say) is dropped: the server decides where tokens go.
-  return { repo, account }
+  return { repo, account, ...(connection === 'poll' ? { connection } : {}) }
 }
 
 /** Checks `X-Hub-Signature-256` against the Source's own secret. */
@@ -325,6 +338,12 @@ export function githubTopicRef(source: SourceRecord, ref: string): TopicRef | un
 function githubKind(options: SourceGithubOptions): SourceKind {
   const fetcher = options.fetch ?? fetch
   const apiBase = githubApiBase(options.apiBase)
+  const memories = new Map<string, PollMemory>()
+  const pollMemory = (sourceId: string): PollMemory => {
+    let memory = memories.get(sourceId)
+    if (!memory) memories.set(sourceId, memory = { closed: new Set() })
+    return memory
+  }
   return {
     kind: GITHUB_KIND,
     title: 'GitHub',
@@ -337,6 +356,18 @@ function githubKind(options: SourceGithubOptions): SourceKind {
       const token = await options.token(source)
       await checkoutRepository({ repo, dir: input.dir, branch: input.branch, ...(token ? { token } : {}), cloneBase: options.cloneBase ?? githubCloneBase(apiBase) })
       return `the GitHub repository ${repo}, cloned with its last ${CHECKOUT_DEPTH} commits, on a new branch ${input.branch}. Work there; push that branch and open the pull request with gh.`
+    },
+    listens: config => githubConfig(config).connection === 'poll',
+    async listen(source: SourceRecord, sink: SignalSink, signal: AbortSignal): Promise<void> {
+      const config = githubConfig(source.config)
+      const poller = new GithubPoller(source, {
+        repo: config.repo, apiBase, fetch: fetcher, token: () => options.token(source),
+        signals: (event, payload) => signalsFromEvent(source, event, payload),
+        now: options.now ?? Date.now,
+        ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}),
+        memory: pollMemory(source.id),
+      })
+      await poller.run(sink, signal)
     },
     async webhook(source: SourceRecord, request: WebhookRequest): Promise<WebhookResult> {
       if (!source.hookSecret || !validSignature(source.hookSecret, request.body, request.headers['x-hub-signature-256'])) {

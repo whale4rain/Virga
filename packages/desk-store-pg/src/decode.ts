@@ -345,6 +345,7 @@ export function work(value: unknown): Work {
     ...(o.reports ? { reports: list(o, 'reports', report) } : {}),
     ...(delivery ? { delivery: { error: str(delivery, 'error'), at: num(delivery, 'at') } } : {}),
     ...(o.handedBack ? { handedBack: strings(o, 'handedBack') } : {}),
+    ...(typeof o.resumedBy === 'string' ? { resumedBy: o.resumedBy } : {}),
     ...(ended ? { ended: { at: num(ended, 'at'), by: str(ended, 'by'), outcome: oneOf(ended, 'outcome', END_OUTCOMES), ...(reason !== undefined ? { reason } : {}) } } : {}),
     ...(spent ? { spent: { tokens: num(spent, 'tokens'), minutes: num(spent, 'minutes'), at: num(spent, 'at') } } : {}),
     createdAt: num(o, 'createdAt'),

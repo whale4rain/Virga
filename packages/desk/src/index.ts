@@ -500,6 +500,8 @@ export interface Work {
   reports?: Report[]
   /** Delivering an Input failed; cleared by a delivery, a new Assignment or the end. */
   delivery?: { error: string; at: number }
+  /** An ended Work a person's message started again: that Signal, until the thread next reports. */
+  resumedBy?: string
   /** Signals its thread handed back as beyond its Mandate; each goes to the Gate once. */
   handedBack?: string[]
   ended?: { at: number; by: string; outcome: WorkEndOutcome; reason?: string }

@@ -432,6 +432,7 @@ class DeskEngine extends DeskService {
       delete work.ask
       // Its last report was about the run that ended.
       delete work.latestReport
+      work.resumedBy = signal.id
       await this.addInput(tx, work, { kind: 'signal', signalId: signal.id, text: renderSignal(signal, topic) })
       await this.startAssignment(tx, work)
       owned.push(work.id)
@@ -875,7 +876,7 @@ class DeskEngine extends DeskService {
   }
 
   /**
-   * Tells the owner, once per reply and outcome, that it did not reach the
+   * Tells the owner, once per Work, Topic and outcome (several replies failing on one issue are one notice), that it did not reach the
    * platform. The notice is said in the coordinator's voice, so it carries no
    * outside text (a Work's title may come from an issue's, an error from the
    * platform): those are on the Work's page.
@@ -885,7 +886,7 @@ class DeskEngine extends DeskService {
     const where = source ? ` to your ${source.kind} Source` : ''
     const what = outcome === 'failing' ? `has failed ${REPLY_FAILURES_NOTICE} times and is still being tried` : 'was given up'
     const text = `A reply${where} ${what}. Open the Work to see why, and check the Source's key on the Sources page.`
-    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `reply:${message.id}:${outcome}`), payload: { deskId: tx.deskId, text, ...(message.workId ? { workId: message.workId } : {}) } })
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `reply:${message.workId ?? '-'}:${message.topicId}:${outcome}`), payload: { deskId: tx.deskId, text, ...(message.workId ? { workId: message.workId } : {}) } })
   }
 
   // Works ------------------------------------------------------------------------
@@ -937,6 +938,8 @@ class DeskEngine extends DeskService {
       // It reports after what it was given: those Inputs are read.
       for (const entry of work.inputs) if (entry.deliveredAt !== undefined) entry.readAt ??= at
       recordReport(work, { kind: input.kind, text: input.text, ...(input.question ? { question: input.question } : {}), at })
+      // It reported on the run: it took up the message that started it again.
+      delete work.resumedBy
       if (input.question?.trim()) work.ask = { question: input.question.trim(), at }
       else delete work.ask
       await tx.putWork(work)
@@ -1033,6 +1036,12 @@ class DeskEngine extends DeskService {
       }
       work.handedBack = [...(work.handedBack ?? []), signalId]
       await tx.putWork(work)
+      // The message that started a finished Work again was not its business: it is finished again,
+      // instead of running on with nothing to do.
+      if (work.resumedBy === signalId) {
+        delete work.resumedBy
+        await this.end(tx, work, { by: threadId, outcome: 'completed', reason: 'the message that reopened it was handed back' })
+      }
       const others = current.workIds.filter(id => id !== work.id)
       // Another Work still owns it: it is that Work's to decide.
       const next: Disposition = others.length > 0

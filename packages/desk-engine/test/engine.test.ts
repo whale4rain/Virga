@@ -249,6 +249,30 @@ it('resumes a completed Work for a person on its issue, on the same Mandate', as
   expect(await engine.candidates('desk-1')).toEqual([])
 })
 
+it('finishes a resumed Work again when it hands back the message that resumed it', async () => {
+  const { engine, hook, settle } = await desk()
+  await hook({ repo: REPO, number: 14, login: 'alice', body: '@tnega-bot suggest FAQ questions' })
+  await settle()
+  const first = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  const [routed] = await engine.route('desk-1', [{ signalId: first, outcome: 'accept', title: 'FAQ', scope: 'Suggest FAQ questions.' }])
+  await settle()
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'suggested' })
+  // A new, different request on the same issue reopens it; its thread says it is not this Work's.
+  await hook({ repo: REPO, number: 14, login: 'alice', body: '@tnega-bot now write a review checklist' })
+  await settle()
+  const workId = routed?.ok ? routed.workId ?? '' : ''
+  const resumed = await engine.work('desk-1', workId)
+  const second = resumed?.work.inputs.at(-1)?.signalId ?? ''
+  const thread = resumed?.assignment?.threadId ?? ''
+  await engine.handBack('desk-1', thread, second, 'a new request, not the FAQ')
+  await settle()
+  const after = await engine.work('desk-1', workId)
+  expect(after?.work.ended).toMatchObject({ outcome: 'completed', reason: 'the message that reopened it was handed back' })
+  expect(after?.assignment?.status).toBe('ended')
+  // The coordinator gets the new request instead.
+  expect((await engine.candidates('desk-1')).flatMap(candidate => candidate.signals.map(signal => signal.signalId))).toEqual([second])
+})
+
 it('does not resume a finished Work for someone the Policy does not allow', async () => {
   const { engine, hook, asked, settle } = await desk()
   await hook({ repo: REPO, number: 12, login: 'alice', body: '@tnega-bot tidy the README' })
