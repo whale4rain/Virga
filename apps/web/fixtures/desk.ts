@@ -137,6 +137,11 @@ function busyWorks(now: number): DeskWorkDetail[] {
         mandate: { askedBy: { sourceId: gh, actor: { id: 'mia', name: 'Mia', bot: false } }, topicId: 't-pg', strength: 'explicit', scope: 'Upgrade staging to Postgres 17 on Saturday at 10:00 after testing on a copy. No data changes before then.', rules: [], policyVersion: 7, budget: { tokens: 400_000, minutes: 60 } },
         origin: { signalId: 'sig-pg', topicId: 't-pg' },
         latestReport: { kind: 'progress', text: 'Eight of nine extensions are fine on 17. pg_partman needs 5.x; testing the upgrade on a copy now.', at: now - 12 * MIN },
+        reports: [
+          { kind: 'progress', text: 'Nine extensions are installed. Checking each against Postgres 17.', at: now - 100 * MIN },
+          { kind: 'progress', text: 'Made a copy of staging (staging-pg17-test) to try the upgrade on.', at: now - 40 * MIN },
+          { kind: 'progress', text: 'Eight of nine extensions are fine on 17. pg_partman needs 5.x; testing the upgrade on a copy now.', at: now - 12 * MIN },
+        ],
         spent: { tokens: 121_400, minutes: 22, at: now - 12 * MIN },
       },
     },

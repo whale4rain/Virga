@@ -5,6 +5,7 @@ import { deskYourTurn } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { useHost } from '../lib/host'
 import { useTheme } from '../lib/theme'
+import { useConversation, type Conversation as ConversationFeed } from '../lib/conversation'
 import { deskHash, PAGE_TITLE, widePage, type DeskRoute } from './model'
 import { Conversation } from './Conversation'
 import { TitleBar } from './TitleBar'
@@ -16,8 +17,8 @@ import { DeskRules } from './DeskRules'
 import { DeskPeople } from './DeskPeople'
 import { chooseDesk, chosenDesk } from './choice'
 
-/** How often the Desk is read again while the page is open (no event stream yet). */
-export const DESK_POLL_MS = 5_000
+/** How often the Desk is read again while the page is open, besides each change its stream announces. */
+export const DESK_POLL_MS = 30_000
 
 export interface DeskData {
   snapshot: DeskSnapshot
@@ -26,6 +27,8 @@ export interface DeskData {
   reload: () => Promise<void>
   go: (route: DeskRoute) => void
   now: number
+  /** The Desk's conversation, followed live; a shared Desk has none. */
+  conversation: ConversationFeed
 }
 
 /** A page the Desk shows before it has read anything: a title, a line and one way on. */
@@ -112,9 +115,20 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void reload()
     }, DESK_POLL_MS)
+    // Read again when the Desk says something changed; changes that come together are read once.
+    const following = new AbortController()
+    let pending: ReturnType<typeof setTimeout> | undefined
+    let first = true
+    void api.deskChanges(() => {
+      if (first) { first = false; return }
+      if (pending) return
+      pending = setTimeout(() => { pending = undefined; void reload() }, 250)
+    }, following.signal).catch(() => { void reload() })
     return () => {
       live.current = false
       clearInterval(timer)
+      following.abort()
+      if (pending) clearTimeout(pending)
     }
   }, [host.desk, reload])
 
@@ -122,6 +136,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     location.hash = deskHash(next)
   }, [])
 
+  const conversation = useConversation(snapshot?.desk.workspace ?? '', snapshot?.desk.id ?? '', Boolean(snapshot) && snapshot?.role !== 'member')
   const panelOpen = route.page !== 'today'
   // Escape closes the panel, unless a menu, dialog or field handled it first.
   useEffect(() => {
@@ -165,7 +180,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     )
   }
 
-  const data: DeskData = { snapshot, works, reload, go, now }
+  const data: DeskData = { snapshot, works, reload, go, now, conversation }
   const openWork = route.page === 'work' && route.workId ? works.find(view => view.work.id === route.workId) : undefined
 
   return (

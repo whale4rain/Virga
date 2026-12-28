@@ -1,7 +1,6 @@
 import { Check } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
-import { useConversation } from '../lib/conversation'
 import { DecisionMoment, Timeline } from './Timeline'
 import type { DeskData } from './DeskApp'
 import { Composer, type ComposerScope } from './Composer'
@@ -50,7 +49,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   const { desk, role } = data.snapshot
   const member = role === 'member'
   const counts = turnCounts(data.works)
-  const conversation = useConversation(desk.workspace, desk.id, !member)
+  const conversation = data.conversation
   const said = (conversation.state?.messages.length ?? 0) > 0
   const firstRun = data.snapshot.sources.length === 0 && data.works.length === 0 && !member && !said
   const scroller = useRef<HTMLDivElement>(null)

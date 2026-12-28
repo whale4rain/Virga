@@ -88,3 +88,18 @@ a.d-tile:hover { background: var(--d-active); }
 .d-history { list-style: none; display: flex; flex-direction: column; gap: 14px; }
 .d-history li { display: flex; flex-direction: column; gap: 4px; }
 .d-history .d-quote-text { padding-left: 12px; box-shadow: inset 2px 0 0 var(--d-border-strong); }
+
+.d-now { font-size: var(--d-text-lg); line-height: 1.55; }
+.d-asked { color: var(--d-attention); }
+.d-more { align-self: flex-start; margin-left: -8px; }
+.d-history li.report.failed .d-meta, .d-history li.report.blocked .d-meta { color: var(--d-danger); }
+
+.d-plan { list-style: none; display: flex; flex-direction: column; }
+.d-plan li { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: var(--d-text-md); position: relative; }
+.d-plan li.done { color: var(--d-text-2); }
+.d-plan li.pending { color: var(--d-text-3); }
+.d-plan li.active { font-weight: 500; }
+.d-plan li + li::before { content: ""; position: absolute; left: 5.5px; top: -10px; height: 20px; width: 1px; background: var(--d-border); }
+.d-plan-mark { width: 12px; height: 12px; flex: none; display: inline-grid; place-items: center; position: relative; z-index: 1; }
+.d-plan-mark.done { border-radius: 50%; background: var(--d-text-2); -webkit-mask: var(--d-tick) center / 10px no-repeat; mask: var(--d-tick) center / 10px no-repeat; }
+.d-plan-mark.pending { border-radius: 50%; background: var(--d-surface); box-shadow: inset 0 0 0 1.5px var(--d-border-strong); }

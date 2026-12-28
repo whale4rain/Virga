@@ -1,10 +1,11 @@
 import { GitPullRequest, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import type { DeskInput, DeskWorkDetail } from '@virga/client/desk'
+import type { ConversationThread } from '@virga/client/conversation'
+import type { DeskInput, DeskReport, DeskWorkDetail } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import { Menu, type MenuEntry } from '../ui/Menu'
-import { Signal } from '../ui/Signal'
+import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
 import { askerName, budgetLine, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, topicLabel } from './model'
@@ -18,6 +19,80 @@ const INPUT_WHO: Record<DeskInput['kind'], string> = {
 /** What a note, a notice or a quoted message says, without the Desk's frame line. */
 function inputText(input: DeskInput): string {
   return input.text.replace(/^The person who owns this Desk wrote to you:\n/, '')
+}
+
+const REPORT_WORD: Record<DeskReport['kind'], string> = {
+  progress: 'Progress',
+  waiting: 'Waiting',
+  ready: 'Ready',
+  blocked: 'Blocked',
+  failed: 'Failed',
+  dropped: 'Dropped',
+}
+
+type ActivityEntry =
+  | { kind: 'report'; id: string; at: number; report: DeskReport }
+  | { kind: 'input'; id: string; at: number; input: DeskInput }
+
+/** What tnega reported and what came in, oldest first: the Work's own story. */
+export function activityOf(detail: DeskWorkDetail): ActivityEntry[] {
+  const work = detail.work
+  const reports = work.reports ?? (work.latestReport ? [work.latestReport] : [])
+  const entries: ActivityEntry[] = [
+    ...reports.map((report, index): ActivityEntry => ({ kind: 'report', id: `r${index}-${report.at}`, at: report.at, report })),
+    ...work.inputs.filter(input => input.signalId !== work.origin.signalId).map((input): ActivityEntry => ({ kind: 'input', id: input.id, at: input.at, input })),
+  ]
+  return entries.sort((a, b) => a.at - b.at)
+}
+
+/** Its thread's checklist (desk.md, "One Work": "what it is doing"). */
+function Plan({ steps }: { steps: NonNullable<ConversationThread['checklist']> }) {
+  const done = steps.filter(step => step.status === 'done').length
+  return (
+    <section className="d-section" aria-labelledby="d-work-plan">
+      <h3 id="d-work-plan" className="d-section-head">Plan<span className="d-when"> · {done} of {steps.length}</span></h3>
+      <ol className="d-plan">
+        {steps.map((step, index) => (
+          <li key={`${index}-${step.title}`} className={step.status}>
+            {step.status === 'active'
+              ? <span className="d-signal d-signal-working d-plan-mark"><Bead /></span>
+              : <span className={`d-plan-mark ${step.status}`} aria-hidden />}
+            <span>{step.title}</span>
+            <span className="visually-hidden">{step.status === 'done' ? ', done' : step.status === 'active' ? ', now' : ''}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+const SHOWN = 5
+
+function Activity({ entries }: { entries: readonly ActivityEntry[] }) {
+  const [all, setAll] = useState(false)
+  const hidden = all ? 0 : Math.max(0, entries.length - SHOWN)
+  return (
+    <section className="d-section" aria-labelledby="d-work-activity">
+      <h3 id="d-work-activity" className="d-section-head">Activity</h3>
+      {hidden > 0 && <button type="button" className="d-btn quiet small d-more" onClick={() => setAll(true)}>Show {hidden} earlier</button>}
+      <ol className="d-history">
+        {entries.slice(hidden).map(entry => entry.kind === 'report'
+          ? (
+            <li key={entry.id} className={`report ${entry.report.kind}`}>
+              <p className="d-meta">tnega · {REPORT_WORD[entry.report.kind]} · {when(entry.at)}</p>
+              <p className="d-prose">{entry.report.text}</p>
+              {entry.report.question && <p className="d-prose d-asked">{entry.report.question}</p>}
+            </li>
+          )
+          : (
+            <li key={entry.id}>
+              <p className="d-meta">{INPUT_WHO[entry.input.kind]} · {when(entry.at)}{entry.input.readAt ? ' · read' : entry.input.deliveredAt ? ' · delivered' : ''}</p>
+              <p className={entry.input.kind === 'signal' ? 'd-quote-text' : 'd-prose'}>{inputText(entry.input)}</p>
+            </li>
+          ))}
+      </ol>
+    </section>
+  )
 }
 
 export function when(at: number): string {
@@ -94,7 +169,9 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const source = data.snapshot.sources.find(entry => entry.id === mandate.askedBy.sourceId)
   const pulls = ownPullRequests(detail)
   const kind = signalOf(detail)
-  const history = work.inputs.filter(input => input.signalId !== work.origin.signalId)
+  const activity = activityOf(detail)
+  const threadId = detail.assignment?.threadId
+  const steps = threadId ? data.conversation.state?.threads[threadId]?.checklist : undefined
 
   const menu: MenuEntry[] = []
   if (canRetry) menu.push({ kind: 'item', label: 'Run again', onSelect: () => void act(() => api.deskRetryWork(workId)) })
@@ -152,11 +229,14 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
 
       {(work.latestReport || work.ended) && (
         <section className="d-section" aria-labelledby="d-work-now">
-          <h3 id="d-work-now" className="d-section-head">{ended ? 'How it ended' : 'Latest'}</h3>
-          {work.latestReport && <p className="d-prose">{work.latestReport.text}<span className="d-when"> · {when(work.latestReport.at)}</span></p>}
-          {work.ended && <p className="d-meta">{stageLabel(detail)} {when(work.ended.at)}{work.ended.reason ? ` · ${work.ended.reason}` : ''}</p>}
+          <h3 id="d-work-now" className="d-section-head">{ended ? 'How it ended' : 'Now'}</h3>
+          {work.ended
+            ? <p className="d-prose">{stageLabel(detail)} {when(work.ended.at)}{work.ended.reason ? `. ${work.ended.reason}` : '.'}</p>
+            : work.latestReport && <p className="d-prose d-now">{work.latestReport.text}</p>}
         </section>
       )}
+
+      {steps && steps.length > 0 && <Plan steps={steps} />}
 
       {pulls.length > 0 && (
         <section className="d-section" aria-labelledby="d-work-pulls">
@@ -198,19 +278,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         </dl>
       </section>
 
-      {history.length > 0 && (
-        <section className="d-section" aria-labelledby="d-work-history">
-          <h3 id="d-work-history" className="d-section-head">Since then</h3>
-          <ol className="d-history">
-            {history.map(input => (
-              <li key={input.id}>
-                <p className="d-meta">{INPUT_WHO[input.kind]} · {when(input.at)}{input.readAt ? ' · read' : input.deliveredAt ? ' · delivered' : ''}</p>
-                <p className={input.kind === 'signal' ? 'd-quote-text' : 'd-prose'}>{inputText(input)}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+      {activity.length > 0 && <Activity entries={activity} />}
     </article>
   )
 }

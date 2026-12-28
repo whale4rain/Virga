@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.spyOn(api, 'deskRelays').mockResolvedValue({ relays: [] })
   vi.spyOn(api, 'deskConversation').mockResolvedValue({ coordinatorId: 'coord', cursor: 0, messages: [], threads: {}, decisions: [], thinking: false, live: '' })
   vi.spyOn(api, 'followDeskConversation').mockReturnValue(() => undefined)
+  vi.spyOn(api, 'deskChanges').mockReturnValue(new Promise(() => undefined))
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
