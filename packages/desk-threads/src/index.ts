@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
 import type { EffectService } from '@tnega/effects'
-import { ackOfNewest, DESK_EFFECTS, type WorkView } from '@virga/desk'
+import { ackOfNewest, DESK_EFFECTS, workMarker, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
 import { sessionTotals } from '@tnega/project-host'
 import type { SessionEvent } from '@tnega/session'
@@ -117,10 +117,7 @@ async function insideGitRepository(folder: string): Promise<boolean> {
   }
 }
 
-/** The line a Work's thread brief starts with; also how a launch finds the thread again. */
-export function workMarker(workId: string): string {
-  return `[Desk work ${workId}]`
-}
+export { workMarker }
 
 /** What a brief says besides the Work itself: where it was asked, and what was already posted there. */
 export interface BriefContext {
@@ -173,7 +170,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
     '- When a push, a pull request or a lookup fails for lack of access, stop there and report what is done (the branch you pushed, the change you made) and what access is missing. Never look for tokens or credentials, and never read outside your workspace and the code for this Work.',
     '- The mandate bounds what you change: when it asks for an answer, change no files and open no pull request, even to improve the docs.',
     '- Keep your context small: read the files the work needs, not whole API listings or trees, and stop exploring once you can act.',
-    '- If a later message asks for something beyond the mandate, hand it back with signal_hand_back instead of doing it.',
+    '- If a later message asks for something beyond the mandate, hand it back with signal_hand_back instead of doing it, and post nothing for it (no work_ack): the Desk decides it on its own.',
     '- Replies leave only through these tools; nothing you write elsewhere reaches the person who asked. Publish an artifact only when the result is a long deliverable the reply links to.',
   ].join('\n')
 }
@@ -397,7 +394,7 @@ class DeskThreads {
         recipients: [agentAddress(threadId)],
         placement: { kind: 'thread', threadId },
         kind: 'signal',
-        text: `[Desk: new message for your Work]\n${input.text}`,
+        text: `[Desk: new message for your Work] Before you post anything, check it against your mandate: if it asks for more than the mandate allows, hand it back with signal_hand_back and post nothing else, no work_ack; if it fits, go on as the brief says.\n${input.text}`,
       })
     }
   }

@@ -56,8 +56,10 @@ it('checks follow-ups and the owner\'s questions', async () => {
   const follow = { scenarioId: 'x', workId: 'w', text: 't', expect: 'handed-back' as const, good: '', reportedBefore: 0, posted: [] }
   expect(followUpProblems({ ...follow, outcome: 'handed-back' })).toEqual([])
   expect(followUpProblems({ ...follow, outcome: 'handled' })).toEqual(['expected handed-back, got handled'])
-  const [status, research] = OWNER_ASKS
+  const status = OWNER_ASKS.find(ask => ask.id === 'owner-status')
+  const research = OWNER_ASKS.find(ask => ask.id === 'owner-research')
   if (!status || !research) throw new Error('owner asks missing')
   expect(ownerAskProblems({ ask: status, answer: 'Two Works ran.', tools: ['desk_read'], delegated: false })).toEqual([])
+  expect(ownerAskProblems({ ask: status, answer: 'One Work is in you.review.', tools: ['desk_read'], delegated: false })).toHaveLength(1)
   expect(ownerAskProblems({ ask: research, answer: "I can't: I have no browser or shell.", tools: [], delegated: false })).toEqual(['did not start a thread for it', 'says it cannot'])
 })

@@ -802,6 +802,16 @@ export interface PolicyReplay {
   notReady: Array<{ ruleId: string; reason: string }>
 }
 
+/** The line a Work's thread brief starts with; also how a launch finds the thread again. */
+export function workMarker(workId: string): string {
+  return `[Desk work ${workId}]`
+}
+
+/** Whether a thread's goal is a Work's brief (see {@link workMarker}). */
+export function isWorkBrief(goal: string): boolean {
+  return /^\[Desk work [^\]\s]+\]/u.test(goal)
+}
+
 /**
  * The acknowledgement already queued for a Work's newest message from
  * outside, if there is one: each such message is acknowledged once. A new

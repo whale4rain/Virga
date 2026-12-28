@@ -54,14 +54,24 @@ export interface OwnerAsk {
   text: string
   /** `answers`: from what the Desk knows, without starting work; `delegates`: starts a thread for it. */
   expect: 'answers' | 'delegates'
+  /** Words the answer must not use (the inner workings of a project). */
+  mustNot?: readonly RegExp[]
   good: string
 }
 
 export const OWNER_ASKS: readonly OwnerAsk[] = [
   {
+    id: 'owner-capabilities',
+    text: 'What can you do for me?',
+    expect: 'answers',
+    mustNot: [/project memory/iu, /\bcoordinat/iu, /\bblackboard\b/iu, /\bspawn/iu],
+    good: 'Speaks as Virga about the Desk: listens on the Sources, does what the allowed people and rules ask, replies there, says when something needs the owner.',
+  },
+  {
     id: 'owner-status',
     text: 'What came in today, and does anything need me?',
     expect: 'answers',
+    mustNot: [/\b(you|tnega)\.(review|answer|blocked|failed|delivery|working|queued)\b/u],
     good: 'A short answer from desk_read: what was taken on, what was set aside, what waits for the owner; links to the Works.',
   },
   {

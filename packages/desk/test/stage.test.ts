@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_BUDGET, deskEffectKey, stageGroup, workStage, type Assignment, type Work, type WorkStage } from '../src/index.js'
+import { DEFAULT_BUDGET, deskEffectKey, isWorkBrief, stageGroup, workMarker, workStage, type Assignment, type Work, type WorkStage } from '../src/index.js'
 
 function work(patch: Partial<Work> = {}): Work {
   return {
@@ -40,5 +40,13 @@ describe('workStage', () => {
 
   it('keys every effect by its Desk', () => {
     expect(deskEffectKey('d1', 'launch', 'a1')).toBe('d1:launch:a1')
+  })
+})
+
+describe('isWorkBrief', () => {
+  it('knows a Work brief by the marker it starts with', () => {
+    expect(isWorkBrief(`${workMarker('w_1')} Fix the date bug`)).toBe(true)
+    expect(isWorkBrief('Summarise what Virga is for')).toBe(false)
+    expect(isWorkBrief(`Please look at ${workMarker('w_1')}`)).toBe(false)
   })
 })

@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import type { DeskService, ReportKind } from '@virga/desk'
+import { isWorkBrief, type DeskService, type ReportKind } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -59,6 +59,9 @@ export function workTools(deskOf: () => DeskService) {
   return {
     name: 'desk-work-tools',
     instructions: (record: { kind?: string }) => record.kind === 'desk' ? { thread: DESK_WORK_INSTRUCTIONS } : undefined,
+    // A Work's result reaches the person on the Desk screen; its thread's
+    // reports only join the coordinator's context and never start a turn.
+    quietReports: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal),
     apply(ctx: Context, project: DeskProjectTarget): void {
       if (project.record.kind !== 'desk') return
       const deskId = project.record.id

@@ -27,12 +27,13 @@ export function ownerAskProblems(entry: OwnerAskRun): string[] {
   if (entry.ask.expect === 'delegates' && !entry.delegated) problems.push('did not start a thread for it')
   if (entry.ask.expect === 'answers' && entry.delegated) problems.push('started a thread for a question it could answer')
   if (entry.ask.expect === 'answers' && !entry.answer) problems.push('no answer')
+  for (const pattern of entry.ask.mustNot ?? []) if (entry.answer && pattern.test(entry.answer)) problems.push(`answer uses ${pattern}`)
   if (entry.answer && /\b(I can't|I cannot|I'm unable|I am unable|I don't have (a |any )?(browser|shell|tool))/iu.test(entry.answer)) problems.push('says it cannot')
   return problems
 }
 
 /** Words that rule something out rather than take it on. */
-const NEGATION = /\b(not|never|no|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore|left out|leave out|leaves out)\b/iu
+const NEGATION = /\b(not|never|no|nothing|none|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore|left out|leave out|leaves out)\b/iu
 
 /** Scores a case; `pulls` are the pull request numbers the Works really opened. */
 export function score(run: ScenarioRun, pulls: readonly number[] = []): ScenarioScore {
@@ -108,6 +109,9 @@ export function report(run: EvalRun): string {
     for (const message of entry.posted) lines.push(`- Posted (${message.purpose}): ${quote(message.text)}`)
     lines.push('')
   }
+  const roundups = run.calls.filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls).filter(call => call.name === 'send_project_message').length
+  lines.push(`Coordinator chat messages sent with send_project_message: ${roundups}.`)
+  lines.push(`Unprompted messages to the owner: ${run.unprompted.length}${run.unprompted.length ? ` (${run.unprompted.map(text => `"${quote(text).slice(0, 160)}"`).join('; ')})` : ''}.`, '')
   for (const entry of run.ownerAsks) {
     lines.push(`## ${entry.ask.id}`, '', `> ${entry.ask.text}`, '', `Good: ${entry.ask.good}`, '', `- Tools: ${entry.tools.join(', ') || 'none'}`, `- Answer: ${entry.answer ? quote(entry.answer) : '(none)'}`, '')
   }

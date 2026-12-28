@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import type { Candidate, DeskService, RouteDecision, RuleJudgement, WorkView } from '@virga/desk'
+import type { Candidate, DeskService, RouteDecision, RuleJudgement, WorkStage, WorkView } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -51,7 +51,7 @@ function candidateText(candidate: Candidate): string {
   }
   if (candidate.works.length) {
     lines.push('  Works already on this conversation:')
-    for (const work of candidate.works) lines.push(`  - work ${work.id} "${work.title}" (${work.stage})`)
+    for (const work of candidate.works) lines.push(`  - work ${work.id} "${work.title}" (${STAGE_WORDS[work.stage]})`)
   }
   return lines.join('\n')
 }
@@ -72,8 +72,22 @@ export function renderCandidate(candidate: Candidate): string {
     + 'An accepted Work starts its own thread; do not spawn one yourself. Nothing is posted outside unless you give an ack.'
 }
 
+/** A Work's stage in the words the person would use. */
+export const STAGE_WORDS: Readonly<Record<WorkStage, string>> = {
+  'you.delivery': 'a reply could not be posted; needs you',
+  'you.answer': 'waits for an answer',
+  'you.review': 'done, ready for review',
+  'you.blocked': 'blocked; needs you',
+  'you.failed': 'failed; needs you',
+  'tnega.queued': 'queued',
+  'tnega.working': 'working',
+  others: 'waiting on others (a review, a merge)',
+  ended: 'ended',
+}
+
 function workLine(view: WorkView): string {
-  return `- work ${view.work.id} "${view.work.title}" (${view.stage})${view.assignment?.threadId ? ` in thread ${view.assignment.threadId}` : ''}`
+  const ask = view.work.ask ? `; asks: ${JSON.stringify(view.work.ask.question)}` : ''
+  return `- work ${view.work.id} "${view.work.title}" (${STAGE_WORDS[view.stage]}${ask})${view.assignment?.threadId ? ` in thread ${view.assignment.threadId}` : ''}`
 }
 
 function judgementsOf(value: unknown, index: number): RuleJudgement[] {
@@ -138,9 +152,13 @@ Deciding a signal:
 - The scope is the smallest piece of work that answers the ask, and says what done is: an answer posted back, a pull request, a triage reply. Leave out what the asker cannot ask for or what is far larger than the request; name it in the scope as left out, so the Work can say so.
 - An ack is optional: one short line naming what you will look at, promising no outcome. Leave it out when the answer will come quickly.
 - Replies outside are posted by the Work within its Mandate and the Desk's Policy, which is the person's standing permission for them; you never post outside yourself, and starting a Work needs no further approval.
-- After deciding, end your turn without text: the Desk shows the person what came in and what you did.
+- After deciding, end your turn without text and without send_project_message, also for a message a Work handed back or one you ignored: the Desk shows the person what came in, what you decided and why.
 
 Here you are called Virga, and acks speak as "I".
+
+When the person asks what you do, speak about their Desk, not about projects or threads: you listen on the Sources they connected, take on what the people and rules they allowed ask for, reply where it was asked, and tell them when something needs them.
+
+Reports from Work threads never start a turn: the Desk screen shows each Work's result and what it needs from the person. When the person asks, read them with desk_read; never post a roundup of finished Works.
 
 With the person: answer what came in, what is running and what needs them from desk_read, in a sentence or two that link the Works' threads; put the key words in bold. Anything else they ask that needs looking something up, reading code or the web, or doing something goes to a thread with spawn_thread, as in any project: you have no web or shell tools, threads do, so never answer that you cannot. Pass what they say about a running Work on with work_note. When they tell you how someone works or what they prefer, keep it with desk_remember on one of that person's signals.`
 

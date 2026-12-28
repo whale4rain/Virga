@@ -83,6 +83,8 @@ export interface EvalRun {
   pulls: OpenedPull[]
   followUps: FollowUpRun[]
   ownerAsks: OwnerAskRun[]
+  /** What the coordinator posted in the owner's conversation before the owner asked anything. */
+  unprompted: string[]
   startedAt: number
   seconds: number
   runs: ScenarioRun[]
@@ -353,23 +355,33 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     }
     log(`follow-ups: ${followed.map(entry => `${entry.scenarioId} ${entry.outcome ?? 'no answer'}`).join(', ') || 'none'}`)
 
+    // What the coordinator said in the owner's conversation before anyone asked it anything.
+    const unprompted = (await (await hostFor()).mount(project.id).then(mounted => mounted.box.timeline()))
+      .filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text)
+
     // The owner's own questions, one after another.
     const asked: OwnerAskRun[] = []
     const projects = await hostFor()
     if (finished) {
-      for (const ask of options.ownerAsks ?? OWNER_ASKS) {
-        const from = calls.length
-        const sent = await projects.sendUserMessage(project.id, ask.text)
-        const mounted = await projects.mount(project.id)
-        const askDeadline = Date.now() + 3 * 60_000
-        let answer: string | undefined
-        while (Date.now() < askDeadline) {
-          const timeline = await mounted.box.timeline()
-          const after = timeline.slice(timeline.findIndex(envelope => envelope.messageId === sent.messageId) + 1)
-          answer = after.filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text).join('\n\n') || undefined
-          if (answer) break
+      // The coordinator is quiet once it made no call for a while (its turn ended).
+      const quiet = async (ms: number, limit: number) => {
+        const until = Date.now() + limit
+        while (Date.now() < until) {
+          const last = calls.filter(call => call.role === 'coordinator').at(-1)
+          if (!last || Date.now() - (last.at + last.ms) > ms) return
           await new Promise(done => setTimeout(done, 1_000))
         }
+      }
+      const mounted = await projects.mount(project.id)
+      for (const ask of options.ownerAsks ?? OWNER_ASKS) {
+        await quiet(15_000, 3 * 60_000)
+        const from = calls.length
+        const sent = await projects.sendUserMessage(project.id, ask.text)
+        await new Promise(done => setTimeout(done, 3_000))
+        await quiet(10_000, 3 * 60_000)
+        const timeline = await mounted.box.timeline()
+        const after = timeline.slice(timeline.findIndex(envelope => envelope.messageId === sent.messageId) + 1)
+        const answer = after.filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text).join('\n\n') || undefined
         const tools = calls.slice(from).filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls.map(entry => entry.name))
         asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated: tools.includes('spawn_thread') })
       }
@@ -389,7 +401,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       entry.posted = (run?.posted ?? []).slice(-2)
     }
     const pushed = cloneBase ? await branches(join(upstream, `${EVAL_REPO}.git`)) : []
-    return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], followUps: followed, ownerAsks: asked, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
+    return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], followUps: followed, ownerAsks: asked, unprompted, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
   } finally {
     // Last made, first undone; one failing step does not leave the rest behind.
     for (const cleanup of cleanups.reverse()) await cleanup().catch((error: unknown) => log(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`))
