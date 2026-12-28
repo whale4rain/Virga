@@ -3,6 +3,7 @@ import type { Context } from '@tnega/core'
 import { DeskError, type DeskRole, type SourceRecord } from '@virga/desk'
 import { normalizePolicy } from '@virga/policy'
 import type { SourceKind } from '@virga/sources'
+import { DeskStreams } from './stream.js'
 import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
 
 /**
@@ -38,6 +39,9 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   (`{ name, accounts: [{ sourceId, actorId }] }`), `PUT` / `DELETE /api/desk/contacts/<id>`.
  * - `GET /api/desk/memory?subject=<subject>` (all without one), `POST /api/desk/memory`
  *   (`{ subject, text }`, the owner's note), `DELETE /api/desk/memory/<id>`.
+ * - `GET /api/desk/stream` (`?desk=<id>` for a shared one): Server-Sent Events,
+ *   `event: desk` with `{ revision, areas? }` whenever the Desk changes, so a
+ *   screen refetches what changed instead of polling. See `stream.ts`.
  * - `GET /api/desk/forecast?since=<ms>`: what the Desk would have taken on,
  *   with a summary per written rule; `POST /api/desk/forecast/<id>/review`
  *   (`{ right, note? }`) says whether it was right.
@@ -77,6 +81,8 @@ export interface DeskRoutesConfig {
    * can use it. Absent: everyone who reaches the routes.
    */
   available?(req: IncomingMessage): boolean
+  /** How often `GET /api/desk/stream` looks for writes made on other servers; default 3 s. */
+  streamPollMs?: number
 }
 
 const HOOKS = '/hooks/'
@@ -344,6 +350,14 @@ export const deskRoutes = {
       if (extra) throw new HttpError(404, 'not found')
       await desk.forget(deskId, id)
       sendJson(res, 200, { ok: true })
+    })
+    const streams = new DeskStreams(desk, config.streamPollMs)
+    ctx.fiber.effect(() => () => streams.close(), 'desk streams')
+    handle('GET', '/api/desk/stream', 'exact', async (req, res, url) => {
+      // An EventSource cannot send headers: `?desk=<id>` opens a shared Desk's stream instead.
+      const asked = url.searchParams.get('desk')
+      if (asked && req.headers['x-virga-desk'] === undefined) req.headers['x-virga-desk'] = asked
+      await streams.open(await signedIn(req), res)
     })
     handle('GET', '/api/desk/works', 'exact', async (req, res) => {
       const deskId = await signedIn(req)

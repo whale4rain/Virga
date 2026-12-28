@@ -473,6 +473,17 @@ export interface Report {
   at: number
 }
 
+/** How many of a Work's reports it keeps. */
+export const REPORT_HISTORY = 50
+
+/** Sets a Work's latest report and adds it to its history. */
+export function recordReport(work: Work, report: Report): void {
+  // A Work from before history was kept starts it with the report it had.
+  const earlier = work.reports ?? (work.latestReport ? [work.latestReport] : [])
+  work.latestReport = report
+  work.reports = [...earlier, report].slice(-REPORT_HISTORY)
+}
+
 export type WorkEndOutcome = 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'
 
 export interface Work {
@@ -485,6 +496,8 @@ export interface Work {
   inputs: WorkInput[]
   ask?: { question: string; at: number }
   latestReport?: Report
+  /** Every report, oldest first, the newest {@link REPORT_HISTORY} kept; Works from before it have none. */
+  reports?: Report[]
   /** Delivering an Input failed; cleared by a delivery, a new Assignment or the end. */
   delivery?: { error: string; at: number }
   /** Signals its thread handed back as beyond its Mandate; each goes to the Gate once. */
@@ -597,6 +610,18 @@ export function stageGroup(stage: WorkStage): StageGroup {
 }
 
 // The engine's surface ---------------------------------------------------------
+
+/** What a write touched, so a screen refetches only that: `signals` covers relays, `decisions` the forecast, `desk` members and people. */
+export type DeskArea = 'desk' | 'sources' | 'policy' | 'signals' | 'decisions' | 'works' | 'memory'
+
+/** One committed write on a Desk. */
+export interface DeskChange {
+  deskId: string
+  /** The Desk's revision after it: every writing command moves it on by one. */
+  revision: number
+  /** Absent when not known (a write on another server): refetch everything shown. */
+  areas?: DeskArea[]
+}
 
 export type ReceiveResult =
   | { status: 'stored'; signalId: string; disposition: Disposition }
@@ -856,6 +881,10 @@ export abstract class DeskService extends Service {
 
   /** One pass: start Assessments, expire deadlines. */
   abstract due(): Promise<void>
+  /** The Desk's revision now (see {@link DeskChange}). */
+  abstract revision(deskId: string): Promise<number>
+  /** Hears writes committed on this server; answers how to stop. */
+  abstract watch(listener: (change: DeskChange) => void): () => void
 }
 
 export const name = '@virga/desk'
