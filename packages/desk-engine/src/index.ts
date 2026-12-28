@@ -61,6 +61,7 @@ import {
   type WorkView,
   quotedField,
   quotedLines,
+  WORK_LIST_ENDED,
 } from '@virga/desk'
 import { DEFAULT_POLICY, acceptsInferred, actingRules, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
 import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules } from './act.js'
@@ -1462,10 +1463,10 @@ class DeskEngine extends DeskService {
     }, { lock: false })
   }
 
-  async works(deskId: string): Promise<WorkView[]> {
+  async works(deskId: string, options: { ended?: number } = {}): Promise<WorkView[]> {
     return await this.store.atomic(deskId, async tx => {
       const views: WorkView[] = []
-      for (const work of await tx.works()) {
+      for (const work of await tx.works({ ended: options.ended ?? WORK_LIST_ENDED })) {
         const view = await this.view(tx, work)
         // The list stays small: a Work's report history is on its own page.
         const listed = { ...view.work }
@@ -1499,8 +1500,8 @@ class DeskEngine extends DeskService {
     }, { lock: false })
   }
 
-  async outbox(deskId: string, workId?: string): Promise<OutboxMessage[]> {
-    return await this.store.atomic(deskId, tx => tx.outbox(workId), { lock: false })
+  async outbox(deskId: string, workId?: string, since?: number): Promise<OutboxMessage[]> {
+    return await this.store.atomic(deskId, tx => tx.outbox(workId, since), { lock: false })
   }
 
   // Passes -----------------------------------------------------------------------

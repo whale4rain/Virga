@@ -20,7 +20,7 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   A rule that would start Work by itself without enough reviewed forecasts is a 400.
  * - `POST /api/desk/policy/replay` (`{ policy, since? }`): what a draft Policy's Gate
  *   would have answered differently on the recorded Signals; nothing is saved.
- * - `GET /api/desk/works`: the Desk's Works with their stages.
+ * - `GET /api/desk/works`: the Desk's open Works and the latest 100 ended ones (`?ended=` for up to 1000), with their stages.
  * - `GET /api/desk/works/<id>`: one Work, the request it came from, its Topics.
  * - `POST /api/desk/works/<id>/messages` (`{ text }`): tell the Work something;
  *   an ended Work (not a stopped one) resumes.
@@ -424,9 +424,13 @@ export const deskRoutes = {
       if (asked && req.headers['x-virga-desk'] === undefined) req.headers['x-virga-desk'] = asked
       await streams.open(await signedIn(req), res)
     })
-    handle('GET', '/api/desk/works', 'exact', async (req, res) => {
+    handle('GET', '/api/desk/works', 'exact', async (req, res, url) => {
       const deskId = await signedIn(req)
-      sendJson(res, 200, { works: await desk.works(deskId) })
+      // Every open Work, and the latest ended ones: `?ended=` asks for more (at most 1000).
+      const asked = url.searchParams.get('ended')
+      const ended = asked === null ? undefined : Number(asked)
+      if (ended !== undefined && (!Number.isInteger(ended) || ended < 0 || ended > 1000)) throw new HttpError(400, 'ended must be a whole number up to 1000')
+      sendJson(res, 200, { works: await desk.works(deskId, ended === undefined ? {} : { ended }) })
     })
     handle('GET', WORKS, 'prefix', async (req, res, url) => {
       const deskId = await signedIn(req)

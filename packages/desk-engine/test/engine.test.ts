@@ -1150,3 +1150,14 @@ it('keeps only the newest notes of a subject', async () => {
   expect(notes).toHaveLength(30)
   expect(notes[0]?.text).toBe('note 34')
 })
+
+it('lists every open Work and only the latest ended ones', async () => {
+  const { engine, accepted, settle } = await desk()
+  const done = await accepted(70, '@tnega-bot speed up the tests', 'Faster tests')
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'faster' })
+  await settle()
+  clock += 60_000
+  const open = await accepted(71, '@tnega-bot fix the docs link', 'Docs link')
+  expect((await engine.works('desk-1')).map(view => view.work.id)).toEqual([done, open])
+  expect((await engine.works('desk-1', { ended: 0 })).map(view => view.work.id)).toEqual([open])
+})

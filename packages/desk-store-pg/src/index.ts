@@ -78,6 +78,16 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
     name: 'desk revision for change streams',
     statements: ['create table if not exists desk_revision (desk_id text primary key, revision bigint not null)'],
   },
+  {
+    version: 3,
+    name: 'indexes for Desks with long histories',
+    statements: [
+      'create index if not exists desk_work_created on desk_work (desk_id, created_at)',
+      'create index if not exists desk_signal_at on desk_signal (desk_id, at)',
+      'create index if not exists desk_decision_at on desk_decision (desk_id, at)',
+      'create index if not exists desk_outbox_queued on desk_outbox (desk_id, queued_at)',
+    ],
+  },
 ]
 
 /** The version this code expects; a database already past it is from newer code. */
@@ -295,10 +305,17 @@ class PgDeskTx implements DeskTx {
     )
   }
 
-  async works(options: { open?: boolean } = {}): Promise<Work[]> {
+  async works(options: { open?: boolean; since?: number; ended?: number } = {}): Promise<Work[]> {
     const rows = options.open
       ? await this.rows('select data from desk_work where desk_id = $1 and open order by created_at', [this.deskId])
-      : await this.rows('select data from desk_work where desk_id = $1 order by created_at', [this.deskId])
+      : options.since !== undefined
+        ? await this.rows('select data from desk_work where desk_id = $1 and created_at >= $2 order by created_at', [this.deskId, iso(options.since)])
+        : options.ended !== undefined
+          ? await this.rows(
+            `select data from desk_work where desk_id = $1 and (open or id in (
+               select id from desk_work where desk_id = $1 and not open order by created_at desc limit $2))
+             order by created_at`, [this.deskId, options.ended])
+          : await this.rows('select data from desk_work where desk_id = $1 order by created_at', [this.deskId])
     return data(rows).map(decode.work)
   }
 
@@ -350,10 +367,11 @@ class PgDeskTx implements DeskTx {
     return first(await this.rows('select data from desk_outbox where desk_id = $1 and id = $2', [this.deskId, id]), decode.outbox)
   }
 
-  async outbox(workId?: string): Promise<OutboxMessage[]> {
+  async outbox(workId?: string, since?: number): Promise<OutboxMessage[]> {
+    const from = iso(since ?? 0)
     const rows = workId === undefined
-      ? await this.rows('select data from desk_outbox where desk_id = $1 order by queued_at, id', [this.deskId])
-      : await this.rows('select data from desk_outbox where desk_id = $1 and work_id = $2 order by queued_at, id', [this.deskId, workId])
+      ? await this.rows('select data from desk_outbox where desk_id = $1 and queued_at >= $2 order by queued_at, id', [this.deskId, from])
+      : await this.rows('select data from desk_outbox where desk_id = $1 and work_id = $2 and queued_at >= $3 order by queued_at, id', [this.deskId, workId, from])
     return data(rows).map(decode.outbox)
   }
 

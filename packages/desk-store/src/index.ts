@@ -82,7 +82,11 @@ export interface DeskTx {
 
   work(id: string): Promise<Work | undefined>
   putWork(work: Work): Promise<void>
-  works(options?: { open?: boolean }): Promise<Work[]>
+  /**
+   * Works, oldest first: only open ones with `open`; created at or after `since`; or, with
+   * `ended`, every open Work and only that many of the latest ended ones.
+   */
+  works(options?: { open?: boolean; since?: number; ended?: number }): Promise<Work[]>
 
   follows(topicIds: readonly string[]): Promise<Follow[]>
   followsOf(workId: string): Promise<Follow[]>
@@ -95,7 +99,8 @@ export interface DeskTx {
   putAssignment(assignment: Assignment): Promise<void>
 
   outboxMessage(id: string): Promise<OutboxMessage | undefined>
-  outbox(workId?: string): Promise<OutboxMessage[]>
+  /** A Work's messages (all the Desk's without `workId`), queued at or after `since` when given; oldest first. */
+  outbox(workId?: string, since?: number): Promise<OutboxMessage[]>
   putOutbox(message: OutboxMessage): Promise<void>
 
   /** Notes, newest first: these subjects', or all (`undefined`). */

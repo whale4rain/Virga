@@ -475,6 +475,8 @@ export interface Report {
 
 /** How many of a Work's reports it keeps. */
 export const REPORT_HISTORY = 50
+/** How many ended Works the Works list carries besides the open ones; older ones are left out. */
+export const WORK_LIST_ENDED = 100
 
 /** Sets a Work's latest report and adds it to its history. */
 export function recordReport(work: Work, report: Report): void {
@@ -878,9 +880,10 @@ export abstract class DeskService extends Service {
   abstract reviewForecast(deskId: string, decisionId: string, input: { right: boolean; by: string; note?: string }): Promise<Decision>
   abstract setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord>
   abstract workDetail(deskId: string, workId: string): Promise<WorkDetail | undefined>
-  abstract works(deskId: string): Promise<WorkView[]>
+  /** Every open Work and the latest `ended` ended ones ({@link WORK_LIST_ENDED} by default), oldest first. */
+  abstract works(deskId: string, options?: { ended?: number }): Promise<WorkView[]>
   abstract work(deskId: string, workId: string): Promise<WorkView | undefined>
-  abstract outbox(deskId: string, workId?: string): Promise<OutboxMessage[]>
+  abstract outbox(deskId: string, workId?: string, since?: number): Promise<OutboxMessage[]>
 
   /** Runs a draft Policy's Gate over recorded Signals (default: the last week) next to the saved one's; nothing changes. */
   abstract replayPolicy(deskId: string, body: PolicyBody, options?: { since?: number; limit?: number }): Promise<PolicyReplay>
