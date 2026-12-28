@@ -300,6 +300,9 @@ textarea.d-field { resize: none; line-height: 1.5; }
 }
 
 /* Phone (desk.md, "Frame"): the conversation fills the screen; the panel is a sheet. */
+/* Only a phone's sheet has a grip. */
+.d-sheet-grip { display: none; }
+
 @media (max-width: 760px) {
   .d-titlebar { padding: 0 8px; padding-top: env(safe-area-inset-top); height: calc(var(--d-titlebar-h) + env(safe-area-inset-top)); }
   .d-body { padding: 0; gap: 0; }
@@ -324,10 +327,9 @@ textarea.d-field { resize: none; line-height: 1.5; }
   .d-sheet-grip { display: block; height: 18px; flex: none; touch-action: none; position: relative; }
   .d-sheet-grip::before { content: ""; position: absolute; left: 50%; top: 8px; width: 36px; height: 4px; margin-left: -18px; border-radius: var(--d-radius-full); background: var(--d-border-strong); }
   .d-panel-head { touch-action: none; }
-  .d-panel.dragging { transition: none; animation: none; }
+  .d-panel.dragging { transition: none; }
   .d-panel:not(.dragging) { transition: transform var(--d-med) var(--d-ease); }
 }
-.d-sheet-grip { display: none; }
 @keyframes d-sheet-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* Jump (Ctrl+K / ⌘K): one raised field over the screen, matches below it. */

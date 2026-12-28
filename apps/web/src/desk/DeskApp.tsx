@@ -75,11 +75,13 @@ function Panel({ route, data }: { route: DeskRoute; data: DeskData }) {
     setDrag(0)
     if (far) data.go({ page: 'today' })
   }
+  // A gesture the browser took over never closes the sheet.
+  const onCancel = () => { pull.current = undefined; setDrag(0) }
   return (
-    <aside ref={ref} tabIndex={-1} className={`d-panel${widePage(route.page) ? ' wide' : ''}${drag ? ' dragging' : ''}`} aria-label={heading}
+    <aside ref={ref} tabIndex={-1} className={`d-panel${widePage(route.page) ? ' wide' : ''}${pull.current ? ' dragging' : ''}`} aria-label={heading}
       style={drag ? { transform: `translateY(${drag}px)` } : undefined}>
-      <div className="d-sheet-grip" aria-hidden onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
-      <header className="d-panel-head" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <div className="d-sheet-grip" aria-hidden onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} />
+      <header className="d-panel-head" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
         {route.page === 'work' && route.workId
           ? <a className="d-btn quiet" href={deskHash({ page: 'work' })}><ArrowLeft size={16} aria-hidden />All work</a>
           : <h2 className="d-panel-title">{heading}</h2>}
