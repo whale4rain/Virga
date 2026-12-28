@@ -6,7 +6,7 @@
   "description": "Virga: the super-agent Desk on a tnega server",
   "scripts": {
     "virga": "node --disable-warning=ExperimentalWarning --experimental-strip-types --experimental-transform-types --experimental-loader ./tnega/scripts/ts-import-loader.mjs scripts/virga.ts",
-    "build": "pnpm --filter @virga/web build",
+    "build": "pnpm --filter @tnega/web build && pnpm --filter @virga/web build",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
     "lint": "eslint . --max-warnings 0"

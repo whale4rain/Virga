@@ -16,15 +16,19 @@ import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
+import { deskHealth, type DeskCheck } from './health.js'
+
+/** How long a Desk's health answer is reused. */
+const HEALTH_CACHE_MS = 15_000
 import { deskRouteTools } from '@virga/tool-desk-route'
 import { workTools } from '@virga/tool-work'
 
 /** Source kinds besides GitHub a server may turn on; `lark` is Feishu's international API. */
 export type DeskExtraSource = 'slack' | 'feishu' | 'lark' | 'mail' | 'calendar'
 
-/** The secrets in a Desk folder that its Sources write with. */
 /** The token GitHub replies are written with: tnega's own name, the one its threads push with. */
 export { GITHUB_TOKEN_SECRET }
+/** The secrets in a Desk folder that its Sources write with. */
 export const SLACK_BOT_TOKEN_SECRET = 'SLACK_BOT_TOKEN'
 /** Slack's app-level token (`xapp-…`), for a Source on Socket Mode. */
 export const SLACK_APP_TOKEN_SECRET = 'SLACK_APP_TOKEN'
@@ -78,6 +82,15 @@ export interface DeskCapabilitySpec {
   /** Remembers a key the owner typed on the Desk screen in the Desk's folder; absent, keys are set elsewhere only. */
   rememberSecret?(workspace: string, name: string, value: string): Promise<void>
   forgetSecret?(workspace: string, name: string): Promise<boolean>
+  /** The server's public URL (`TNEGA_PUBLIC_URL`): whether platforms can reach its webhooks. */
+  publicUrl?: string
+}
+
+/** The keys a Source needs to work: the kind's, and Socket Mode's app token. */
+export function keysFor(source: SourceRecord): string[] {
+  const names = DESK_KEYS.filter(key => key.kinds.includes(source.kind) && key.name !== SLACK_APP_TOKEN_SECRET).map(key => key.name)
+  if (source.kind === 'slack' && source.config.connection === 'socket') names.push(SLACK_APP_TOKEN_SECRET)
+  return names
 }
 
 /** The keys a Desk's Sources write or listen with, and the Source kinds each is for. */
@@ -138,6 +151,9 @@ export const deskCapability: Plugin = {
       report: (problem: string, source?: SourceRecord) => console.warn(source ? `[virga] ${source.kind} Source ${source.name}: ${problem}` : `[virga] Source listeners: ${problem}`),
     })
     const making = new Map<string, Promise<string>>()
+    const healthCache = new Map<string, { at: number; checks: Promise<DeskCheck[]> }>()
+    // A key saved or a Source added shows at once, not after the cache runs out.
+    ctx.fiber.effect(() => ctx.get('desk').watch(change => { healthCache.delete(change.deskId) }), 'desk health cache')
     const deskOf = async (accountId: string, workspace: string): Promise<string> => {
       // An owner's or a new member's folder may not exist yet.
       await mkdir(workspace, { recursive: true })
@@ -187,7 +203,22 @@ export const deskCapability: Plugin = {
         return out
       },
       ...(spec.findAccount ? { findAccount: spec.findAccount } : {}),
-      ...(spec.rememberSecret && spec.forgetSecret && spec.secret ? { keys: deskKeys(ctx, spec.secret, spec.rememberSecret, spec.forgetSecret) } : {}),
+      ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
+      health: (deskId: string) => {
+        // It reads the coordinator's whole session: a screen asking often gets the answer from a few seconds ago.
+        const cached = healthCache.get(deskId)
+        if (cached && cached.at > Date.now() - HEALTH_CACHE_MS) return cached.checks
+        const checks = deskHealth(ctx, deskId, {
+          host: spec.host,
+          secret: async (workspace: string, name: string) => name === GITHUB_TOKEN_SECRET ? await spec.githubToken(workspace) : await spec.secret?.(workspace, name),
+          keyFor: keysFor,
+          ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
+        })
+        healthCache.set(deskId, { at: Date.now(), checks })
+        void checks.catch(() => healthCache.delete(deskId))
+        return checks
+      },
+      ...(spec.rememberSecret && spec.forgetSecret && spec.secret ? { keys: deskKeys(ctx, deskId => healthCache.delete(deskId), spec.secret, spec.rememberSecret, spec.forgetSecret) } : {}),
     })
   },
 }
@@ -195,6 +226,7 @@ export const deskCapability: Plugin = {
 /** The keys `GET`/`PUT`/`DELETE /api/desk/keys` show and keep, in the Desk's folder, for the kinds this server has. */
 function deskKeys(
   ctx: Context,
+  changed: (deskId: string) => void,
   read: (workspace: string, name: string) => Promise<string | undefined>,
   remember: (workspace: string, name: string, value: string) => Promise<void>,
   forget: (workspace: string, name: string) => Promise<boolean>,
@@ -221,10 +253,13 @@ function deskKeys(
     async set(deskId: string, name: string, value: string) {
       known(name)
       await remember(await folder(deskId), name, value)
+      changed(deskId)
     },
     async forget(deskId: string, name: string) {
       known(name)
-      return await forget(await folder(deskId), name)
+      const gone = await forget(await folder(deskId), name)
+      changed(deskId)
+      return gone
     },
   }
 }
