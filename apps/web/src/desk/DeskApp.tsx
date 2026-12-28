@@ -52,7 +52,7 @@ function Panel({ route, data }: { route: DeskRoute; data: DeskData }) {
   // Move focus to the panel when what it shows changes, so keyboard and screen reader users follow.
   useEffect(() => { ref.current?.focus({ preventScroll: true }) }, [route.page, route.workId])
   const body = route.page === 'work'
-    ? (route.workId ? <WorkView key={route.workId} data={data} workId={route.workId} /> : <WorkList works={data.works} now={data.now} />)
+    ? (route.workId ? <WorkView key={route.workId} data={data} workId={route.workId} /> : <WorkList key={data.snapshot.desk.id} works={data.works} now={data.now} />)
     : route.page === 'forecast' ? <DeskForecast data={data} />
     : route.page === 'sources' ? <DeskSources data={data} />
     : route.page === 'people' ? <DeskPeople data={data} />

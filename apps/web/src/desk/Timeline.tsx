@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { conversationItems, type ConversationDecision, type ConversationState } from '@virga/client/conversation'
 import type { DeskWorkView } from '@virga/client/desk'
 import { deskWorkTouched } from '@virga/client/desk'
@@ -108,12 +108,18 @@ export function Timeline({ state, works, now }: { state: ConversationState; work
   const [limit, setLimit] = useState(TIMELINE_PAGE)
   const items = all.length > limit ? all.slice(-limit) : all
   const hidden = all.length - items.length
+  const list = useRef<HTMLOListElement>(null)
+  // The last page removes the button; focus moves to the list rather than being lost on the page.
+  const showEarlier = () => {
+    setLimit(value => value + TIMELINE_PAGE)
+    if (hidden <= TIMELINE_PAGE) list.current?.focus({ preventScroll: true })
+  }
   let lastDay = ''
   return (
-    <ol className="d-timeline" aria-label="Messages">
+    <ol className="d-timeline" aria-label="Messages" ref={list} tabIndex={-1}>
       {hidden > 0 && (
         <li className="d-earlier">
-          <button type="button" className="d-btn quiet small" onClick={() => setLimit(value => value + TIMELINE_PAGE)}>Show earlier messages</button>
+          <button type="button" className="d-btn quiet small" onClick={showEarlier}>Show earlier messages</button>
           <span className="d-meta">{hidden} more</span>
         </li>
       )}

@@ -49,7 +49,16 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
       caught => setOlder({ works: [], busy: false, error: caught instanceof Error ? caught.message : String(caught) }),
     )
   }
-  const finder = all.length > FIND_FROM && (
+  // The server sent only the latest ended Works: a search says so and can read the older ones too.
+  const canOlder = doneCount >= SERVER_DONE && !older?.works.length
+  const olderButton = canOlder && (
+    <div className="d-actions d-more">
+      <button type="button" className="d-btn quiet small" disabled={older?.busy} onClick={loadOlder}>{words.length ? 'Look in older work too' : 'Show older'}</button>
+      {older?.error && <span className="d-meta" role="alert">{older.error}</span>}
+    </div>
+  )
+  // Kept while a search is typed, even if the list shrinks below the mark, so it can still be cleared.
+  const finder = (all.length > FIND_FROM || query !== '') && (
     <div className="d-find">
       <label className="visually-hidden" htmlFor="d-find-work">Find a work</label>
       <input id="d-find-work" className="d-field" type="search" placeholder="Find a work" value={query} onChange={event => setQuery(event.target.value)}
@@ -57,7 +66,7 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
     </div>
   )
   if (groups.length === 0 && words.length > 0) {
-    return <div className="d-work-list">{finder}<p className="d-meta d-find-none" role="status">No work called that.</p></div>
+    return <div className="d-work-list">{finder}<p className="d-meta d-find-none" role="status">No work called that{canOlder ? ' in the latest work' : ''}.</p>{olderButton}</div>
   }
   if (groups.length === 0) {
     return (
@@ -87,12 +96,7 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
                 </h3>
               )}
             {(!done || openDone) && group.works.map(view => <WorkRow key={view.work.id} view={view} now={now} current={view.work.id === currentId} />)}
-            {done && openDone && !words.length && doneCount >= SERVER_DONE && !older?.works.length && (
-              <div className="d-actions d-more">
-                <button type="button" className="d-btn quiet small" disabled={older?.busy} onClick={loadOlder}>Show older</button>
-                {older?.error && <span className="d-meta" role="alert">{older.error}</span>}
-              </div>
-            )}
+            {done && openDone && olderButton}
           </section>
         )
       })}

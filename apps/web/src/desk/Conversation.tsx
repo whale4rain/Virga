@@ -151,7 +151,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
           {conversation.error && !conversation.state && (
             <div className="d-notice err" role="alert"><div className="grow"><strong>Could not read the conversation</strong><span>{conversation.error}</span></div><button type="button" className="d-btn" onClick={() => void conversation.reload()}>Try again</button></div>
           )}
-          {conversation.state && <Timeline state={conversation.state} works={data.works} now={data.now} />}
+          {conversation.state && <Timeline key={desk.id} state={conversation.state} works={data.works} now={data.now} />}
           {conversation.state?.decisions.filter(decision => !answered.includes(decision.id)).map(decision => (
             <DecisionMoment key={decision.id} decision={decision} onChoose={async choice => {
               await api.deskDecide(desk.workspace, desk.id, decision.id, choice)
