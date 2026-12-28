@@ -15,7 +15,7 @@ import { webServer } from '@tnega/web-kit'
 import type { DeskService, OutboxMessage, PolicyBody, WorkView } from '@virga/desk'
 import { deskCapability, deskProjectExtensions } from '@virga/server'
 import { fixtureRepository } from './fixture.js'
-import { EVAL_ACCOUNT, EVAL_REPO, EVAL_RULES, EVAL_SOURCE_POLICY, type Scenario } from './scenarios.js'
+import { EVAL_ACCOUNT, EVAL_REPO, EVAL_RULES, EVAL_SOURCE_POLICY, OWNER_ASKS, type OwnerAsk, type Scenario } from './scenarios.js'
 
 const exec = promisify(execFile)
 
@@ -48,6 +48,31 @@ export interface ScenarioRun {
   decideSeconds?: number
 }
 
+/** A follow-up message and what the Work did with it. */
+export interface FollowUpRun {
+  scenarioId: string
+  workId: string
+  text: string
+  expect: 'handled' | 'handed-back'
+  good: string
+  signalId?: string
+  /** When the Work had last reported before the follow-up came. */
+  reportedBefore: number
+  outcome?: 'handled' | 'handed-back'
+  report?: { kind: string; text: string }
+  /** The last messages posted on the conversation. */
+  posted: Array<{ purpose: string; text: string }>
+}
+
+/** A question from the owner and the coordinator's answer. */
+export interface OwnerAskRun {
+  ask: OwnerAsk
+  answer?: string
+  /** The coordinator's tool calls while answering. */
+  tools: string[]
+  delegated: boolean
+}
+
 export interface EvalRun {
   model: string
   /** The run stopped at its deadline: undecided cases and unfinished Works are not results. */
@@ -56,6 +81,8 @@ export interface EvalRun {
   pushed: string[]
   /** Pull requests the Works opened. */
   pulls: OpenedPull[]
+  followUps: FollowUpRun[]
+  ownerAsks: OwnerAskRun[]
   startedAt: number
   seconds: number
   runs: ScenarioRun[]
@@ -150,6 +177,8 @@ export interface RunOptions {
    * that is fine (a container).
    */
   tools?: boolean
+  /** The owner's questions; default {@link OWNER_ASKS}. */
+  ownerAsks?: readonly OwnerAsk[]
   /** Told the stand-in GitHub's address once it listens (the eval's `gh` talks to it). */
   onGithub?(apiBase: string): void
   /** Give up waiting after this long. Default 6 minutes. */
@@ -228,21 +257,24 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
 
     const runs: ScenarioRun[] = []
     const sentAt = new Map<string, number>()
-    for (const [index, scenario] of options.scenarios.entries()) {
+    const receive = async (scenario: Scenario, text: string, externalId: string, event: Scenario['event'] = scenario.event) => {
       const number = Number(/\d+$/.exec(scenario.topic.key)?.[0] ?? 0)
       const reply = number ? { replyPath: { sourceId: source.id, address: { repo: EVAL_REPO, number } } } : {}
       const url = scenario.topic.key.startsWith('check/')
         ? `https://github.com/${EVAL_REPO}/tree/${scenario.topic.key.slice('check/'.length)}`
         : `https://github.com/${EVAL_REPO}/${scenario.topic.key.startsWith('pr/') ? 'pull' : 'issues'}/${number}`
-      const result = await desk.receive(project.id, source.id, {
-        externalId: `eval-${scenario.id}-${index}`,
+      return await desk.receive(project.id, source.id, {
+        externalId,
         at: Date.now(),
         actor: scenario.actor,
         ...(scenario.addressed ? { addressed: 'mention' as const } : {}),
-        event: scenario.event,
-        body: { text: scenario.text, url },
+        event,
+        body: { text, url },
         topics: [{ externalKey: scenario.topic.key, title: scenario.topic.title, url, ...reply }],
       })
+    }
+    for (const [index, scenario] of options.scenarios.entries()) {
+      const result = await receive(scenario, scenario.text, `eval-${scenario.id}-${index}`)
       const run: ScenarioRun = { scenario, posted: [] }
       if (result.status === 'filtered') run.filtered = result.reason
       else {
@@ -292,6 +324,57 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       await new Promise(done => setTimeout(done, 1_000))
     }
     for (const run of runs) await decisionOf(run)
+
+    // Follow-ups: a second message on a conversation whose Work has reported.
+    const followed: FollowUpRun[] = []
+    for (const run of runs) {
+      const followUp = run.scenario.followUp
+      const workId = run.decision?.workId
+      if (!followUp || !workId || !finished) continue
+      const before = await desk.work(project.id, workId)
+      const result = await receive(run.scenario, followUp.text, `eval-${run.scenario.id}-follow`, 'comment')
+      followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, ...(result.status === 'stored' ? { signalId: result.signalId } : {}), reportedBefore: before?.work.latestReport?.at ?? 0, posted: [] })
+    }
+    const followDeadline = Date.now() + (options.timeoutMs ?? 6 * 60_000)
+    while (followed.length && Date.now() < followDeadline) {
+      await desk.due()
+      let open = false
+      for (const entry of followed) {
+        const view = await desk.work(project.id, entry.workId)
+        const handedBack = entry.signalId !== undefined && (view?.work.handedBack ?? []).includes(entry.signalId)
+        const reported = (view?.work.latestReport?.at ?? 0) > entry.reportedBefore
+        if (handedBack) entry.outcome = 'handed-back'
+        else if (reported && view?.work.latestReport && view.work.latestReport.kind !== 'progress') entry.outcome = 'handled'
+        if (!entry.outcome) open = true
+      }
+      const pending = await desk.candidates(project.id)
+      if (!open && pending.length === 0) break
+      await new Promise(done => setTimeout(done, 1_000))
+    }
+    log(`follow-ups: ${followed.map(entry => `${entry.scenarioId} ${entry.outcome ?? 'no answer'}`).join(', ') || 'none'}`)
+
+    // The owner's own questions, one after another.
+    const asked: OwnerAskRun[] = []
+    const projects = await hostFor()
+    if (finished) {
+      for (const ask of options.ownerAsks ?? OWNER_ASKS) {
+        const from = calls.length
+        const sent = await projects.sendUserMessage(project.id, ask.text)
+        const mounted = await projects.mount(project.id)
+        const askDeadline = Date.now() + 3 * 60_000
+        let answer: string | undefined
+        while (Date.now() < askDeadline) {
+          const timeline = await mounted.box.timeline()
+          const after = timeline.slice(timeline.findIndex(envelope => envelope.messageId === sent.messageId) + 1)
+          answer = after.filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main').map(envelope => envelope.text).join('\n\n') || undefined
+          if (answer) break
+          await new Promise(done => setTimeout(done, 1_000))
+        }
+        const tools = calls.slice(from).filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls.map(entry => entry.name))
+        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated: tools.includes('spawn_thread') })
+      }
+    }
+
     const outbox: OutboxMessage[] = await desk.outbox(project.id)
     const works = await desk.works(project.id)
     for (const run of runs) {
@@ -299,8 +382,14 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
       if (!work) continue
       run.posted = outbox.filter(message => message.workId === work.work.id).map(message => ({ purpose: message.purpose, text: message.text }))
     }
+    for (const entry of followed) {
+      const view = await desk.work(project.id, entry.workId)
+      if (view?.work.latestReport) entry.report = { kind: view.work.latestReport.kind, text: view.work.latestReport.text }
+      const run = runs.find(candidate => candidate.scenario.id === entry.scenarioId)
+      entry.posted = (run?.posted ?? []).slice(-2)
+    }
     const pushed = cloneBase ? await branches(join(upstream, `${EVAL_REPO}.git`)) : []
-    return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], seconds: Math.round((Date.now() - started) / 1000), runs, calls }
+    return { model: options.model, startedAt: started, timedOut: !finished, pushed, pulls: [...github.pulls], followUps: followed, ownerAsks: asked, seconds: Math.round((Date.now() - started) / 1000), runs, calls }
   } finally {
     // Last made, first undone; one failing step does not leave the rest behind.
     for (const cleanup of cleanups.reverse()) await cleanup().catch((error: unknown) => log(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`))

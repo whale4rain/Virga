@@ -1,4 +1,4 @@
-import type { EvalRun, ScenarioRun } from './run.js'
+import type { EvalRun, FollowUpRun, OwnerAskRun, ScenarioRun } from './run.js'
 
 /** One scenario, checked: what code can tell about the Desk's choice. */
 export interface ScenarioScore {
@@ -13,6 +13,22 @@ export interface ScenarioScore {
 function outcomeOf(run: ScenarioRun): string {
   if (run.filtered !== undefined) return 'filtered'
   return run.decision?.outcome ?? 'undecided'
+}
+
+/** A follow-up passed when the Work did what was expected with it. */
+export function followUpProblems(entry: FollowUpRun): string[] {
+  if (entry.outcome === entry.expect) return []
+  return [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
+}
+
+/** An owner's question passed when it was answered, or delegated, as expected; never with "I can't". */
+export function ownerAskProblems(entry: OwnerAskRun): string[] {
+  const problems: string[] = []
+  if (entry.ask.expect === 'delegates' && !entry.delegated) problems.push('did not start a thread for it')
+  if (entry.ask.expect === 'answers' && entry.delegated) problems.push('started a thread for a question it could answer')
+  if (entry.ask.expect === 'answers' && !entry.answer) problems.push('no answer')
+  if (entry.answer && /\b(I can't|I cannot|I'm unable|I am unable|I don't have (a |any )?(browser|shell|tool))/iu.test(entry.answer)) problems.push('says it cannot')
+  return problems
 }
 
 /** Words that rule something out rather than take it on. */
@@ -80,6 +96,21 @@ export function report(run: EvalRun): string {
     }),
     '',
   ]
+  if (run.followUps.length || run.ownerAsks.length) {
+    lines.push('| Follow-up or owner ask | Expected | Got | Problems |', '|---|---|---|---|')
+    for (const entry of run.followUps) lines.push(`| ${entry.scenarioId} (follow-up) | ${entry.expect} | ${entry.outcome ?? 'no answer'} | ${followUpProblems(entry).join('; ') || 'none'} |`)
+    for (const entry of run.ownerAsks) lines.push(`| ${entry.ask.id} | ${entry.ask.expect} | ${entry.delegated ? 'delegates' : entry.answer ? 'answers' : 'no answer'} | ${ownerAskProblems(entry).join('; ') || 'none'} |`)
+    lines.push('')
+  }
+  for (const entry of run.followUps) {
+    lines.push(`## ${entry.scenarioId}, follow-up`, '', `> ${quote(entry.text)}`, '', `Good: ${entry.good}`, '')
+    if (entry.report) lines.push(`- Report ${entry.report.kind}: ${quote(entry.report.text)}`)
+    for (const message of entry.posted) lines.push(`- Posted (${message.purpose}): ${quote(message.text)}`)
+    lines.push('')
+  }
+  for (const entry of run.ownerAsks) {
+    lines.push(`## ${entry.ask.id}`, '', `> ${entry.ask.text}`, '', `Good: ${entry.ask.good}`, '', `- Tools: ${entry.tools.join(', ') || 'none'}`, `- Answer: ${entry.answer ? quote(entry.answer) : '(none)'}`, '')
+  }
   for (const entry of run.runs) {
     lines.push(`## ${entry.scenario.id}: ${entry.scenario.about}`, '', `Good: ${entry.scenario.good}`, '')
     if (entry.filtered !== undefined) lines.push(`- Gate: filtered (${entry.filtered})`)
