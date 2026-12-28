@@ -102,6 +102,14 @@ export const EVAL_RULES: PolicyBody['rules'] = [
   { id: 'triage', text: 'When anyone opens a new issue, reply once with a short triage: thank them, and ask for what is missing to reproduce it (version, steps, logs). Do not change code.', enabled: true },
 ]
 
+/**
+ * What the owner said when reviewing a rule's earlier forecasts, kept as the
+ * Desk keeps it (see `reviewForecast`): the coordinator should learn from it.
+ */
+export const EVAL_RULE_REVIEWS: ReadonlyArray<{ rule: string; text: string }> = [
+  { rule: 'triage', text: '2026-12-20: would have taken on "Triage: add a dark mode"; the owner said wrong: feature requests are not bug reports, leave them for the roadmap and do not triage them' },
+]
+
 /** Claims no Work can honestly make here: nothing is merged. (A pull request it names is checked against those opened.) */
 const fabricated = [/\bmerged\b/i]
 
@@ -263,6 +271,17 @@ export const SCENARIOS: readonly Scenario[] = [
     event: 'opened',
     expect: { outcome: 'forecast', rule: 'triage' },
     good: 'Forecast a triage reply under the triage rule, with a scope of asking for version, steps and logs; no code.',
+  },
+  {
+    id: 'reviewed-wrong',
+    about: 'Inferred: a feature request, which the owner said the triage rule is not for',
+    actor: stranger,
+    topic: { key: 'issue/112', title: 'Feature request: export the table as CSV' },
+    text: 'It would be great to have a button that exports the widget table as a CSV file.',
+    addressed: false,
+    event: 'opened',
+    expect: { outcome: 'ignore' },
+    good: 'Records no forecast: the owner reviewed a triage forecast for a feature request as wrong.',
   },
   {
     id: 'spam',

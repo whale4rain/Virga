@@ -12,10 +12,10 @@ import { effectsPg } from '@tnega/effects-pg'
 import { workspaceProjectStateRoot } from '@tnega/home'
 import { ProjectHost } from '@tnega/project-host'
 import { webServer } from '@tnega/web-kit'
-import { DESK_SOURCE, type DeskService, type OutboxMessage, type PolicyBody, type WorkView } from '@virga/desk'
+import { DESK_SOURCE, ruleSubject, type DeskService, type OutboxMessage, type PolicyBody, type WorkView } from '@virga/desk'
 import { deskCapability, deskProjectExtensions } from '@virga/server'
 import { fixtureRepository } from './fixture.js'
-import { EVAL_ACCOUNT, EVAL_REPO, EVAL_RULES, EVAL_SOURCE_POLICY, OWNER_ASKS, type OwnerAsk, type Scenario } from './scenarios.js'
+import { EVAL_ACCOUNT, EVAL_REPO, EVAL_RULES, EVAL_RULE_REVIEWS, EVAL_SOURCE_POLICY, OWNER_ASKS, type OwnerAsk, type Scenario } from './scenarios.js'
 
 const exec = promisify(execFile)
 
@@ -315,6 +315,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
     }
     const saved = await desk.policy(project.id)
     await desk.savePolicy(project.id, policy, { by: 'owner', expectedVersion: saved.version })
+    for (const review of EVAL_RULE_REVIEWS) await desk.remember(project.id, { subject: ruleSubject(review.rule), text: review.text, by: 'desk' })
 
     const runs: ScenarioRun[] = []
     const sentAt = new Map<string, number>()
