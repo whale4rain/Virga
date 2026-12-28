@@ -33,9 +33,9 @@ afterEach(async () => {
 })
 
 let seq = 0
-function turn(at: number, endAt?: number, tokens?: { prompt: number; completion: number }): SessionEvent[] {
+function turn(at: number, endAt?: number, tokens?: { prompt: number; completion: number; cached?: number }): SessionEvent[] {
   const events: SessionEvent[] = [{ id: `e${seq}`, seq: seq++, ts: at, type: 'turn/start', payload: { turn: seq } }]
-  if (tokens) events.push({ id: `e${seq}`, seq: seq++, ts: at + 1, type: 'assistant/message', payload: { content: 'ok', usage: { promptTokens: tokens.prompt, completionTokens: tokens.completion } } })
+  if (tokens) events.push({ id: `e${seq}`, seq: seq++, ts: at + 1, type: 'assistant/message', payload: { content: 'ok', usage: { promptTokens: tokens.prompt, completionTokens: tokens.completion, ...(tokens.cached !== undefined ? { cachedTokens: tokens.cached } : {}) } } })
   if (endAt !== undefined) events.push({ id: `e${seq}`, seq: seq++, ts: endAt, type: 'turn/end', payload: { turn: seq } })
   return events
 }
@@ -49,6 +49,12 @@ it('counts tokens and turn minutes since a time, a running turn up to now', () =
   expect(usedSince(events, START, START + 360_000)).toEqual({ tokens: 4_500, minutes: 3 })
   // The first turn starts as the brief lands, just before the run is marked started: it counts from then.
   expect(usedSince(turn(START - 2_000, undefined, { prompt: 100, completion: 0 }), START, START + 600_000)).toEqual({ tokens: 0, minutes: 10 })
+})
+
+it('counts prompt tokens read from the cache at a tenth, as providers bill them', () => {
+  // A long thread re-reads its 100k context every step, 90% from the cache.
+  const events = [...turn(START, START + 60_000, { prompt: 100_000, completion: 2_000, cached: 90_000 })]
+  expect(usedSince(events, START, START + 60_000)).toEqual({ tokens: 10_000 + 2_000 + 9_000, minutes: 1 })
 })
 
 /** The Desk on PGlite with a stand-in Project host: what the Box was sent, and a thread's Session. */

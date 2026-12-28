@@ -703,6 +703,37 @@ export interface WorkDetail extends WorkView {
   /** The words it was asked with: untrusted, shown as a quote. */
   origin?: { actor: SignalActor; text: string; url?: string; at: number }
   topics: TopicView[]
+  /** The Work's replies, oldest first, and whether each reached the platform. */
+  replies: ReplyView[]
+}
+
+/**
+ * One reply as the Work's page shows it. `failing`: still being tried, but
+ * it has failed {@link REPLY_FAILURES_NOTICE} times or more (a bad key, a
+ * locked issue); `dropped`: given up, with why.
+ */
+export interface ReplyView {
+  id: string
+  topicId: string
+  purpose: OutboxPurpose
+  text: string
+  state: 'sent' | 'pending' | 'failing' | 'dropped'
+  tries: number
+  error?: string
+  queuedAt: number
+}
+
+/** After this many failed tries a reply shows as failing and the owner is told once. */
+export const REPLY_FAILURES_NOTICE = 3
+
+export function replyView(message: OutboxMessage): ReplyView {
+  const state = message.status === 'pending' && message.failures >= REPLY_FAILURES_NOTICE ? 'failing' : message.status
+  const error = message.status === 'dropped' ? message.dropped?.reason : message.lastError
+  return {
+    id: message.id, topicId: message.topicId, purpose: message.purpose, text: message.text, state,
+    tries: message.failures + (message.status === 'sent' ? 1 : 0), queuedAt: message.queuedAt,
+    ...(error && state !== 'sent' ? { error } : {}),
+  }
 }
 
 /** Who tells a Work something: the Desk's owner (may restart it) or the coordinator relaying (may not). */
