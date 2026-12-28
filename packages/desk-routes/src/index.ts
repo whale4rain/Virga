@@ -426,7 +426,8 @@ export const deskRoutes = {
       await streams.open(await signedIn(req), res)
     })
     handle('POST', '/api/desk/works', 'exact', async (req, res) => {
-      const deskId = await signedIn(req)
+      // The owner's own ask skips the Gate, so it is the owner's alone.
+      const deskId = await signedIn(req, 'owner')
       const body = await readJsonBody(req, 16 * 1024)
       const title = optionalText(body, 'title')
       const scope = optionalText(body, 'scope')

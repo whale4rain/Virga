@@ -585,6 +585,12 @@ it('follows the pull request its Work opened: a review reaches the thread with n
   expect(view?.stage).toBe('tnega.working')
   expect(view?.work.inputs.at(-1)).toMatchObject({ kind: 'signal', deliveredAt: expect.any(Number) })
   expect(view?.work.inputs.at(-1)?.text).toContain('Please also fix the second typo.')
+  // Its answer goes back where the review came from: the pull request, not the issue it started on.
+  await engine.report('desk-1', 'thread-1', { kind: 'progress', text: 'fixing', reply: 'Fixed the second typo too.' })
+  const answer = (await engine.outbox('desk-1', workId)).at(-1)
+  expect(answer?.text).toBe('Fixed the second typo too.')
+  expect(answer?.topicId).not.toBe(view?.work.origin.topicId)
+  expect(answer?.replyPath.address).toMatchObject({ number: 9 })
 
   // A red check on the PR reaches the Work too, from the CI app.
   await event('check_run', {

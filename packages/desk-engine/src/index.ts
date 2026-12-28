@@ -23,6 +23,7 @@ import {
   personSubjects,
   ruleSubject,
   type Decision,
+  type DeskCapabilities,
   type DeskChange,
   type DeskRecord,
   type DeskMember,
@@ -95,6 +96,8 @@ export interface DeskEngineConfig {
   /** How often the pass runs. Default 2 s; 0 runs none (tests call `due`). */
   passMs?: number
   now?: () => number
+  /** Whether Works' threads can run commands here; the composition layer knows. */
+  capabilities?: () => Promise<DeskCapabilities>
 }
 
 const ASSESSMENT_TIMEOUT_MS = 10 * 60_000
@@ -150,6 +153,9 @@ export function renderSignal(signal: Signal, topic: Pick<Topic, 'title' | 'url' 
     + quoted
 }
 
+/** The configuration keys a Source may change after it is added (`PUT /api/desk/sources/<id>`). */
+const SOURCE_TUNABLE: readonly string[] = ['connection']
+
 function sameReplyPath(a: { sourceId: string; address: Readonly<Record<string, unknown>> }, b: typeof a): boolean {
   return a.sourceId === b.sourceId && JSON.stringify(a.address) === JSON.stringify(b.address)
 }
@@ -165,12 +171,14 @@ class DeskEngine extends DeskService {
   private again = false
   private closed = false
 
+  private readonly capabilitiesOf: () => Promise<DeskCapabilities>
   constructor(ctx: Context, config: DeskEngineConfig) {
     super(ctx)
     this.store = ctx.get('deskStore')
     this.sourceKinds = ctx.get('sources')
     this.effects = ctx.get('effects')
     this.now = config.now ?? Date.now
+    this.capabilitiesOf = config.capabilities ?? (async () => ({}))
     this.timeoutMs = config.assessmentTimeoutMs ?? ASSESSMENT_TIMEOUT_MS
     this.maxExpiries = config.maxExpiries ?? MAX_EXPIRIES
   }
@@ -695,6 +703,10 @@ class DeskEngine extends DeskService {
     return { signalId: signal.id, ok: true, decisionId: decision.id, ...(workId ? { workId } : {}) }
   }
 
+  async capabilities(): Promise<DeskCapabilities> {
+    return await this.capabilitiesOf()
+  }
+
   async startOwnWork(deskId: string, input: { title: string; scope: string; text: string; by: string }): Promise<WorkView> {
     const title = input.title.trim()
     const scope = input.scope.trim()
@@ -972,7 +984,7 @@ class DeskEngine extends DeskService {
       await tx.putWork(work)
       // After the report is written: naming a pull request that already closed ends the Work, which clears its ask.
       if (input.pr?.trim()) await this.followIn(tx, work, { ref: input.pr.trim(), opened: true })
-      const topic = await tx.topic(work.origin.topicId)
+      const topic = await this.replyTopic(tx, work)
       if (input.reply?.trim() && topic) await this.queueReply(tx, work, topic, input.kind === 'ready' ? 'result' : 'answer', input.reply.trim())
       if (work.ended) {
         // Its pull request had already merged or closed: the Work ended when it was named.
@@ -998,6 +1010,23 @@ class DeskEngine extends DeskService {
   }
 
   /** The Topic a reference names, read by the Desk's Sources: the Work's own Source first. */
+  /**
+   * Where a Work's reply goes: back where the newest outside message it was given came from
+   * (a review comment on its pull request is answered on the pull request), if the Work follows
+   * that Topic and it can be replied to; else where the Work started.
+   */
+  private async replyTopic(tx: DeskTx, work: Work): Promise<Topic | undefined> {
+    const followed = new Set((await tx.followsOf(work.id)).map(follow => follow.topicId))
+    const newest = [...work.inputs].reverse().find(entry => entry.kind === 'signal' && entry.signalId !== undefined)
+    const signal = newest?.signalId ? await tx.signal(newest.signalId) : undefined
+    for (const topicId of signal?.topicIds ?? []) {
+      if (topicId === work.origin.topicId || !followed.has(topicId)) continue
+      const topic = await tx.topic(topicId)
+      if (topic && topic.replyPaths.length > 0) return topic
+    }
+    return await tx.topic(work.origin.topicId)
+  }
+
   private async topicOfRef(tx: DeskTx, work: Work, ref: string): Promise<Topic | undefined> {
     const origin = await tx.topic(work.origin.topicId)
     const all = await tx.sources()
@@ -1478,6 +1507,9 @@ class DeskEngine extends DeskService {
       if (patch.config) {
         const kind = this.sourceKinds.kind(source.kind)
         if (!kind) throw new DeskError(`no Source kind ${source.kind} is installed`, 'DESK_INVALID')
+        // Only how it connects may change: anything else (a host, a team, an app) would send its key elsewhere.
+        const other = Object.keys(patch.config).find(key => !SOURCE_TUNABLE.includes(key))
+        if (other) throw new DeskError(`${other} cannot change on a Source: add a new Source instead`, 'DESK_INVALID')
         try {
           config = kind.validate({ ...source.config, ...patch.config })
         } catch (error) {
@@ -1485,6 +1517,11 @@ class DeskEngine extends DeskService {
         }
         // A Source is found by what it names (`owner/repo`): a change may tune it, not point it elsewhere.
         if (kind.name(config) !== source.name) throw new DeskError('this change would make it another Source: add that one instead', 'DESK_INVALID')
+        // Leaving a held connection for webhooks needs the platform's signing secret, which it never had.
+        const listened = kind.listens?.(source.config) === true
+        if (listened && kind.listens?.(config) !== true && kind.webhooks && kind.hookSecret === 'given') {
+          throw new DeskError(`a ${kind.title} Source on webhooks needs the platform's signing secret: add it again with the secret`, 'DESK_INVALID')
+        }
       }
       const next: SourceRecord = { ...source, enabled: patch.enabled ?? source.enabled, config }
       await tx.putSource(next)
