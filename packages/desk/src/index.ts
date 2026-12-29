@@ -75,12 +75,15 @@ export function modelProblem(error: string | undefined): ModelProblem | undefine
 }
 
 /**
- * Whether a Work's reply describes the server rather than the work: a sandbox, a path on the
- * server, a setting's name, a Node error. Such a reply is held, not posted where outsiders read.
+ * Whether a Work's reply describes this server rather than the work: its sandbox, its own
+ * settings, its state folder, or the Desk's folder on it. Only things this server produces:
+ * an error code or a path in the work itself (ENOENT, /tmp/cache) is the work's business.
  */
-export function internalsIn(text: string): string | undefined {
-  const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\blandlock\b|spawnSync|\bE(?:NOENT|ACCES|CONNREFUSED|PERM)\b|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|DATABASE_URL|\.tnega\/|(?:^|[\s`'"])\/(?:home|root|tmp|srv)\/\S+|[A-Za-z]:\\Users\\|\bat \S+ \(\S+:\d+:\d+\)/u.exec(text)
-  return found?.[0].trim()
+export function internalsIn(text: string, workspace?: string): string | undefined {
+  const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|\.tnega\/\S*/u.exec(text)
+  if (found) return found[0].trim()
+  const folder = workspace?.replace(/[\\/]+$/u, '')
+  return folder && folder.length > 1 && text.includes(folder) ? folder : undefined
 }
 
 /** One sentence for the owner, and what to do. */

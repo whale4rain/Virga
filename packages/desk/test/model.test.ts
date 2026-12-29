@@ -12,15 +12,14 @@ it('tells a provider refusing the account from a passing failure', () => {
   expect(modelProblem(undefined)).toBeUndefined()
 })
 
-it('catches a reply that describes the server, and lets one about the work through', () => {
+it('catches a reply that describes this server, and lets one about the work through', () => {
   expect(internalsIn('I can\'t run commands: no sandbox backend is usable on this host')).toBe('no sandbox backend')
-  expect(internalsIn('spawnSync bwrap ENOENT')).toBeDefined()
+  expect(internalsIn('spawnSync bwrap ENOENT')).toBe('bwrap')
   expect(internalsIn('Set TNEGA_PUBLIC_URL first')).toBe('TNEGA_PUBLIC_URL')
-  expect(internalsIn('see /home/ocean/.tnega/server/server.env')).toBeDefined()
-  expect(internalsIn('    at run (/srv/app/index.js:10:5)')).toBeDefined()
+  expect(internalsIn('see ~/.tnega/server/server.env')).toBe('.tnega/server/server.env')
+  expect(internalsIn('It is in /srv/alice/works/w1/README.md', '/srv/alice/')).toBe('/srv/alice')
   expect(internalsIn('Opened #44: renamed the helper and fixed the home/away toggle.')).toBeUndefined()
-  expect(internalsIn('I could not finish this here; the owner has been asked.')).toBeUndefined()
-  expect(internalsIn('Fixed the link to https://example.com/home/docs')).toBeUndefined()
+  expect(internalsIn('The script fails with ENOENT when /tmp/cache is missing; fixed in /home/runner setup.', '/srv/alice')).toBeUndefined()
   expect(internalsIn('Updated /etc/nginx/nginx.conf and the landlocked-country list; seatbelt warning added.')).toBeUndefined()
-  expect(internalsIn('See [the guide](/home/docs) for it')).toBeUndefined()
+  expect(internalsIn('    at run (/app/index.js:10:5)')).toBeUndefined()
 })
