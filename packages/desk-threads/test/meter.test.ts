@@ -57,6 +57,14 @@ it('counts prompt tokens read from the cache at a tenth, as providers bill them'
   expect(usedSince(events, START, START + 60_000)).toEqual({ tokens: 10_000 + 2_000 + 9_000, minutes: 1 })
 })
 
+it("adds what each response cost at the model's own price, when the server knows it", () => {
+  const events = [...turn(START, START + 60_000, { prompt: 100_000, completion: 2_000, cached: 90_000 })]
+  const price = { currency: 'USD', cacheHit: 0.003, cacheMiss: 0.15, output: 0.6 }
+  const used = usedSince(events, START, START + 60_000, price)
+  expect(used.cost).toBeCloseTo((10_000 * 0.15 + 90_000 * 0.003 + 2_000 * 0.6) / 1_000_000, 9)
+  expect(usedSince(events, START, START + 60_000)).not.toHaveProperty('cost')
+})
+
 /** The Desk on PGlite with a stand-in Project host: what the Box was sent, and a thread's Session. */
 async function setup() {
   const sent: Array<Parameters<BoxService['send']>[0]> = []

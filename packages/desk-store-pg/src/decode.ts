@@ -377,7 +377,7 @@ export function work(value: unknown): Work {
     ...(o.handedBack ? { handedBack: strings(o, 'handedBack') } : {}),
     ...(typeof o.resumedBy === 'string' ? { resumedBy: o.resumedBy } : {}),
     ...(ended ? { ended: { at: num(ended, 'at'), by: str(ended, 'by'), outcome: oneOf(ended, 'outcome', END_OUTCOMES), ...(reason !== undefined ? { reason } : {}) } } : {}),
-    ...(spent ? { spent: { tokens: num(spent, 'tokens'), minutes: num(spent, 'minutes'), at: num(spent, 'at') } } : {}),
+    ...(spent ? { spent: { tokens: num(spent, 'tokens'), minutes: num(spent, 'minutes'), at: num(spent, 'at'), ...(typeof spent.cost === 'number' ? { cost: spent.cost } : {}) } } : {}),
     createdAt: num(o, 'createdAt'),
   }
 }

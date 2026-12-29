@@ -1431,7 +1431,7 @@ it('adds up what Works and the coordinator use by day, and holds new Work once t
   const usage = await engine.usage('desk-1')
   expect(usage).toMatchObject({ month: '2026-11', tokens: 1_050_000, cap: 1_000_000, capped: true, cost: { amount: 2.1, currency: 'CNY' } })
   // Each Work's own share, over its runs: here one Work, the coordinator's share is not a Work's.
-  expect(usage.works).toEqual([{ workId, title: 'First', tokens: 600_000, minutes: 3.5, cost: { amount: 1.2, currency: 'CNY' } }])
+  expect(usage.works).toEqual([{ workId, title: 'First', tokens: 600_000, minutes: 3.5, cost: { amount: 1.2, currency: 'CNY', from: 'policy' } }])
   expect(usage.days).toEqual([{ day: '2026-11-30', works: { tokens: 600_000, minutes: 3.5 }, coordinator: { tokens: 450_000, minutes: 1 } }])
 
   // Over the cap: an accepted Work waits, and the owner hears it once.
@@ -1536,4 +1536,15 @@ it('sends a Ready Work back to work when its own pull request\'s checks fail, wi
   await engine.workDetail('desk-1', workId)
   await settle()
   expect((await engine.work('desk-1', workId))?.work.inputs.filter(input => input.text.includes('Check "test" ended failure'))).toHaveLength(1)
+})
+
+it("shows what a month cost at the model's own prices, with no price typed in", async () => {
+  const { engine, accepted } = await desk()
+  const workId = await accepted(980, '@tnega-bot tidy the docs', 'Tidy docs')
+  const assignmentId = (await engine.work('desk-1', workId))?.assignment?.id ?? ''
+  await engine.spend('desk-1', workId, assignmentId, { tokens: 100_000, minutes: 1, cost: 0.02 })
+  await engine.spend('desk-1', workId, assignmentId, { tokens: 300_000, minutes: 2, cost: 0.05 })
+  const usage = await engine.usage('desk-1')
+  expect(usage.cost).toEqual({ amount: 0.05, currency: 'USD', from: 'model' })
+  expect(usage.works?.[0]).toMatchObject({ workId, tokens: 300_000, cost: { amount: 0.05, currency: 'USD', from: 'model' } })
 })

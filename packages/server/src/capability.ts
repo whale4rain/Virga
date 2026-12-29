@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { HttpError } from '@tnega/web-kit'
 import { GITHUB_TOKEN_SECRET } from '@tnega/runtime'
 import type { Context, Plugin } from '@tnega/core'
-import { deskRole, formatDeskLog, type DeskLog, type DeskRecord, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
+import { deskRole, formatDeskLog, type DeskLog, type DeskRecord, type ModelPrice, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
 import { sourceCalendar } from '@virga/source-calendar'
@@ -87,6 +87,8 @@ export interface DeskCapabilitySpec {
   /** The model provider's balance, when it tells one; and below how much to warn. */
   balance?: () => Promise<ModelBalance | undefined>
   balanceWarn?: number
+  /** The model's own price, when known (DeepSeek's API): usage then carries its cost. */
+  modelPrice?: ModelPrice
   /** Where the Desk's log lines go; default: the server's stdout and stderr. */
   log?: (entry: DeskLog) => void
   /** An account on this server by login or id: to share a Desk, and to name a shared Desk's owner. */
@@ -182,6 +184,7 @@ export const deskCapability: Plugin = {
     })
     await ctx.plugin(deskEngine, {
       log,
+      ...(spec.modelPrice ? { modelCurrency: spec.modelPrice.currency } : {}),
       // Never posted outside: the Desk's saved keys, and the server's own from its environment.
       secrets: async (record: DeskRecord, sources: readonly SourceRecord[]) => {
         const names = new Set<string>([GITHUB_TOKEN_SECRET])
@@ -198,7 +201,7 @@ export const deskCapability: Plugin = {
       coordinatorError: (deskId: string) => coordinatorFailure(ctx, deskId, spec.host),
       ...(spec.probeModel ? { probeModel: spec.probeModel } : {}),
     })
-    await ctx.plugin(deskThreads, { host: spec.host, log })
+    await ctx.plugin(deskThreads, { host: spec.host, log, ...(spec.modelPrice ? { price: spec.modelPrice } : {}) })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.
     await ctx.plugin(sourceListeners, {
       report: (problem: string, source?: SourceRecord) => console.warn(source ? `[virga] ${source.kind} Source ${source.name}: ${problem}` : `[virga] Source listeners: ${problem}`),

@@ -6,7 +6,7 @@ import type { ServerExtension, ServerExtensionHost } from '@tnega/host'
 import type { SqlClient } from '@virga/desk-store-pg'
 import { GITHUB_TOKEN_SECRET, deskCapability, deskProjectExtensions, deskSourcesFrom, serverSecrets, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
 import { terminalsWithoutServerKeys, withoutServerKeys } from './child-env.js'
-import { cachedBalance, modelBalance } from './balance.js'
+import { cachedBalance, configuredModelPrice, modelBalance } from './balance.js'
 import { resolveTnegaHome } from '@tnega/home'
 import { defaultServerDir } from '@tnega/cli/server-command'
 import { systemConfigPath } from '@tnega/config'
@@ -110,6 +110,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         ...(host.setting('VIRGA_ALLOW_PRIVATE_HOSTS') === '1' ? { allowPrivateHosts: true } : {}),
         commands: commandsStatus(name => host.setting(name)),
         probeModel: () => probeModel(),
+        ...await configuredModelPrice().then(price => price ? { modelPrice: price } : {}).catch(() => ({})),
         // The provider's balance, every 10 minutes, so the owner hears before it runs out (VIRGA_BALANCE=off: never).
         ...(host.setting('VIRGA_BALANCE') !== 'off' ? { balance: cachedBalance(() => modelBalance(withSetting(process.env, 'VIRGA_BALANCE_URL', host.setting('VIRGA_BALANCE_URL')))) } : {}),
         ...(() => {

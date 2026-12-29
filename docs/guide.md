@@ -254,9 +254,11 @@ to a day-by-day count (tokens, and minutes of running turns).
 `GET /api/desk/usage?month=2026-12` shows the month, by day and by side. A
 Policy's `limits.monthlyTokens` caps a month: past it no new Work starts (a
 Work that waits says it waits for the cap), running Works finish, and the
-owner is told once. `limits.tokenPrice`, such as
-`{"perMillion": 2, "currency": "CNY"}`, adds a cost to the count; it is your
-price, not a bill. The month also lists the ten Works that used the most, over all
+owner is told once. With DeepSeek's own API the count
+also carries what it cost at DeepSeek's prices (cache hits, misses and output,
+each response at its own time, peak hours doubled; USD). A Policy's
+`limits.tokenPrice`, such as `{"perMillion": 2, "currency": "CNY"}`, replaces
+that with your own flat price. Either way it is an estimate, not a bill. The month also lists the ten Works that used the most, over all
 their runs.
 
 When the model is DeepSeek, the Desk's health shows what is left on the

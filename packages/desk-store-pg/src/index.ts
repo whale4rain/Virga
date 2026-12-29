@@ -123,6 +123,14 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
       'create index if not exists desk_usage_work_top on desk_usage_work (desk_id, month, tokens desc)',
     ],
   },
+  {
+    version: 7,
+    name: 'what usage cost at the model\'s own price',
+    statements: [
+      'alter table desk_usage add column if not exists cost double precision not null default 0',
+      'alter table desk_usage_work add column if not exists cost double precision not null default 0',
+    ],
+  },
 ]
 
 /** The version this code expects; a database already past it is from newer code. */
@@ -452,9 +460,10 @@ class PgDeskTx implements DeskTx {
     if (used.tokens <= 0 && used.minutes <= 0) return
     this.touched.add('usage')
     await this.sql.query(
-      `insert into desk_usage (desk_id, day, side, tokens, minutes) values ($1, $2::date, $3, $4, $5)
-       on conflict (desk_id, day, side) do update set tokens = desk_usage.tokens + excluded.tokens, minutes = desk_usage.minutes + excluded.minutes`,
-      [this.deskId, day, side, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes)],
+      `insert into desk_usage (desk_id, day, side, tokens, minutes, cost) values ($1, $2::date, $3, $4, $5, $6)
+       on conflict (desk_id, day, side) do update set tokens = desk_usage.tokens + excluded.tokens, minutes = desk_usage.minutes + excluded.minutes,
+         cost = desk_usage.cost + excluded.cost`,
+      [this.deskId, day, side, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes), Math.max(0, used.cost ?? 0)],
     )
   }
 
@@ -462,23 +471,24 @@ class PgDeskTx implements DeskTx {
     if (used.tokens <= 0 && used.minutes <= 0) return
     this.touched.add('usage')
     await this.sql.query(
-      `insert into desk_usage_work (desk_id, month, work_id, tokens, minutes) values ($1, $2, $3, $4, $5)
-       on conflict (desk_id, month, work_id) do update set tokens = desk_usage_work.tokens + excluded.tokens, minutes = desk_usage_work.minutes + excluded.minutes`,
-      [this.deskId, month, workId, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes)],
+      `insert into desk_usage_work (desk_id, month, work_id, tokens, minutes, cost) values ($1, $2, $3, $4, $5, $6)
+       on conflict (desk_id, month, work_id) do update set tokens = desk_usage_work.tokens + excluded.tokens, minutes = desk_usage_work.minutes + excluded.minutes,
+         cost = desk_usage_work.cost + excluded.cost`,
+      [this.deskId, month, workId, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes), Math.max(0, used.cost ?? 0)],
     )
   }
 
   async topWorkUsage(month: string, limit: number): Promise<Array<{ workId: string } & Used>> {
     const { rows } = await this.sql.query(
-      'select work_id, tokens::float8 as tokens, minutes from desk_usage_work where desk_id = $1 and month = $2 order by tokens desc, minutes desc limit $3',
+      'select work_id, tokens::float8 as tokens, minutes, cost from desk_usage_work where desk_id = $1 and month = $2 order by tokens desc, minutes desc limit $3',
       [this.deskId, month, limit],
     )
-    return rows.map(row => ({ workId: textColumn(row, 'work_id'), tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')) }))
+    return rows.map(row => ({ workId: textColumn(row, 'work_id'), tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')), cost: Number(column(row, 'cost')) }))
   }
 
   async usage(from: string, to: string): Promise<UsageDay[]> {
     const { rows } = await this.sql.query(
-      `select to_char(day, 'YYYY-MM-DD') as day, side, tokens::float8 as tokens, minutes from desk_usage
+      `select to_char(day, 'YYYY-MM-DD') as day, side, tokens::float8 as tokens, minutes, cost from desk_usage
         where desk_id = $1 and day between $2::date and $3::date order by day`,
       [this.deskId, from, to],
     )
@@ -486,7 +496,8 @@ class PgDeskTx implements DeskTx {
     for (const row of rows) {
       const day = textColumn(row, 'day')
       const entry = days.get(day) ?? { day, works: { tokens: 0, minutes: 0 }, coordinator: { tokens: 0, minutes: 0 } }
-      const used = { tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')) }
+      const cost = Number(column(row, 'cost'))
+      const used = { tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')), ...(cost > 0 ? { cost } : {}) }
       if (textColumn(row, 'side') === 'coordinator') entry.coordinator = used
       else entry.works = used
       days.set(day, entry)

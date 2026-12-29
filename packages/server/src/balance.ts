@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { effectiveApiKey, effectiveLlmConfig, readSystemConfig, systemConfigPath } from '@tnega/config'
+import { knownPrice, type ModelPrice } from '@virga/desk'
 
 /** What is left on the model provider's account, as the provider says. */
 export interface ModelBalance {
@@ -54,6 +55,13 @@ export async function modelBalance(env: NodeJS.ProcessEnv = process.env, fetcher
   // A refusal is a failed read (the last answer stays), not "this provider tells none".
   if (!response.ok) throw new Error(`the balance answered ${response.status}`)
   return balanceFrom(await response.json())
+}
+
+/** The configured model's own price, when the Desk knows it (DeepSeek's API). */
+export async function configuredModelPrice(env: NodeJS.ProcessEnv = process.env): Promise<ModelPrice | undefined> {
+  const config = existsSync(systemConfigPath()) ? await readSystemConfig() : {}
+  const effective = effectiveLlmConfig(config, env)
+  return knownPrice(effective.baseUrl, effective.model)
 }
 
 /** `12.40 CNY` as an owner reads it: `¥12.40`. */

@@ -421,6 +421,60 @@ export interface TokenPrice {
 export interface Used {
   tokens: number
   minutes: number
+  /** What it cost at the model's own price ({@link ModelPrice}), when the server knows it. */
+  cost?: number
+}
+
+/** A model's price per million tokens, in `currency`; `peak` doubles it at the provider's busy hours. */
+export interface ModelPrice {
+  currency: string
+  cacheHit: number
+  cacheMiss: number
+  output: number
+  /** Whether a time is in the provider's peak hours, which cost {@link PEAK_FACTOR} times as much. */
+  peak?: (at: number) => boolean
+}
+
+export const PEAK_FACTOR = 2
+
+/**
+ * DeepSeek's peak hours: 01:00–04:00 and 06:00–10:00 UTC, Monday to Friday
+ * (Chinese public holidays are off-peak too, which this does not know: it errs high).
+ */
+export function deepseekPeak(at: number): boolean {
+  const time = new Date(at)
+  const day = time.getUTCDay()
+  if (day === 0 || day === 6) return false
+  const hour = time.getUTCHours()
+  return (hour >= 1 && hour < 4) || (hour >= 6 && hour < 10)
+}
+
+/**
+ * DeepSeek's own API prices (USD per million tokens, off-peak), from
+ * api-docs.deepseek.com/quick_start/pricing as of 2026-12-28. A Policy's
+ * `limits.tokenPrice` overrides them.
+ */
+export const DEEPSEEK_PRICES: Readonly<Record<string, ModelPrice>> = {
+  'deepseek-flash': { currency: 'USD', cacheHit: 0.003, cacheMiss: 0.15, output: 0.6, peak: deepseekPeak },
+  'deepseek-v4-flash': { currency: 'USD', cacheHit: 0.003, cacheMiss: 0.15, output: 0.6, peak: deepseekPeak },
+  'deepseek-v4-pro': { currency: 'USD', cacheHit: 0.022, cacheMiss: 0.66, output: 1.98, peak: deepseekPeak },
+}
+
+/** The price of a model at its provider, when the Desk knows it: DeepSeek's own API only. */
+export function knownPrice(baseUrl: string | undefined, model: string): ModelPrice | undefined {
+  try {
+    if (new URL(baseUrl ?? '').hostname !== 'api.deepseek.com') return undefined
+  } catch {
+    return undefined
+  }
+  return DEEPSEEK_PRICES[model.toLowerCase()]
+}
+
+/** What one response cost: its prompt (read from the cache or not) and its output, at its time. */
+export function responseCost(price: ModelPrice, used: { prompt: number; cached: number; completion: number }, at: number): number {
+  const cached = Math.min(used.cached, used.prompt)
+  const factor = price.peak?.(at) ? PEAK_FACTOR : 1
+  return factor * ((used.prompt - cached) * price.cacheMiss + cached * price.cacheHit + used.completion * price.output) / 1_000_000
 }
 
 /** One day's usage (UTC). */
@@ -440,8 +494,11 @@ export interface DeskUsage {
   cap?: number
   /** Whether new Work waits because the cap is used up. */
   capped: boolean
-  /** With a `tokenPrice` in the Policy. */
-  cost?: { amount: number; currency: string }
+  /**
+   * With a `tokenPrice` in the Policy (`from: 'policy'`), else from the model's own prices
+   * when the server knows them (`from: 'model'`, DeepSeek's API).
+   */
+  cost?: { amount: number; currency: string; from: 'policy' | 'model' }
   days: UsageDay[]
   /** The Works that used the most this month, most first ({@link USAGE_TOP_WORKS}), over all their runs. */
   works?: WorkUsage[]
@@ -631,6 +688,8 @@ export function limitsOf(policy: Pick<PolicyBody, 'limits'>): DeskLimits {
 export interface Spent {
   tokens: number
   minutes: number
+  /** At the model's own price, when known. */
+  cost?: number
   /** When it was last read from the thread. */
   at: number
 }
@@ -1196,7 +1255,7 @@ export abstract class DeskService extends Service {
    * thread stops. Answers whether it went over just now; usage for an
    * Assignment that is no longer the Work's running one is ignored.
    */
-  abstract spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean>
+  abstract spend(deskId: string, workId: string, assignmentId: string, used: Used): Promise<boolean>
 
   /** Messages relayed to the owner and not answered yet, newest first (default: the last week). */
   abstract relays(deskId: string, options?: { since?: number }): Promise<RelayView[]>

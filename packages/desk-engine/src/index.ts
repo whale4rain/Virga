@@ -121,6 +121,8 @@ export interface DeskEngineConfig {
   coordinatorError?: (deskId: string) => Promise<CoordinatorFailure | undefined>
   /** One cheap request to the model: `undefined` when it answers. Asked while an outage lasts. */
   probeModel?: () => Promise<string | undefined>
+  /** The currency of the model's own prices, when readings carry a cost (default USD). */
+  modelCurrency?: string
   /** How often the model is asked while it refuses; default 5 minutes. */
   modelProbeMs?: number
   /**
@@ -226,6 +228,7 @@ const PULL_WATCH_MS = 5 * 60_000
 class DeskEngine extends DeskService {
   private readonly store: DeskStore
   private readonly sourceKinds: SourcesService
+  private readonly modelCurrency: string
   private readonly statusCache = new Map<string, { at: number; status: TopicStatus }>()
   private pullsReadAt = 0
   private readonly effects: EffectService
@@ -250,6 +253,7 @@ class DeskEngine extends DeskService {
     super(ctx)
     this.store = ctx.get('deskStore')
     this.sourceKinds = ctx.get('sources')
+    this.modelCurrency = config.modelCurrency ?? 'USD'
     this.effects = ctx.get('effects')
     this.now = config.now ?? Date.now
     this.capabilitiesOf = config.capabilities ?? (async () => ({}))
@@ -849,18 +853,20 @@ class DeskEngine extends DeskService {
   }
 
   /** Tokens the Desk used this month (UTC). */
-  private async monthTokens(tx: DeskTx, month: string): Promise<{ tokens: number; minutes: number; days: Awaited<ReturnType<DeskTx['usage']>> }> {
+  private async monthTokens(tx: DeskTx, month: string): Promise<{ tokens: number; minutes: number; cost: number; days: Awaited<ReturnType<DeskTx['usage']>> }> {
     const [year, number] = month.split('-').map(Number)
     // Day 0 of the next month is this month's last day.
     const last = new Date(Date.UTC(year ?? 1970, number ?? 1, 0)).toISOString().slice(0, 10)
     const days = await tx.usage(`${month}-01`, last)
     let tokens = 0
     let minutes = 0
+    let cost = 0
     for (const day of days) {
       tokens += day.works.tokens + day.coordinator.tokens
       minutes += day.works.minutes + day.coordinator.minutes
+      cost += (day.works.cost ?? 0) + (day.coordinator.cost ?? 0)
     }
-    return { tokens, minutes, days }
+    return { tokens, minutes, cost, days }
   }
 
   /**
@@ -888,15 +894,19 @@ class DeskEngine extends DeskService {
     return await this.store.atomic(deskId, async tx => {
       const desk = await this.requireDesk(tx)
       const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
-      const { tokens, minutes, days } = await this.monthTokens(tx, month)
+      const { tokens, minutes, cost: priced, days } = await this.monthTokens(tx, month)
       const price = limits.tokenPrice
       const current = month === usageMonth(this.now())
       // This month: the Policy's cap now. A past one: the cap last saved by its end, if known.
-      const cost = (used: number) => price ? { cost: { amount: Math.round(used / 1_000_000 * price.perMillion * 100) / 100, currency: price.currency } } : {}
+      // The Policy's price wins; else what the model's own prices came to, if any were known.
+      const round = (amount: number) => Math.round(amount * 100) / 100
+      const cost = (used: number, atModel: number) => price
+        ? { cost: { amount: round(used / 1_000_000 * price.perMillion), currency: price.currency, from: 'policy' as const } }
+        : atModel > 0 ? { cost: { amount: round(atModel), currency: this.modelCurrency, from: 'model' as const } } : {}
       const works: WorkUsage[] = []
       for (const entry of await tx.topWorkUsage(month, USAGE_TOP_WORKS)) {
         const work = await tx.work(entry.workId)
-        works.push({ workId: entry.workId, title: work?.title ?? 'A Work no longer kept', tokens: entry.tokens, minutes: Math.round(entry.minutes * 10) / 10, ...cost(entry.tokens) })
+        works.push({ workId: entry.workId, title: work?.title ?? 'A Work no longer kept', tokens: entry.tokens, minutes: Math.round(entry.minutes * 10) / 10, ...cost(entry.tokens, entry.cost ?? 0) })
       }
       const recorded = Object.entries(desk.monthCaps ?? {}).filter(([at]) => at <= month).sort(([a], [b]) => a.localeCompare(b)).at(-1)?.[1]
       const cap = current ? limits.monthlyTokens : recorded !== undefined && recorded > 0 ? recorded : undefined
@@ -904,7 +914,7 @@ class DeskEngine extends DeskService {
         month, tokens, minutes: Math.round(minutes * 10) / 10, days,
         ...(cap !== undefined ? { cap } : {}),
         capped: current && cap !== undefined && tokens >= cap,
-        ...cost(tokens),
+        ...cost(tokens, priced),
         ...(works.length ? { works } : {}),
       }
     }, { lock: false })
@@ -1821,7 +1831,7 @@ class DeskEngine extends DeskService {
     }, { lock: false })
   }
 
-  async spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean> {
+  async spend(deskId: string, workId: string, assignmentId: string, used: Used): Promise<boolean> {
     const over = await this.store.atomic(deskId, async tx => {
       const work = await tx.work(workId)
       if (!work) return false
@@ -1830,13 +1840,17 @@ class DeskEngine extends DeskService {
       if (latest?.id !== assignmentId) return false
       const at = this.now()
       const before = work.spent
-      const now = { tokens: Math.max(0, Math.round(used.tokens)), minutes: Math.max(0, used.minutes), at }
+      const now = { tokens: Math.max(0, Math.round(used.tokens)), minutes: Math.max(0, used.minutes), at, ...(used.cost !== undefined ? { cost: Math.max(0, used.cost) } : {}) }
       // The run's totals so far: the Desk's usage grows by what is new since the last reading,
       // also in the last reading after the run ended (a short run may end before its first).
-      const added = { tokens: Math.max(0, now.tokens - (before?.tokens ?? 0)), minutes: Math.max(0, now.minutes - (before?.minutes ?? 0)) }
+      const added = {
+        tokens: Math.max(0, now.tokens - (before?.tokens ?? 0)), minutes: Math.max(0, now.minutes - (before?.minutes ?? 0)),
+        ...(now.cost !== undefined ? { cost: Math.max(0, now.cost - (before?.cost ?? 0)) } : {}),
+      }
       await tx.addUsage(usageDay(at), 'works', added)
       await tx.addWorkUsage(usageMonth(at), work.id, added)
-      work.spent = { tokens: Math.max(now.tokens, before?.tokens ?? 0), minutes: Math.max(now.minutes, before?.minutes ?? 0), at }
+      const cost = now.cost !== undefined ? Math.max(now.cost, before?.cost ?? 0) : before?.cost
+      work.spent = { tokens: Math.max(now.tokens, before?.tokens ?? 0), minutes: Math.max(now.minutes, before?.minutes ?? 0), at, ...(cost !== undefined ? { cost } : {}) }
       if (work.ended || latest.status !== 'running') {
         await tx.putWork(work)
         return false
