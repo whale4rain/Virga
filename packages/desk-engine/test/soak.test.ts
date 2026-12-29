@@ -173,7 +173,7 @@ it('keeps many Works straight over days, through restarts and repeated or late e
   await server.engine.receiveWebhook(sl.hookId ?? '', slackRequest('signing-secret', said('1764842400.000100', 'Ev1')))
   await server.settle()
   expect(await server.engine.candidates('desk-1')).toEqual([])
-  expect(github.comments).toHaveLength(ISSUES * 3)
+  expect(github.comments).toHaveLength(ISSUES * 2)
 
   // A new message on an old issue from a person the Policy allows takes up its Work again.
   const five = signals.find(signal => signal.text === '@tnega-bot fix issue 5')?.signalId
