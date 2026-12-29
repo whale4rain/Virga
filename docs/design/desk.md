@@ -288,6 +288,10 @@ When the Desk is not in front of you, it still says what needs you, in the brows
 - Notifications are opt-in, per browser (How I work, "Notifications"). The browser asks only when
   you choose them. Once on, a Work that newly needs you while the tab is hidden shows one
   notification (at most three at once), titled with the Work and its line, and pressing it opens
-  that Work. Nothing is told for what was already waiting when the page loaded.
+  that Work. Nothing is told for what was already waiting when the page loaded. When the server
+  pushes (Web Push), turning them on also adds this browser to its devices, so you hear with
+  every tab closed; the page then tells nothing itself, so nothing shows twice.
+- A daily email (Rules, "A daily email", the owner only): what finished, what needs you and what
+  waits, at an hour picked in your own time. When the server cannot send mail, one line says so.
 - The Desk installs as an app (a manifest and a service worker that caches nothing: the Desk is
   live data). On a phone, add it to the home screen and it opens straight to the conversation.

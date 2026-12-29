@@ -4,6 +4,15 @@
  */
 
 const KEY = 'virga.notify'
+/** This browser's push device id on the server, while the Desk pushes to it. */
+const PUSH = 'virga.push'
+
+/** The few calls push needs, so this module does not depend on the whole client. */
+export interface PushApi {
+  deskPushKey(): Promise<{ publicKey: string | null }>
+  deskAddPushDevice(subscription: unknown, device?: string): Promise<{ id: string }>
+  deskRemovePushDevice(deviceId: string): Promise<unknown>
+}
 
 /** The service worker, for notifications that open the Desk and for installing it. */
 export function registerWorker(): void {
@@ -20,13 +29,73 @@ export function notifyState(): NotifyState {
   return Notification.permission === 'granted' && localStorage.getItem(KEY) === 'on' ? 'on' : 'off'
 }
 
-/** Asks the browser once, and keeps the choice for this browser only. */
-export async function turnNotifications(on: boolean): Promise<NotifyState> {
-  if (!on) { localStorage.setItem(KEY, 'off'); return notifyState() }
+/**
+ * Asks the browser once, and keeps the choice for this browser only. With `push` and a server that
+ * pushes, this browser also gets the Desk's pushes, so you hear even with every tab closed.
+ */
+export async function turnNotifications(on: boolean, push?: PushApi): Promise<NotifyState> {
+  if (!on) {
+    localStorage.setItem(KEY, 'off')
+    if (push) await stopPush(push)
+    return notifyState()
+  }
   if (typeof Notification === 'undefined') return 'unsupported'
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission
-  if (permission === 'granted') localStorage.setItem(KEY, 'on')
+  if (permission === 'granted') {
+    localStorage.setItem(KEY, 'on')
+    if (push) await startPush(push)
+  }
   return notifyState()
+}
+
+/** Whether the server pushes to this browser (then the page itself tells nothing, so nothing shows twice). */
+export function pushing(): boolean {
+  return localStorage.getItem(PUSH) !== null
+}
+
+/** The URL-safe base64 key the server gives, as the bytes `pushManager.subscribe` takes. */
+export function keyBytes(key: string): Uint8Array<ArrayBuffer> {
+  const text = atob(key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - key.length % 4) % 4))
+  const bytes = new Uint8Array(new ArrayBuffer(text.length))
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i)
+  return bytes
+}
+
+/** A short name for this device, for the list of devices that get pushes. */
+function deviceName(): string {
+  return /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'Phone' : 'Computer'
+}
+
+/** Notifications were turned on before this server pushed, or before the worker was ready: join push now. */
+export function keepPush(push: PushApi): void {
+  if (notifyState() === 'on' && !pushing()) void startPush(push)
+}
+
+async function startPush(push: PushApi): Promise<void> {
+  try {
+    const registration = await activeWorker()
+    if (!registration || !('pushManager' in registration)) return
+    const { publicKey } = await push.deskPushKey()
+    if (!publicKey) return
+    const subscription = await registration.pushManager.getSubscription()
+      ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) })
+    const device = await push.deskAddPushDevice(subscription.toJSON(), deviceName())
+    localStorage.setItem(PUSH, device.id)
+  } catch {
+    // No push here (the browser refused, or the server has none): the page still tells you while it is open.
+  }
+}
+
+async function stopPush(push: PushApi): Promise<void> {
+  const id = localStorage.getItem(PUSH)
+  localStorage.removeItem(PUSH)
+  try {
+    if (id) await push.deskRemovePushDevice(id)
+    const registration = await activeWorker()
+    await (await registration?.pushManager.getSubscription())?.unsubscribe()
+  } catch {
+    // Already gone.
+  }
 }
 
 /** The tab's title with what needs you first: "(2) Renew the certificate · Virga". */
@@ -67,7 +136,7 @@ export async function notifyNew(items: readonly NeedsYou[], seen: Set<string>, f
   // Only what needs you now stays seen, so a Work that needs you again later is told again.
   seen.clear()
   for (const item of items) seen.add(item.id)
-  if (first || fresh.length === 0 || notifyState() !== 'on' || document.visibilityState === 'visible') return
+  if (first || fresh.length === 0 || notifyState() !== 'on' || pushing() || document.visibilityState === 'visible') return
   const registration = await activeWorker()
   for (const item of fresh.slice(0, 3)) {
     const url = `${import.meta.env.BASE_URL}${item.hash}`

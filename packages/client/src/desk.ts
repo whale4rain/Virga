@@ -421,3 +421,17 @@ export function deskDock(views: readonly DeskWorkView[], options: { doneLimit?: 
 export function deskYourTurn(views: readonly DeskWorkView[]): number {
   return views.filter(view => view.group === 'you').length
 }
+
+/** A browser or phone that gets the Desk's pushes (`GET /api/desk/push/subscriptions`), the signed-in person's own. */
+export interface DeskPushDevice {
+  id: string
+  device?: string
+  createdAt: number
+}
+
+/** The owner's daily email (`GET /api/desk/digest`): where it goes, at which UTC hour, and whether this server can send mail. */
+export interface DeskDigest {
+  email: string | null
+  hour: number
+  available: boolean
+}

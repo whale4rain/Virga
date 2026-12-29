@@ -373,6 +373,8 @@ export function answer(scene: Scene, method: string, path: string): { status: nu
       : topic)
     return { status: 200, body: { work: { ...view, topics, replies } } }
   }
+  if (p === '/api/desk/push') return { status: 200, body: { publicKey: null } }
+  if (p === '/api/desk/digest') return { status: 200, body: { email: 'ocean@example.com', hour: 13, available: true } }
   if (p === '/api/desk/usage') {
     const month = new Date().toISOString().slice(0, 7)
     const today = new Date().getUTCDate()

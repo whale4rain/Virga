@@ -1,3 +1,4 @@
+import { DailyEmail } from './DailyEmail'
 import { useState } from 'react'
 import { DESK_ACT_EVIDENCE, DESK_DEFAULT_LIMITS, type DeskAdmissionRule, type DeskLimits, type DeskPolicy, type DeskPolicyReplay } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
@@ -308,6 +309,8 @@ export function DeskRules({ data }: { data: DeskData }) {
           <p className="d-card-note">Work you ask for may use one more slot than this. Past the day's count, a rule's work is only a forecast. A Work that goes past its budget stops and asks you.</p>
         </div>
       </section>
+
+      {owner && <DailyEmail />}
 
       {shownReplay && (
         <section className="d-part" aria-label="Against recent messages">

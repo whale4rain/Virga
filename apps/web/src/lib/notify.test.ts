@@ -53,3 +53,8 @@ it('tells again about a Work that needs you a second time', async () => {
   await notifyNew([failed], seen, false)
   expect(shown).toEqual(['W needs you', 'W needs you'])
 })
+
+it('reads the server\'s URL-safe push key as bytes', async () => {
+  const { keyBytes } = await import('./notify')
+  expect([...keyBytes('AQID_-8')]).toEqual([1, 2, 3, 255, 239])
+})
