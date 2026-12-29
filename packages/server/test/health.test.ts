@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { SessionEvent } from '@tnega/session'
 import { commandsStatus } from '../src/commands.js'
-import { backupCheck, keysFor, lastTurnError, serverSecrets, settingSecrets, unreachable } from '../src/index.js'
+import { awayCheck, backupCheck, keysFor, lastTurnError, serverSecrets, settingSecrets, unreachable } from '../src/index.js'
 import type { SourceRecord } from '@virga/desk'
 
 const end = (seq: number, error?: string): SessionEvent => ({ id: `e${seq}`, seq, ts: seq, type: 'turn/end', payload: { turn: seq, ...(error ? { error: { message: error } } : {}) } })
@@ -49,4 +49,10 @@ it('knows the server\'s own secrets: keys in its environment, its master key and
   expect(serverSecrets({ DEEPSEEK_API_KEY: 'sk-1234567890', GH_TOKEN: 'ghp_abcdefgh', PATH: '/usr/bin', SHORT_KEY: 'abc' })).toEqual(['sk-1234567890', 'ghp_abcdefgh'])
   const settings: Record<string, string> = { TNEGA_MASTER_KEY: 'master-key-value', DATABASE_URL: 'postgres://virga:pa%24sword9@db/virga' }
   expect(settingSecrets(name => settings[name])).toEqual(['master-key-value', 'pa$sword9'])
+})
+
+it('says how Virga reaches the owner away from the screen, and what to set when it cannot', () => {
+  expect(awayCheck({ push: false, mail: false })).toMatchObject({ id: 'away', ok: false, fix: expect.stringContaining('VIRGA_SMTP_URL') })
+  expect(awayCheck({ push: true, mail: false })).toMatchObject({ id: 'away', ok: true, detail: 'pushes to the devices you turn them on for' })
+  expect(awayCheck({ push: true, mail: true }).detail).toContain('a daily mail')
 })

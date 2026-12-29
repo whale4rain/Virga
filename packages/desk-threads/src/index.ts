@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
 import type { Effect, EffectService } from '@tnega/effects'
-import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, errorText, MEMORY_LIMITS, modelProblem, onceEvery, OWNER_WAYS, type DeskLogger, quotedField, quotedLines, saysAlready, workFolder, workMarker, type WorkView } from '@virga/desk'
+import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, errorText, MEMORY_LIMITS, modelProblem, onceEvery, OWNER_WAYS, responseCost, type DeskLogger, type ModelPrice, quotedField, quotedLines, saysAlready, type Used, workFolder, workMarker, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
 import { sessionTotals } from '@tnega/project-host'
 import type { SessionEvent } from '@tnega/session'
@@ -71,10 +71,19 @@ export const CACHED_TOKEN_WEIGHT = 0.1
  * running counts up to `now`). Counting every cached re-read in full made a
  * long thread look ten times as costly as it was.
  */
-export function usedSince(events: readonly SessionEvent[], since: number, now: number): { tokens: number; minutes: number } {
+export function usedSince(events: readonly SessionEvent[], since: number, now: number, price?: ModelPrice): Used {
   // Tokens from responses since then; a turn that started just before (the dispatch lands
   // before the Assignment is marked started) counts from `since` on.
-  const totals = sessionTotals(events.filter(event => event.ts >= since))
+  const counted = events.filter(event => event.ts >= since)
+  const totals = sessionTotals(counted)
+  // Each response at its own time: a provider's peak hours cost more.
+  let cost = 0
+  if (price) {
+    for (const event of counted) {
+      const one = sessionTotals([event])
+      if (one.responses > 0) cost += responseCost(price, { prompt: one.promptTokens, cached: one.cachedTokens, completion: one.completionTokens }, event.ts)
+    }
+  }
   let activeMs = 0
   let open: number | undefined
   for (const event of events) {
@@ -87,7 +96,7 @@ export function usedSince(events: readonly SessionEvent[], since: number, now: n
   if (open !== undefined) activeMs += Math.max(0, now - Math.max(open, since))
   const cached = Math.min(totals.cachedTokens, totals.promptTokens)
   const tokens = totals.promptTokens - cached + totals.completionTokens + Math.round(cached * CACHED_TOKEN_WEIGHT)
-  return { tokens, minutes: activeMs / 60_000 }
+  return { tokens, minutes: activeMs / 60_000, ...(price ? { cost } : {}) }
 }
 
 /** Desk tools that settle a later message without a new report: handing it back, or calling it unrelated. */
@@ -134,6 +143,8 @@ export interface DeskThreadsConfig {
   now?(): number
   /** Where a failed step is said (the server prints it); default: nowhere. */
   log?: DeskLogger
+  /** The model's price, when the server knows it: readings then carry what they cost. */
+  price?: ModelPrice
 }
 
 function messageId(...parts: readonly string[]): string {
@@ -255,7 +266,7 @@ class DeskThreads {
     const since = assignment.startedAt ?? assignment.createdAt
     // Up to when the run ended, so a last reading after it ended counts only its own turns.
     const until = assignment.status === 'running' || assignment.endedAt === undefined ? this.now() : assignment.endedAt
-    const used = until === this.now() ? usedSince(events, since, until) : usedSince(events.filter(event => event.ts <= until), since, until)
+    const used = until === this.now() ? usedSince(events, since, until, this.config.price) : usedSince(events.filter(event => event.ts <= until), since, until, this.config.price)
     if (view.work.ended || assignment.status !== 'running') {
       // Its last reading: what it used after the one before still counts toward the month.
       await desk.spend(deskId, workId, assignmentId, used)
@@ -368,7 +379,7 @@ class DeskThreads {
     const host = await this.config.host(desk.workspace)
     const { events } = await host.thread(deskId, project.record.coordinatorId)
     const to = this.now()
-    await this.ctx.get('desk').coordinatorUsed(deskId, from, to, usedSince(events.filter(event => event.ts < to), from, to))
+    await this.ctx.get('desk').coordinatorUsed(deskId, from, to, usedSince(events.filter(event => event.ts < to), from, to, this.config.price))
   }
 
   /** `again` names a second showing of the same candidate (after an outage), so it is not taken for the first. */

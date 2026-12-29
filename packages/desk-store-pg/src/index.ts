@@ -1,6 +1,6 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
-import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type UsageDay, type Used, type Work } from '@virga/desk'
+import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type DigestSetting, type PushDevice, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type UsageDay, type Used, type Work } from '@virga/desk'
 import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
 import type { DeskArea, DeskChange } from '@virga/desk'
 import * as decode from './decode.js'
@@ -121,6 +121,26 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
         tokens bigint not null default 0, minutes double precision not null default 0,
         primary key (desk_id, month, work_id))`,
       'create index if not exists desk_usage_work_top on desk_usage_work (desk_id, month, tokens desc)',
+    ],
+  },
+  {
+    version: 7,
+    name: 'what usage cost at the model\'s own price',
+    statements: [
+      'alter table desk_usage add column if not exists cost double precision not null default 0',
+      'alter table desk_usage_work add column if not exists cost double precision not null default 0',
+    ],
+  },
+  {
+    version: 8,
+    name: 'reaching people away from the screen: push devices and the daily digest',
+    statements: [
+      `create table if not exists desk_push_device (
+        desk_id text not null, id text not null, account_id text not null, endpoint text not null,
+        p256dh text not null, auth text not null, device text, created_at timestamptz not null,
+        primary key (desk_id, id), unique (desk_id, endpoint))`,
+      `create table if not exists desk_digest (
+        desk_id text primary key, email text not null, hour int not null, sent_day text)`,
     ],
   },
 ]
@@ -452,9 +472,60 @@ class PgDeskTx implements DeskTx {
     if (used.tokens <= 0 && used.minutes <= 0) return
     this.touched.add('usage')
     await this.sql.query(
-      `insert into desk_usage (desk_id, day, side, tokens, minutes) values ($1, $2::date, $3, $4, $5)
-       on conflict (desk_id, day, side) do update set tokens = desk_usage.tokens + excluded.tokens, minutes = desk_usage.minutes + excluded.minutes`,
-      [this.deskId, day, side, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes)],
+      `insert into desk_usage (desk_id, day, side, tokens, minutes, cost) values ($1, $2::date, $3, $4, $5, $6)
+       on conflict (desk_id, day, side) do update set tokens = desk_usage.tokens + excluded.tokens, minutes = desk_usage.minutes + excluded.minutes,
+         cost = desk_usage.cost + excluded.cost`,
+      [this.deskId, day, side, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes), Math.max(0, used.cost ?? 0)],
+    )
+  }
+
+  async pushDevices(accountId?: string): Promise<PushDevice[]> {
+    const { rows } = await this.sql.query(
+      `select id, account_id, endpoint, p256dh, auth, device, created_at from desk_push_device
+        where desk_id = $1 and ($2::text is null or account_id = $2) order by created_at`,
+      [this.deskId, accountId ?? null],
+    )
+    return rows.map(row => {
+      const device = column(row, 'device')
+      return {
+        id: textColumn(row, 'id'), deskId: this.deskId, accountId: textColumn(row, 'account_id'), endpoint: textColumn(row, 'endpoint'),
+        keys: { p256dh: textColumn(row, 'p256dh'), auth: textColumn(row, 'auth') },
+        ...(typeof device === 'string' ? { device } : {}), createdAt: millis(row, 'created_at'),
+      }
+    })
+  }
+
+  async putPushDevice(device: PushDevice): Promise<void> {
+    await this.sql.query('delete from desk_push_device where desk_id = $1 and endpoint = $2 and id <> $3', [this.deskId, device.endpoint, device.id])
+    await this.sql.query(
+      `insert into desk_push_device (desk_id, id, account_id, endpoint, p256dh, auth, device, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)
+        on conflict (desk_id, id) do update set account_id = excluded.account_id, endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device`,
+      [this.deskId, device.id, device.accountId, device.endpoint, device.keys.p256dh, device.keys.auth, device.device ?? null, new Date(device.createdAt)],
+    )
+  }
+
+  async deletePushDevice(id: string): Promise<boolean> {
+    const { rows } = await this.sql.query('delete from desk_push_device where desk_id = $1 and id = $2 returning id', [this.deskId, id])
+    return rows.length > 0
+  }
+
+  async digest(): Promise<DigestSetting | undefined> {
+    const { rows } = await this.sql.query('select email, hour, sent_day from desk_digest where desk_id = $1', [this.deskId])
+    const row = rows[0]
+    if (!row) return undefined
+    const sentDay = column(row, 'sent_day')
+    return { deskId: this.deskId, email: textColumn(row, 'email'), hour: Number(column(row, 'hour')), ...(typeof sentDay === 'string' ? { sentDay } : {}) }
+  }
+
+  async setDigest(setting: DigestSetting | undefined): Promise<void> {
+    if (!setting) {
+      await this.sql.query('delete from desk_digest where desk_id = $1', [this.deskId])
+      return
+    }
+    await this.sql.query(
+      `insert into desk_digest (desk_id, email, hour, sent_day) values ($1, $2, $3, $4)
+        on conflict (desk_id) do update set email = excluded.email, hour = excluded.hour, sent_day = excluded.sent_day`,
+      [this.deskId, setting.email, setting.hour, setting.sentDay ?? null],
     )
   }
 
@@ -462,23 +533,24 @@ class PgDeskTx implements DeskTx {
     if (used.tokens <= 0 && used.minutes <= 0) return
     this.touched.add('usage')
     await this.sql.query(
-      `insert into desk_usage_work (desk_id, month, work_id, tokens, minutes) values ($1, $2, $3, $4, $5)
-       on conflict (desk_id, month, work_id) do update set tokens = desk_usage_work.tokens + excluded.tokens, minutes = desk_usage_work.minutes + excluded.minutes`,
-      [this.deskId, month, workId, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes)],
+      `insert into desk_usage_work (desk_id, month, work_id, tokens, minutes, cost) values ($1, $2, $3, $4, $5, $6)
+       on conflict (desk_id, month, work_id) do update set tokens = desk_usage_work.tokens + excluded.tokens, minutes = desk_usage_work.minutes + excluded.minutes,
+         cost = desk_usage_work.cost + excluded.cost`,
+      [this.deskId, month, workId, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes), Math.max(0, used.cost ?? 0)],
     )
   }
 
   async topWorkUsage(month: string, limit: number): Promise<Array<{ workId: string } & Used>> {
     const { rows } = await this.sql.query(
-      'select work_id, tokens::float8 as tokens, minutes from desk_usage_work where desk_id = $1 and month = $2 order by tokens desc, minutes desc limit $3',
+      'select work_id, tokens::float8 as tokens, minutes, cost from desk_usage_work where desk_id = $1 and month = $2 order by tokens desc, minutes desc limit $3',
       [this.deskId, month, limit],
     )
-    return rows.map(row => ({ workId: textColumn(row, 'work_id'), tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')) }))
+    return rows.map(row => ({ workId: textColumn(row, 'work_id'), tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')), cost: Number(column(row, 'cost')) }))
   }
 
   async usage(from: string, to: string): Promise<UsageDay[]> {
     const { rows } = await this.sql.query(
-      `select to_char(day, 'YYYY-MM-DD') as day, side, tokens::float8 as tokens, minutes from desk_usage
+      `select to_char(day, 'YYYY-MM-DD') as day, side, tokens::float8 as tokens, minutes, cost from desk_usage
         where desk_id = $1 and day between $2::date and $3::date order by day`,
       [this.deskId, from, to],
     )
@@ -486,7 +558,8 @@ class PgDeskTx implements DeskTx {
     for (const row of rows) {
       const day = textColumn(row, 'day')
       const entry = days.get(day) ?? { day, works: { tokens: 0, minutes: 0 }, coordinator: { tokens: 0, minutes: 0 } }
-      const used = { tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')) }
+      const cost = Number(column(row, 'cost'))
+      const used = { tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')), ...(cost > 0 ? { cost } : {}) }
       if (textColumn(row, 'side') === 'coordinator') entry.coordinator = used
       else entry.works = used
       days.set(day, entry)

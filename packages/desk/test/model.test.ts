@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { formatDeskLog, internalsIn, modelProblem, onceEvery, secretIn, type DeskLog } from '../src/index.js'
+import { deepseekPeak, formatDeskLog, internalsIn, knownPrice, modelProblem, onceEvery, responseCost, secretIn, type DeskLog } from '../src/index.js'
 
 it('tells a provider refusing the account from a passing failure', () => {
   expect(modelProblem('LLM request failed with status 402')).toBe('credit')
@@ -49,4 +49,20 @@ it('finds a secret in a reply, by its saved value or its shape, and names it wit
   expect(secretIn('xoxb-1234567890-abcdef')).toBe('a Slack token')
   expect(secretIn('-----BEGIN OPENSSH PRIVATE KEY-----')).toBe('a private key')
   expect(secretIn('Fixed in 3f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39; see the PR. Risk-free.', ['short'])).toBeUndefined()
+})
+
+it("prices DeepSeek's own API by response: cache hits, misses and output, double at peak hours", () => {
+  const price = knownPrice('https://api.deepseek.com/v1', 'deepseek-flash')
+  expect(price).toMatchObject({ currency: 'USD', cacheHit: 0.003, cacheMiss: 0.15, output: 0.6 })
+  expect(knownPrice('https://opencode.ai/zen/go/v1', 'deepseek-flash')).toBeUndefined()
+  expect(knownPrice('https://api.deepseek.com/v1', 'someone-else')).toBeUndefined()
+  if (!price) return
+  // Saturday noon UTC: off-peak. A million prompt tokens, half from the cache, and 100k out.
+  const offPeak = Date.UTC(2026, 11, 26, 12)
+  expect(responseCost(price, { prompt: 1_000_000, cached: 500_000, completion: 100_000 }, offPeak)).toBeCloseTo(0.5 * 0.15 + 0.5 * 0.003 + 0.1 * 0.6, 6)
+  // Tuesday 07:00 UTC: peak, twice as much.
+  const peak = Date.UTC(2026, 11, 29, 7)
+  expect(deepseekPeak(peak)).toBe(true)
+  expect(deepseekPeak(Date.UTC(2026, 11, 29, 5))).toBe(false)
+  expect(responseCost(price, { prompt: 1_000_000, cached: 0, completion: 0 }, peak)).toBeCloseTo(0.3, 6)
 })

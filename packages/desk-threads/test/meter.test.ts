@@ -10,7 +10,7 @@ import { deskStorePg } from '@virga/desk-store-pg'
 import { sources } from '@virga/sources'
 import { DESK_METER, DESK_METER_MS, deskThreads, stalledRun, usedSince, type DeskProjectHost } from '../src/index.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_usage_work', 'desk_revision', 'desk_schema', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_usage_work', 'desk_push_device', 'desk_digest', 'desk_revision', 'desk_schema', 'effect', 'schedule']
 const START = Date.UTC(2026, 11, 9, 9, 0)
 
 let db: PGlite
@@ -55,6 +55,14 @@ it('counts prompt tokens read from the cache at a tenth, as providers bill them'
   // A long thread re-reads its 100k context every step, 90% from the cache.
   const events = [...turn(START, START + 60_000, { prompt: 100_000, completion: 2_000, cached: 90_000 })]
   expect(usedSince(events, START, START + 60_000)).toEqual({ tokens: 10_000 + 2_000 + 9_000, minutes: 1 })
+})
+
+it("adds what each response cost at the model's own price, when the server knows it", () => {
+  const events = [...turn(START, START + 60_000, { prompt: 100_000, completion: 2_000, cached: 90_000 })]
+  const price = { currency: 'USD', cacheHit: 0.003, cacheMiss: 0.15, output: 0.6 }
+  const used = usedSince(events, START, START + 60_000, price)
+  expect(used.cost).toBeCloseTo((10_000 * 0.15 + 90_000 * 0.003 + 2_000 * 0.6) / 1_000_000, 9)
+  expect(usedSince(events, START, START + 60_000)).not.toHaveProperty('cost')
 })
 
 /** The Desk on PGlite with a stand-in Project host: what the Box was sent, and a thread's Session. */

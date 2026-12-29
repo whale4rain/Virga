@@ -5,6 +5,8 @@ import type {
   DecisionOutcome,
   DeskChange,
   DeskRecord,
+  DigestSetting,
+  PushDevice,
   Disposition,
   Follow,
   MemoryNote,
@@ -114,6 +116,16 @@ export interface DeskTx {
 
   /** Adds to a day's usage of the Desk's Works or its coordinator. */
   addUsage(day: string, side: 'works' | 'coordinator', used: Used): Promise<void>
+  /** The devices that take this Desk's pushes; with `accountId`, one person's. */
+  pushDevices(accountId?: string): Promise<PushDevice[]>
+  /** Saves a device; the same endpoint again replaces it. */
+  putPushDevice(device: PushDevice): Promise<void>
+  /** Forgets a device (gone, or the person took it off); answers whether it was there. */
+  deletePushDevice(id: string): Promise<boolean>
+  /** The Desk's daily digest, if it has one. */
+  digest(): Promise<DigestSetting | undefined>
+  /** Sets the digest, or with `undefined` turns it off. */
+  setDigest(setting: DigestSetting | undefined): Promise<void>
   /** Adds to one Work's use in a month (`YYYY-MM`). */
   addWorkUsage(month: string, workId: string, used: Used): Promise<void>
   /** The Works that used the most in a month, most first. */

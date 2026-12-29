@@ -5,6 +5,8 @@ import { configureTerminalEnvironment } from '@tnega/terminal-local'
 
 /** A name that holds a key: ending in KEY, TOKEN, SECRET, PASSWORD or PAT, or a database URL. */
 const SECRET_NAME = /(?:KEY|TOKEN|SECRET|PASSWORD|_PAT)$|DATABASE_URL/iu
+/** A URL that carries a password (`smtps://user:password@host`), whatever its name. */
+const URL_WITH_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^\s/@:]*:[^\s/@]+@/iu
 
 /**
  * The server's environment as a command sees it: without the server's own
@@ -20,7 +22,7 @@ export function childEnvironment(
   const held = secrets.filter(value => value.length >= 8)
   const out: Record<string, string> = {}
   for (const [name, value] of Object.entries(base)) {
-    if (value === undefined || SECRET_NAME.test(name)) continue
+    if (value === undefined || SECRET_NAME.test(name) || URL_WITH_PASSWORD.test(value)) continue
     if (held.some(secret => value.includes(secret))) continue
     out[name] = value
   }
