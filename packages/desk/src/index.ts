@@ -443,7 +443,20 @@ export interface DeskUsage {
   /** With a `tokenPrice` in the Policy. */
   cost?: { amount: number; currency: string }
   days: UsageDay[]
+  /** The Works that used the most this month, most first ({@link USAGE_TOP_WORKS}), over all their runs. */
+  works?: WorkUsage[]
 }
+
+export interface WorkUsage {
+  workId: string
+  title: string
+  tokens: number
+  minutes: number
+  cost?: { amount: number; currency: string }
+}
+
+/** How many Works a month's usage lists. */
+export const USAGE_TOP_WORKS = 10
 
 /**
  * One line for the server's log: what the Desk did or could not do, in words someone
@@ -897,6 +910,20 @@ export interface TopicView {
   url?: string
   closed?: { at: number; outcome: 'merged' | 'closed' }
   lastSignalAt?: number
+  /** A pull request's checks on its latest commit, read from the platform (a Work's page only). */
+  checks?: TopicChecks
+}
+
+/** A pull request's checks: `failing` names the checks that failed. */
+export interface TopicChecks {
+  state: 'passing' | 'failing' | 'pending'
+  failing?: string[]
+}
+
+/** What a Source reads of a Topic from its platform now (see `SourceKind.topicStatus`). */
+export interface TopicStatus {
+  title?: string
+  checks?: TopicChecks
 }
 
 /** A Work with the request it came from and the Topics it follows (`GET /api/desk/works/:id`). */

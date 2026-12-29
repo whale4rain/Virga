@@ -80,6 +80,9 @@ import {
   quotedLines,
   WORK_LIST_ENDED,
   topicSummary,
+  USAGE_TOP_WORKS,
+  type WorkUsage,
+  type TopicStatus,
 } from '@virga/desk'
 import { DEFAULT_POLICY, acceptsInferred, actingRules, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
 import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules, waitingAssignments } from './act.js'
@@ -214,9 +217,14 @@ export interface CoordinatorFailure {
   at: number
 }
 
+/** How long a pull request's status read for a Work's page is kept, and how long a read may take. */
+const TOPIC_STATUS_MS = 60_000
+const TOPIC_STATUS_WAIT_MS = 3_000
+
 class DeskEngine extends DeskService {
   private readonly store: DeskStore
   private readonly sourceKinds: SourcesService
+  private readonly statusCache = new Map<string, { at: number; status: TopicStatus }>()
   private readonly effects: EffectService
   private readonly now: () => number
   private readonly timeoutMs: number
@@ -881,13 +889,20 @@ class DeskEngine extends DeskService {
       const price = limits.tokenPrice
       const current = month === usageMonth(this.now())
       // This month: the Policy's cap now. A past one: the cap last saved by its end, if known.
+      const cost = (used: number) => price ? { cost: { amount: Math.round(used / 1_000_000 * price.perMillion * 100) / 100, currency: price.currency } } : {}
+      const works: WorkUsage[] = []
+      for (const entry of await tx.topWorkUsage(month, USAGE_TOP_WORKS)) {
+        const work = await tx.work(entry.workId)
+        works.push({ workId: entry.workId, title: work?.title ?? 'A Work no longer kept', tokens: entry.tokens, minutes: Math.round(entry.minutes * 10) / 10, ...cost(entry.tokens) })
+      }
       const recorded = Object.entries(desk.monthCaps ?? {}).filter(([at]) => at <= month).sort(([a], [b]) => a.localeCompare(b)).at(-1)?.[1]
       const cap = current ? limits.monthlyTokens : recorded !== undefined && recorded > 0 ? recorded : undefined
       return {
         month, tokens, minutes: Math.round(minutes * 10) / 10, days,
         ...(cap !== undefined ? { cap } : {}),
         capped: current && cap !== undefined && tokens >= cap,
-        ...(price ? { cost: { amount: Math.round(tokens / 1_000_000 * price.perMillion * 100) / 100, currency: price.currency } } : {}),
+        ...cost(tokens),
+        ...(works.length ? { works } : {}),
       }
     }, { lock: false })
   }
@@ -1815,7 +1830,9 @@ class DeskEngine extends DeskService {
       const now = { tokens: Math.max(0, Math.round(used.tokens)), minutes: Math.max(0, used.minutes), at }
       // The run's totals so far: the Desk's usage grows by what is new since the last reading,
       // also in the last reading after the run ended (a short run may end before its first).
-      await tx.addUsage(usageDay(at), 'works', { tokens: Math.max(0, now.tokens - (before?.tokens ?? 0)), minutes: Math.max(0, now.minutes - (before?.minutes ?? 0)) })
+      const added = { tokens: Math.max(0, now.tokens - (before?.tokens ?? 0)), minutes: Math.max(0, now.minutes - (before?.minutes ?? 0)) }
+      await tx.addUsage(usageDay(at), 'works', added)
+      await tx.addWorkUsage(usageMonth(at), work.id, added)
       work.spent = { tokens: Math.max(now.tokens, before?.tokens ?? 0), minutes: Math.max(now.minutes, before?.minutes ?? 0), at }
       if (work.ended || latest.status !== 'running') {
         await tx.putWork(work)
@@ -1890,18 +1907,24 @@ class DeskEngine extends DeskService {
   }
 
   async workDetail(deskId: string, workId: string): Promise<WorkDetail | undefined> {
-    return await this.store.atomic(deskId, async tx => {
+    const read = await this.store.atomic(deskId, async tx => {
       const work = await tx.work(workId)
       if (!work) return undefined
       const view = await this.view(tx, work)
       const signal = await tx.signal(work.origin.signalId)
       const topics = await this.topicViews(tx, view.follows, true)
       const replies = (await tx.outbox(work.id)).sort((a, b) => a.queuedAt - b.queuedAt).map(replyView)
-      return {
+      const sources = new Map((await tx.sources()).map(source => [source.id, source]))
+      const detail: WorkDetail = {
         ...view, topics, replies,
         ...(signal ? { origin: { actor: signal.actor, text: signal.body.text, at: signal.at, ...(signal.body.url ? { url: signal.body.url } : {}) } } : {}),
       }
+      return { detail, sources }
     }, { lock: false })
+    if (!read) return undefined
+    // Outside the transaction: the platform may take a few seconds.
+    const { detail, sources } = read
+    return { ...detail, topics: await Promise.all(detail.topics.map(topic => this.withStatus(sources.get(topic.sourceId), topic))) }
   }
 
   async works(deskId: string, options: { ended?: number } = {}): Promise<WorkView[]> {
@@ -1916,6 +1939,27 @@ class DeskEngine extends DeskService {
       }
       return views
     }, { lock: false })
+  }
+
+  /**
+   * An open pull request's title and checks as its platform has them now, for a Work's page:
+   * read at most once a minute per Topic, and never longer than a few seconds. A platform that
+   * cannot answer leaves the Topic as the Desk kept it.
+   */
+  private async withStatus(source: SourceRecord | undefined, topic: TopicView): Promise<TopicView> {
+    const kind = source ? this.sourceKinds.kind(source.kind) : undefined
+    if (!source || !kind?.topicStatus || topic.closed || !topic.externalKey.startsWith('pr/')) return topic
+    const key = `${source.id}:${topic.externalKey}`
+    const known = this.statusCache.get(key)
+    let status = known && this.now() - known.at < TOPIC_STATUS_MS ? known.status : undefined
+    if (!status) {
+      const read = kind.topicStatus(source, topic.externalKey)
+      const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), TOPIC_STATUS_WAIT_MS).unref())
+      status = await Promise.race([read, timeout]).catch(() => undefined) ?? (known?.status ?? {})
+      this.statusCache.set(key, { at: this.now(), status })
+      if (this.statusCache.size > 500) this.statusCache.delete(this.statusCache.keys().next().value ?? key)
+    }
+    return { ...topic, ...(!topic.title && status.title ? { title: status.title } : {}), ...(status.checks ? { checks: status.checks } : {}) }
   }
 
   /** The followed Topics, named; `last` adds when each last heard a message. */

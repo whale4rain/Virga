@@ -1,3 +1,4 @@
+import { DEFAULT_BALANCE_WARN, formatBalance, type ModelBalance } from './balance.js'
 import { BACKUP_EVERY_MS, type BackupStatus } from './backup.js'
 import type { Context } from '@tnega/core'
 import type { SessionEvent } from '@tnega/session'
@@ -50,7 +51,22 @@ export interface DeskHealthInput {
   commands?(): Promise<CommandsStatus>
   /** The server's automatic backups; absent, nothing is said. */
   backups?(): Promise<BackupStatus>
+  /** What is left on the model provider's account, if it says; and below how much to warn. */
+  balance?(): Promise<ModelBalance | undefined>
+  balanceWarn?: number
   now?(): number
+}
+
+/** The health line for the model provider's balance: warned while there is still some left. */
+export function balanceCheck(balance: ModelBalance, warn: number): DeskCheck {
+  const left = `${formatBalance(balance)} left on the model account`
+  if (!balance.available || balance.amount <= 0) {
+    return { id: 'balance', ok: false, title: 'The model account has run out', detail: left, fix: 'Whoever pays for the model: top up the account. Work waits and goes on by itself once it can.' }
+  }
+  if (balance.amount < warn) {
+    return { id: 'balance', ok: false, title: 'The model account is running low', detail: left, fix: 'Whoever pays for the model: top up the account before it runs out; then Work stops until it is.' }
+  }
+  return { id: 'balance', ok: true, title: left, detail: left }
 }
 
 /** The health line for the server's backups, when they are not being made. */
@@ -150,6 +166,9 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
       ? { id: 'usage', ok: false, title: 'This month\'s token cap is used up', detail: `${usage.tokens.toLocaleString('en-US')} of ${usage.cap.toLocaleString('en-US')} tokens used in ${usage.month}.`, fix: 'New Work waits until next month. Raise the monthly cap in Rules to go on now.' }
       : { id: 'usage', ok: true, title: `${Math.round(usage.tokens / usage.cap * 100)}% of this month's tokens used` })
   }
+
+  const balance = await input.balance?.().catch(() => undefined)
+  if (balance) checks.push(balanceCheck(balance, input.balanceWarn ?? DEFAULT_BALANCE_WARN))
 
   // Backups are the server's: said only when they are not being made.
   const backups = await input.backups?.().catch(() => undefined)

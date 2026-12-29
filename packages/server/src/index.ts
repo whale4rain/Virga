@@ -6,6 +6,7 @@ import type { ServerExtension, ServerExtensionHost } from '@tnega/host'
 import type { SqlClient } from '@virga/desk-store-pg'
 import { GITHUB_TOKEN_SECRET, deskCapability, deskProjectExtensions, deskSourcesFrom, serverSecrets, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
 import { withoutServerKeys } from './child-env.js'
+import { cachedBalance, modelBalance } from './balance.js'
 import { resolveTnegaHome } from '@tnega/home'
 import { defaultServerDir } from '@tnega/cli/server-command'
 import { systemConfigPath } from '@tnega/config'
@@ -19,6 +20,7 @@ import { virgaWeb } from './web.js'
 export * from './capability.js'
 export * from './web.js'
 export * from './health.js'
+export * from './balance.js'
 export * from './backup.js'
 
 const SOURCE_TITLES: Record<DeskExtraSource, string> = { slack: 'Slack', feishu: 'Feishu', lark: 'Lark', mail: 'Mail', calendar: 'Calendar' }
@@ -108,6 +110,12 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         ...(host.setting('VIRGA_ALLOW_PRIVATE_HOSTS') === '1' ? { allowPrivateHosts: true } : {}),
         commands: commandsStatus(name => host.setting(name)),
         probeModel: () => probeModel(),
+        // The provider's balance, every 10 minutes, so the owner hears before it runs out (VIRGA_BALANCE=off: never).
+        ...(host.setting('VIRGA_BALANCE') !== 'off' ? { balance: cachedBalance(() => modelBalance()) } : {}),
+        ...(() => {
+          const warn = Number(host.setting('VIRGA_BALANCE_WARN'))
+          return Number.isFinite(warn) && warn > 0 ? { balanceWarn: warn } : {}
+        })(),
         serverSecrets: settingSecrets(name => host.setting(name)),
       }
       // Works' commands on this machine start without the server's own keys, unless VIRGA_COMMAND_ENV=all.

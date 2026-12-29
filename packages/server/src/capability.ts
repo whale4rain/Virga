@@ -19,6 +19,7 @@ import type { ProjectKind, ProjectRecord } from '@tnega/project'
 import type { ProjectExtension } from '@tnega/project-host'
 import { MAX_SLOTS } from '@virga/policy'
 import type { BackupStatus } from './backup.js'
+import type { ModelBalance } from './balance.js'
 import { coordinatorFailure, deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
 
 /**
@@ -83,6 +84,9 @@ export interface DeskCapabilitySpec {
   serverSecrets?: string[]
   /** The server's automatic backups, for the health list. */
   backups?: () => Promise<BackupStatus>
+  /** The model provider's balance, when it tells one; and below how much to warn. */
+  balance?: () => Promise<ModelBalance | undefined>
+  balanceWarn?: number
   /** Where the Desk's log lines go; default: the server's stdout and stderr. */
   log?: (entry: DeskLog) => void
   /** An account on this server by login or id: to share a Desk, and to name a shared Desk's owner. */
@@ -264,6 +268,8 @@ export const deskCapability: Plugin = {
           ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
           ...(spec.commands ? { commands: spec.commands } : {}),
           ...(spec.backups ? { backups: spec.backups } : {}),
+          ...(spec.balance ? { balance: spec.balance } : {}),
+          ...(spec.balanceWarn !== undefined ? { balanceWarn: spec.balanceWarn } : {}),
         })
         healthCache.set(deskId, { at: Date.now(), checks })
         void checks.catch(() => healthCache.delete(deskId))
