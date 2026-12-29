@@ -15,6 +15,7 @@ it('reads a commit\'s checks as one state, a check that ran again by its newest 
   expect(checksOf([{ id: 1, name: 'test', status: 'in_progress' }, { id: 2, name: 'lint', status: 'completed', conclusion: 'success' }])).toEqual({ state: 'pending' })
   expect(checksOf([{ id: 3, name: 'test', status: 'completed', conclusion: 'failure' }, { id: 4, name: 'build', status: 'completed', conclusion: 'timed_out' }, { id: 5, name: 'lint', status: 'queued' }]))
     .toEqual({ state: 'failing', failing: ['build', 'test'] })
+  expect(checksOf([{ id: 1, name: 'test', status: 'completed', conclusion: 'cancelled' }])).toEqual({ state: 'failing', failing: ['test'] })
   expect(checksOf([{ id: 1, name: 'test', status: 'completed', conclusion: 'failure' }, { id: 9, name: 'test', status: 'completed', conclusion: 'success' }])).toEqual({ state: 'passing' })
 })
 

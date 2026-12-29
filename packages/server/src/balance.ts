@@ -51,7 +51,8 @@ export async function modelBalance(env: NodeJS.ProcessEnv = process.env, fetcher
   const apiKey = effectiveApiKey(config, env, effective.modelId)
   if (!url || !apiKey) return undefined
   const response = await fetcher(url, { headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(10_000) })
-  if (!response.ok) return undefined
+  // A refusal is a failed read (the last answer stays), not "this provider tells none".
+  if (!response.ok) throw new Error(`the balance answered ${response.status}`)
   return balanceFrom(await response.json())
 }
 
