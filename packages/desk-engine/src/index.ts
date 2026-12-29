@@ -28,6 +28,7 @@ import {
   type ModelOutage,
   MODEL_PROBLEM_TEXT,
   modelProblem,
+  internalsIn,
   type DeskChange,
   type DeskRecord,
   type DeskMember,
@@ -171,6 +172,15 @@ const SOURCE_TUNABLE: readonly string[] = ['connection']
 
 function sameReplyPath(a: { sourceId: string; address: Readonly<Record<string, unknown>> }, b: typeof a): boolean {
   return a.sourceId === b.sourceId && JSON.stringify(a.address) === JSON.stringify(b.address)
+}
+
+/**
+ * A Work's reply is read by outsiders: one that describes this server (its sandbox, paths,
+ * settings) is refused before anything is written, so the Work says it again in terms of the work.
+ */
+function refuseInternals(text: string): void {
+  const internal = internalsIn(text)
+  if (internal) throw new DeskError(`this reply was not posted: it describes this server ("${internal}") rather than the work. Say it again in terms of the work only, or say only that you are blocked and the owner was asked; put the details in your report text, which only the owner reads`, 'DESK_INVALID')
 }
 
 class DeskEngine extends DeskService {
@@ -742,7 +752,10 @@ class DeskEngine extends DeskService {
     desk.modelOutage = outage
     await tx.putDesk(desk)
     const { title, fix } = MODEL_PROBLEM_TEXT[outage.problem]
-    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:${outage.problem}:${outage.since}`), payload: { deskId: tx.deskId, text: `${title}. ${fix} Requests wait meanwhile, and nothing is posted outside.` } })
+    let waiting = 0
+    for (const topic of await tx.activeTopics()) waiting += topic.queued.length + (topic.assessment?.signalIds.length ?? 0)
+    const wait = waiting === 0 ? 'New requests wait meanwhile' : `${waiting} request${waiting === 1 ? ' waits' : 's wait'} for it meanwhile`
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:${outage.problem}:${outage.since}`), payload: { deskId: tx.deskId, text: `${title}. ${fix} ${wait}, and nothing is posted outside.` } })
   }
 
   /** The model answers again: Works whose thread stopped on it are told to carry on. */
@@ -757,6 +770,7 @@ class DeskEngine extends DeskService {
       await this.addInput(tx, work, { kind: 'notice', text: 'The model answers again after it refused for a while. Carry on with this Work where you stopped.' })
     }
     await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:back:${outage.since}`), payload: { deskId: tx.deskId, text: 'Virga\'s model answers again: waiting requests and Work go on.' } })
+    await tx.enqueue({ kind: DESK_EFFECTS.resume, key: deskEffectKey(tx.deskId, 'resume', String(outage.since)), payload: { deskId: tx.deskId } })
   }
 
   async capabilities(): Promise<DeskCapabilities> {
@@ -1016,6 +1030,7 @@ class DeskEngine extends DeskService {
 
   async ack(deskId: string, threadId: string, text: string): Promise<OutboxMessage> {
     if (!text.trim()) throw new DeskError('an acknowledgement needs text', 'DESK_INVALID')
+    refuseInternals(text)
     const message = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
@@ -1034,6 +1049,7 @@ class DeskEngine extends DeskService {
   }
 
   async report(deskId: string, threadId: string, input: Omit<Report, 'at'> & { reply?: string; pr?: string }): Promise<WorkView> {
+    if (input.reply) refuseInternals(input.reply)
     const view = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
@@ -1730,7 +1746,11 @@ class DeskEngine extends DeskService {
    * request coming in, nothing else would find out it answers again, and its Works would wait on.
    */
   private async probeOutages(waiting: readonly DeskRecord[]): Promise<void> {
-    if (!this.probeModel || waiting.length === 0 || this.now() - this.probedAt < this.modelProbeMs) return
+    if (!this.probeModel || waiting.length === 0) return
+    // Soon after it starts, credit is often added within minutes: ask every minute for the first ten.
+    const youngest = Math.max(...waiting.map(desk => desk.modelOutage?.since ?? 0))
+    const every = this.now() - youngest < 10 * 60_000 ? Math.min(60_000, this.modelProbeMs) : this.modelProbeMs
+    if (this.now() - this.probedAt < every) return
     this.probedAt = this.now()
     const error = await this.probeModel().catch((failure: unknown) => failure instanceof Error ? failure.message : String(failure))
     if (error !== undefined) return

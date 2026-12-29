@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import { isWorkBrief, workFolder, workOfBrief, type DeskService, type ReportKind } from '@virga/desk'
+import { internalsIn, isWorkBrief, workFolder, workOfBrief, type DeskService, type ReportKind } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -67,7 +67,7 @@ export const WORK_HIDDEN_TOOLS: readonly string[] = [
 export const SERVER_INTERNALS = /\b(?:sandbox(?:ed|ing)?|bwrap|bubblewrap|landlock|seatbelt|approval (?:request|card|prompt)s?|tool (?:call|approval)s?|this (?:session|host)|permission prompts?|TNEGA_[A-Z_]+|\/srv\/|\.tnega\/)/iu
 
 function refuseInternals(text: string): void {
-  const named = SERVER_INTERNALS.exec(text)?.[0]
+  const named = SERVER_INTERNALS.exec(text)?.[0] ?? internalsIn(text)
   if (named) throw new ToolInputError(`The reply names how this server runs you ("${named}"). The person who asked never hears that: say in plain words what is done and what is missing, for example "I'm blocked on access I don't have, and I've asked the owner." Put the details in text, for the owner.`)
 }
 

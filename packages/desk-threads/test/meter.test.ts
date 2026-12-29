@@ -241,3 +241,16 @@ it('keeps a run that reported, or still runs, as it is', () => {
   ]
   expect(stalledRun([...events, ...progressOnly], START, START + 5_000, START + 600_000)).toEqual({ at: START + 42_000 })
 })
+
+it('asks the coordinator to answer the person after an outage, only when its last turn failed', async () => {
+  const { effects, events, sent } = await setup()
+  events.push(...turn(START, START + 1_000))
+  await effects.enqueue({ kind: DESK_EFFECTS.resume, key: 'desk-1:resume:1', payload: { deskId: 'desk-1' } })
+  await effects.tick()
+  expect(sent).toEqual([])
+  events.push({ id: `e${seq}`, seq: seq++, ts: START + 2_000, type: 'turn/start', payload: { turn: seq } })
+  events.push({ id: `e${seq}`, seq: seq++, ts: START + 3_000, type: 'turn/end', payload: { turn: seq, error: { message: 'LLM request failed with status 402' } } })
+  await effects.enqueue({ kind: DESK_EFFECTS.resume, key: 'desk-1:resume:2', payload: { deskId: 'desk-1' } })
+  await effects.tick()
+  expect(sent).toEqual([expect.objectContaining({ sender: { kind: 'agent', id: 'desk' }, recipients: [{ kind: 'agent', id: 'coord' }], kind: 'signal', text: expect.stringContaining('answer it now') })])
+})

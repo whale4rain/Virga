@@ -74,6 +74,15 @@ export function modelProblem(error: string | undefined): ModelProblem | undefine
   return undefined
 }
 
+/**
+ * Whether a Work's reply describes the server rather than the work: a sandbox, a path on the
+ * server, a setting's name, a Node error. Such a reply is held, not posted where outsiders read.
+ */
+export function internalsIn(text: string): string | undefined {
+  const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\blandlock\b|spawnSync|\bE(?:NOENT|ACCES|CONNREFUSED|PERM)\b|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|DATABASE_URL|\.tnega\/|(?:^|[\s`'"])\/(?:home|root|tmp)\/\S+|[A-Za-z]:\\Users\\|\bat \S+ \(\S+:\d+:\d+\)/u.exec(text)
+  return found?.[0].trim()
+}
+
 /** One sentence for the owner, and what to do. */
 export const MODEL_PROBLEM_TEXT: Record<ModelProblem, { title: string; fix: string }> = {
   credit: { title: 'Virga\'s model account is out of credit', fix: 'Add credit with the model provider, then ask Virga again.' },
@@ -805,6 +814,11 @@ export const DESK_EFFECTS = {
    * `replaces` (a thread id) when it replaced a running Assignment whose turn must stop first.
    */
   launch: 'desk.launch',
+  /**
+   * The model answers again after an outage: if the coordinator's last turn failed on it, ask
+   * it to answer the person's last message now. Payload: `deskId`.
+   */
+  resume: 'desk.resume',
   /** Hand a Work's waiting Inputs to its Thread. Payload: `deskId`, `workId`. */
   deliver: 'desk.deliver',
   /** Send one outbox message through its Source. Payload: `deskId`, `messageId`. */
