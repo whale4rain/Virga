@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { conversationFromSnapshot, conversationItems, parseFrame, reduceConversation } from '../src/conversation.js'
+import { conversationFromSnapshot, conversationItems, parseFrame, reduceConversation, withKnownSteps } from '../src/conversation.js'
 
 const COORD = 'coord-1'
 const envelope = (id: string, kind: string, from: 'user' | 'agent', text: string, at: number, extra: Record<string, unknown> = {}) => ({
@@ -90,5 +90,15 @@ describe('the Desk conversation', () => {
     expect(state.running?.['th-1']).toBe('Running pnpm test')
     state = reduceConversation(state, { type: 'agent-status', agentId: 'th-1', status: 'idle' })
     expect(state.running).toEqual({})
+  })
+
+  it('keeps the steps it knows for threads still running when the conversation is read again', () => {
+    const before = conversationFromSnapshot({ ...snapshot, running: { 'th-1': true, 'th-2': true } })
+    const fresh = conversationFromSnapshot({ ...snapshot, running: { 'th-1': true, 'th-2': false } })
+    if (!before || !fresh) throw new Error('no state')
+    let current = reduceConversation(before, { type: 'activity', agentId: 'th-1', text: 'Running pnpm test' })
+    current = reduceConversation(current, { type: 'activity', agentId: 'th-2', text: 'Reading README.md' })
+    expect(withKnownSteps(fresh, current).running).toEqual({ 'th-1': 'Running pnpm test' })
+    expect(withKnownSteps(fresh, undefined).running).toEqual({ 'th-1': '' })
   })
 })

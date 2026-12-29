@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { reduceConversation, type ConversationMessage, type ConversationState } from '@virga/client/conversation'
+import { reduceConversation, withKnownSteps, type ConversationMessage, type ConversationState } from '@virga/client/conversation'
 import { api } from './api'
 
 export interface Conversation {
@@ -31,7 +31,8 @@ export function useConversation(workspace: string, deskId: string, enabled: bool
       return
     }
     try {
-      setState(await api.deskConversation(workspace, deskId))
+      const fresh = await api.deskConversation(workspace, deskId)
+      setState(current => withKnownSteps(fresh, current))
       setError(undefined)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
@@ -58,7 +59,7 @@ export function useConversation(workspace: string, deskId: string, enabled: bool
         // Frames sent while it was down (status, chunks, decisions) are not replayed: read it all again.
         if (wasDown) {
           wasDown = false
-          void api.deskConversation(workspace, deskId).then(fresh => { if (alive) setState(fresh) }, () => undefined)
+          void api.deskConversation(workspace, deskId).then(fresh => { if (alive) setState(current => withKnownSteps(fresh, current)) }, () => undefined)
         }
       })
     }, (caught: unknown) => {

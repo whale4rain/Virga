@@ -166,6 +166,18 @@ export function conversationFromSnapshot(value: unknown): ConversationState | un
   }
 }
 
+/**
+ * A fresh read of the conversation, keeping the steps already known for
+ * threads that still run: the snapshot says only who runs, and the stream may
+ * have told this page their steps before the read came back.
+ */
+export function withKnownSteps(fresh: ConversationState, current: ConversationState | undefined): ConversationState {
+  const known = current?.running
+  if (!known || !fresh.running) return fresh
+  const running = Object.fromEntries(Object.entries(fresh.running).map(([id, step]) => [id, step || known[id] || '']))
+  return { ...fresh, running }
+}
+
 /** Folds one frame of the Project's stream into the conversation. Frames it does not know leave it as it is. */
 export function reduceConversation(state: ConversationState, value: unknown): ConversationState {
   const event = record(value)
