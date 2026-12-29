@@ -16,7 +16,7 @@ import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
-import { deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
+import { coordinatorError, deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
 
 /** How long a Desk's health answer is reused. */
 const HEALTH_CACHE_MS = 15_000
@@ -159,6 +159,7 @@ export const deskCapability: Plugin = {
     await ctx.plugin(deskEngine, {
       ...(spec.passMs !== undefined ? { passMs: spec.passMs } : {}),
       ...(commands ? { capabilities: async () => ({ commands: await commands() }) } : {}),
+      coordinatorError: (deskId: string) => coordinatorError(ctx, deskId, spec.host),
     })
     await ctx.plugin(deskThreads, { host: spec.host })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.
