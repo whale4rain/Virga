@@ -95,6 +95,8 @@ const DESK_ENDINGS: ReadonlySet<string> = new Set(['signal_hand_back', 'topic_un
 
 /** How the Desk's one automatic retry of a run that stopped on an error begins. */
 const RUN_AGAIN = 'Your last turn stopped on an error'
+/** The start of the Desk's one reminder after a turn that ended without a result. */
+const NO_RESULT = 'Your last turn ended without a result'
 
 /**
  * Whether a thread's last turn ended, at least {@link DESK_METER_MS} ago and
@@ -226,6 +228,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
     '- Before you report ready, check your own result as a reviewer would: run the tests or checks that cover your change, read your diff against the mandate (nothing more, nothing missing), and make sure the pull request you name exists. Report ready with the handoff the owner reads instead of opening the code: changes (each file and what changed, one line each), verified (what you ran and how it went) and risks (what is left, unverified or risky).',
     '- Review comments on the pull request you opened are part of this Work: do what keeps your change correct and complete (a note, a test, a fix to your change) and reply with work_report, which answers on the pull request.',
     '- If a later message asks for a separate task, or one the mandate rules out, hand it back with signal_hand_back instead of doing it, and post nothing for it (no work_ack): the Desk decides it on its own.',
+    '- When work_report refuses a reply, fix it and call work_report again in the same turn; never end a turn on a refused report.',
     '- Replies leave only through these tools: never comment on an issue or pull request yourself (no gh issue comment, gh pr comment or review), since the Desk posts your work_report reply. Nothing you write elsewhere reaches the person who asked. Publish an artifact only when the result is a long deliverable the reply links to.',
   ].join('\n')
 }
@@ -279,6 +282,11 @@ class DeskThreads {
     if (stalled?.error && !view.work.inputs.some(input => input.kind === 'notice' && input.at >= since && input.text.startsWith(RUN_AGAIN))) {
       // Not running any more (the nudge found nothing to tell): recorded below instead.
       if (await desk.nudge(deskId, workId, `${RUN_AGAIN} (${stalled.error}). Carry on where you stopped; if the same error comes back, report it with work_report.`)) return
+    }
+    // A turn that ended cleanly without a result (a refused reply it did not send again, say) gets
+    // one reminder too, before the owner is asked.
+    if (stalled && !stalled.error && !view.work.inputs.some(input => input.kind === 'notice' && input.at >= since && input.text.startsWith(NO_RESULT))) {
+      if (await desk.nudge(deskId, workId, `${NO_RESULT}. Call work_report now: kind ready with the reply if the work is done, or waiting, blocked or dropped with why. If a reply was refused, send it again without what was refused (a key, a token, how this server runs).`)) return
     }
     if (stalled) {
       await desk.report(deskId, assignment.threadId, stalled.error
