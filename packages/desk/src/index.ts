@@ -53,6 +53,8 @@ export interface DeskRecord {
   modelOutage?: ModelOutage
   /** When the last outage ended: a coordinator turn the model refused before then belongs to it. */
   modelBackAt?: number
+  /** The month and cap the owner was last told were used up (`2026-12:5000000`): told once each. */
+  capNotice?: string
 }
 
 /** Why the model refuses: `credit` (the account has no balance), `key` (the key is refused). */
@@ -374,6 +376,55 @@ export interface DeskLimits {
   dailyWorks: number
   /** Each new Mandate's budget. */
   budget: Budget
+  /**
+   * Tokens the whole Desk (its Works and its coordinator) may use in a calendar month (UTC).
+   * Past it, new Work waits until the next month or a higher cap; absent, no cap.
+   */
+  monthlyTokens?: number
+  /** What a million tokens cost with the model provider, so usage shows a cost. */
+  tokenPrice?: TokenPrice
+}
+
+export interface TokenPrice {
+  perMillion: number
+  /** Like `USD` or `CNY`. */
+  currency: string
+}
+
+/** What one side of the Desk used on a day. */
+export interface Used {
+  tokens: number
+  minutes: number
+}
+
+/** One day's usage (UTC). */
+export interface UsageDay {
+  day: string
+  works: Used
+  coordinator: Used
+}
+
+/** What the Desk used in a month, against its cap. */
+export interface DeskUsage {
+  /** `YYYY-MM`, UTC. */
+  month: string
+  tokens: number
+  minutes: number
+  /** The month's cap, if the Policy sets one. */
+  cap?: number
+  /** Whether new Work waits because the cap is used up. */
+  capped: boolean
+  /** With a `tokenPrice` in the Policy. */
+  cost?: { amount: number; currency: string }
+  days: UsageDay[]
+}
+
+/** The UTC day and month of a time. */
+export function usageDay(at: number): string {
+  return new Date(at).toISOString().slice(0, 10)
+}
+export function usageMonth(at: number): string {
+  return new Date(at).toISOString().slice(0, 7)
 }
 
 /**
@@ -691,7 +742,7 @@ export function stageGroup(stage: WorkStage): StageGroup {
 // The engine's surface ---------------------------------------------------------
 
 /** What a write touched, so a screen refetches only that: `signals` covers relays, `decisions` the forecast, `desk` members and people. */
-export type DeskArea = 'desk' | 'sources' | 'policy' | 'signals' | 'decisions' | 'works' | 'memory'
+export type DeskArea = 'desk' | 'sources' | 'policy' | 'signals' | 'decisions' | 'works' | 'memory' | 'usage'
 
 /** One committed write on a Desk. */
 export interface DeskChange {
@@ -851,6 +902,8 @@ export const DESK_EFFECTS = {
    * it to answer the person's last message now. Payload: `deskId`.
    */
   resume: 'desk.resume',
+  /** Read what the coordinator used since the last reading. Payload: `deskId`, `from`. */
+  usage: 'desk.usage',
   /** Hand a Work's waiting Inputs to its Thread. Payload: `deskId`, `workId`. */
   deliver: 'desk.deliver',
   /** Send one outbox message through its Source. Payload: `deskId`, `messageId`. */
@@ -961,6 +1014,13 @@ export abstract class DeskService extends Service {
   abstract route(deskId: string, decisions: readonly RouteDecision[]): Promise<RouteResult[]>
   /** What Works can do on this server: whether their threads can run commands (git, tests, pull requests). */
   abstract capabilities(): Promise<DeskCapabilities>
+  /** What the Desk used in a month (default: this one), day by day, against the Policy's cap. */
+  abstract usage(deskId: string, options?: { month?: string }): Promise<DeskUsage>
+  /**
+   * What the coordinator used from `from` to `to` (read from its session). Counted once: a
+   * reading whose `from` is not where the last one ended is dropped.
+   */
+  abstract coordinatorUsed(deskId: string, from: number, to: number, used: Used): Promise<void>
   /**
    * The model refuses the Desk's turns (`outage`), or answers again (`undefined`). While it
    * refuses, Assessments wait instead of running out of tries, and the owner hears once. When it

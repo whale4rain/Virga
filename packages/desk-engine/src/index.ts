@@ -32,6 +32,11 @@ import {
   MODEL_PROBLEM_TEXT,
   modelProblem,
   internalsIn,
+  usageDay,
+  usageMonth,
+  type DeskUsage,
+  type Used,
+  type DeskLimits,
   type DeskChange,
   type DeskRecord,
   type DeskMember,
@@ -117,6 +122,8 @@ export interface DeskEngineConfig {
    * (out of credit, refused key), so the owner hears it at once, not at the next Assessment; default 15 s.
    */
   modelWatchMs?: number
+  /** How often the coordinator's usage is read into the Desk's; default 5 min. */
+  usageReadMs?: number
 }
 
 const ASSESSMENT_TIMEOUT_MS = 10 * 60_000
@@ -216,6 +223,7 @@ class DeskEngine extends DeskService {
   private probedAt = -Infinity
   private watchedAt = -Infinity
   private readonly modelWatchMs: number
+  private readonly usageReadMs: number
   constructor(ctx: Context, config: DeskEngineConfig) {
     super(ctx)
     this.store = ctx.get('deskStore')
@@ -227,6 +235,7 @@ class DeskEngine extends DeskService {
     this.probeModel = config.probeModel
     this.modelProbeMs = config.modelProbeMs ?? 5 * 60_000
     this.modelWatchMs = config.modelWatchMs ?? 15_000
+    this.usageReadMs = config.usageReadMs ?? 5 * 60_000
     this.timeoutMs = config.assessmentTimeoutMs ?? ASSESSMENT_TIMEOUT_MS
     this.maxExpiries = config.maxExpiries ?? MAX_EXPIRIES
   }
@@ -804,6 +813,80 @@ class DeskEngine extends DeskService {
     await tx.enqueue({ kind: DESK_EFFECTS.resume, key: deskEffectKey(tx.deskId, 'resume', String(outage.since)), payload: { deskId: tx.deskId } })
   }
 
+  /** Tokens the Desk used this month (UTC). */
+  private async monthTokens(tx: DeskTx, month: string): Promise<{ tokens: number; minutes: number; days: Awaited<ReturnType<DeskTx['usage']>> }> {
+    const [year, number] = month.split('-').map(Number)
+    // Day 0 of the next month is this month's last day.
+    const last = new Date(Date.UTC(year ?? 1970, number ?? 1, 0)).toISOString().slice(0, 10)
+    const days = await tx.usage(`${month}-01`, last)
+    let tokens = 0
+    let minutes = 0
+    for (const day of days) {
+      tokens += day.works.tokens + day.coordinator.tokens
+      minutes += day.works.minutes + day.coordinator.minutes
+    }
+    return { tokens, minutes, days }
+  }
+
+  /**
+   * Whether the month's cap is used up: new Work then waits. The owner hears it once a month;
+   * raising the cap in Rules, or the next month, lets waiting Work start.
+   */
+  private async capped(tx: DeskTx, limits: DeskLimits): Promise<boolean> {
+    if (limits.monthlyTokens === undefined) return false
+    const month = usageMonth(this.now())
+    const { tokens } = await this.monthTokens(tx, month)
+    if (tokens < limits.monthlyTokens) return false
+    const notice = `${month}:${limits.monthlyTokens}`
+    const desk = await tx.desk()
+    if (!desk || desk.capNotice === notice) return true
+    desk.capNotice = notice
+    await tx.putDesk(desk)
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `cap:${month}:${limits.monthlyTokens}`), payload: { deskId: tx.deskId, text: `Virga used this month's ${limits.monthlyTokens.toLocaleString('en-US')} tokens. New Work waits until next month; raise the monthly cap in Rules to go on now. Work already running finishes.` } })
+    return true
+  }
+
+  async usage(deskId: string, options: { month?: string } = {}): Promise<DeskUsage> {
+    const month = options.month ?? usageMonth(this.now())
+    if (!/^\d{4}-\d{2}$/u.test(month)) throw new DeskError('month must look like 2026-12', 'DESK_INVALID')
+    return await this.store.atomic(deskId, async tx => {
+      await this.requireDesk(tx)
+      const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
+      const { tokens, minutes, days } = await this.monthTokens(tx, month)
+      const price = limits.tokenPrice
+      const current = month === usageMonth(this.now())
+      return {
+        month, tokens, minutes: Math.round(minutes * 10) / 10, days,
+        ...(limits.monthlyTokens !== undefined ? { cap: limits.monthlyTokens } : {}),
+        capped: current && limits.monthlyTokens !== undefined && tokens >= limits.monthlyTokens,
+        ...(price ? { cost: { amount: Math.round(tokens / 1_000_000 * price.perMillion * 100) / 100, currency: price.currency } } : {}),
+      }
+    }, { lock: false })
+  }
+
+  async coordinatorUsed(deskId: string, from: number, to: number, used: Used): Promise<void> {
+    await this.store.atomic(deskId, async tx => {
+      // Another process read it first, or this is a repeat: counted once.
+      if (await tx.usageReadAt() !== from || to <= from) return
+      await tx.addUsage(usageDay(to), 'coordinator', used)
+      await tx.setUsageReadAt(to)
+    })
+  }
+
+  /** Every few minutes, a reading of what each coordinator used since the last one. */
+  private async readUsage(desks: readonly DeskRecord[]): Promise<void> {
+    for (const desk of desks) {
+      if (this.closed) return
+      await this.store.atomic(desk.id, async tx => {
+        const from = await tx.usageReadAt()
+        // The first reading starts now: what came before is not this month's to count.
+        if (from === undefined) return await tx.setUsageReadAt(this.now())
+        if (this.now() - from < this.usageReadMs) return
+        await tx.enqueue({ kind: DESK_EFFECTS.usage, key: deskEffectKey(tx.deskId, 'usage', String(from)), payload: { deskId: tx.deskId, from } })
+      }).catch(() => undefined)
+    }
+  }
+
   async capabilities(): Promise<DeskCapabilities> {
     return await this.capabilitiesOf()
   }
@@ -875,7 +958,7 @@ class DeskEngine extends DeskService {
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
     // Each run gets the Policy's budget as it is now: raising or lowering it in Rules reaches open Work.
     work.mandate.budget = { ...limits.budget }
-    const free = await slotFree(tx, limits, work)
+    const free = !await this.capped(tx, limits) && await slotFree(tx, limits, work)
     // A waiting one keeps the turn it replaces, so its own launch stops that turn first (see above).
     const assignment: Assignment = { id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now(), ...(!free && replaces ? { replaces } : {}) }
     delete work.delivery
@@ -896,6 +979,7 @@ class DeskEngine extends DeskService {
   /** Launches Assignments that waited for a slot, as slots free up. */
   private async fillSlots(tx: DeskTx): Promise<void> {
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
+    if (await this.capped(tx, limits)) return
     for (const { work, assignment } of await launchable(tx, limits)) {
       const replaces = assignment.replaces
       assignment.status = 'pending'
@@ -1618,12 +1702,21 @@ class DeskEngine extends DeskService {
   async spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean> {
     const over = await this.store.atomic(deskId, async tx => {
       const work = await tx.work(workId)
-      if (!work || work.ended) return false
+      if (!work) return false
       const latest = (await tx.assignmentsOf(work.id)).at(-1)
       // A meter reading for an earlier run never lands on a fresh one.
-      if (latest?.status !== 'running' || latest.id !== assignmentId) return false
+      if (latest?.id !== assignmentId) return false
       const at = this.now()
-      work.spent = { tokens: Math.max(0, Math.round(used.tokens)), minutes: Math.max(0, used.minutes), at }
+      const before = work.spent
+      const now = { tokens: Math.max(0, Math.round(used.tokens)), minutes: Math.max(0, used.minutes), at }
+      // The run's totals so far: the Desk's usage grows by what is new since the last reading,
+      // also in the last reading after the run ended (a short run may end before its first).
+      await tx.addUsage(usageDay(at), 'works', { tokens: Math.max(0, now.tokens - (before?.tokens ?? 0)), minutes: Math.max(0, now.minutes - (before?.minutes ?? 0)) })
+      work.spent = { tokens: Math.max(now.tokens, before?.tokens ?? 0), minutes: Math.max(now.minutes, before?.minutes ?? 0), at }
+      if (work.ended || latest.status !== 'running') {
+        await tx.putWork(work)
+        return false
+      }
       const why = overBudget(work, work.spent)
       if (!why) {
         await tx.putWork(work)
@@ -1783,6 +1876,7 @@ class DeskEngine extends DeskService {
         }
         await this.probeOutages(desks.filter(desk => desk.modelOutage !== undefined))
         await this.watchModel(desks.filter(desk => desk.modelOutage === undefined))
+        await this.readUsage(desks)
         await this.relay()
       } while (this.again && !this.closed)
     })()

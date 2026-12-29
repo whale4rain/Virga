@@ -130,6 +130,13 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
       : { id: 'model', ok: true, title: 'The model answers' })
   }
 
+  const usage = await ctx.get('desk').usage(deskId).catch(() => undefined)
+  if (usage?.cap !== undefined) {
+    checks.push(usage.capped
+      ? { id: 'usage', ok: false, title: 'This month\'s token cap is used up', detail: `${usage.tokens.toLocaleString('en-US')} of ${usage.cap.toLocaleString('en-US')} tokens used in ${usage.month}.`, fix: 'New Work waits until next month. Raise the monthly cap in Rules to go on now.' }
+      : { id: 'usage', ok: true, title: `${Math.round(usage.tokens / usage.cap * 100)}% of this month's tokens used` })
+  }
+
   if (input.commands) {
     const commands = await input.commands()
     checks.push(commands.ok

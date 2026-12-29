@@ -238,16 +238,23 @@ class DeskThreads {
     const desk = this.ctx.get('desk')
     const view = await desk.work(deskId, workId)
     const assignment = view?.assignment
-    if (!view || view.work.ended || assignment?.id !== assignmentId || assignment.status !== 'running' || !assignment.threadId) {
+    const record = await desk.desk(deskId)
+    if (!view || !record || assignment?.id !== assignmentId || !assignment.threadId) {
       await this.effects.unschedule(DESK_METER, assignmentId)
       return
     }
-    const record = await desk.desk(deskId)
-    if (!record) return await this.effects.unschedule(DESK_METER, assignmentId)
     const host = await this.config.host(record.workspace)
     const { events } = await host.thread(deskId, assignment.threadId)
     const since = assignment.startedAt ?? assignment.createdAt
-    const used = usedSince(events, since, this.now())
+    // Up to when the run ended, so a last reading after it ended counts only its own turns.
+    const until = assignment.status === 'running' || assignment.endedAt === undefined ? this.now() : assignment.endedAt
+    const used = until === this.now() ? usedSince(events, since, until) : usedSince(events.filter(event => event.ts <= until), since, until)
+    if (view.work.ended || assignment.status !== 'running') {
+      // Its last reading: what it used after the one before still counts toward the month.
+      await desk.spend(deskId, workId, assignmentId, used)
+      await this.effects.unschedule(DESK_METER, assignmentId)
+      return
+    }
     if (await desk.spend(deskId, workId, assignmentId, used)) return await this.effects.unschedule(DESK_METER, assignmentId)
     // A Work's thread reports only to the Desk: a run that stopped without a word would sit as
     // working forever, so the Desk records it for the person (the thread can still report later).
@@ -327,6 +334,18 @@ class DeskThreads {
   }
 
   /** `again` names a second showing of the same candidate (after an outage), so it is not taken for the first. */
+  /** Reads what the coordinator used since `from` into the Desk's usage. */
+  async usage(deskId: string, from: number): Promise<void> {
+    const project = await this.project(deskId)
+    if (!project) return
+    const desk = await this.ctx.get('desk').desk(deskId)
+    if (!desk) return
+    const host = await this.config.host(desk.workspace)
+    const { events } = await host.thread(deskId, project.record.coordinatorId)
+    const to = this.now()
+    await this.ctx.get('desk').coordinatorUsed(deskId, from, to, usedSince(events.filter(event => event.ts < to), from, to))
+  }
+
   async candidate(deskId: string, assessmentId: string, again?: string): Promise<void> {
     const desk = this.ctx.get('desk')
     const candidate = await desk.candidate(deskId, assessmentId)
@@ -524,6 +543,10 @@ export const deskThreads = {
       }),
       effects.handle(DESK_METER, async effect => {
         await adapter.meter(text(effect.payload, 'deskId'), text(effect.payload, 'workId'), text(effect.payload, 'assignmentId'))
+      }),
+      effects.handle(DESK_EFFECTS.usage, async effect => {
+        const from = effect.payload.from
+        if (typeof from === 'number') await adapter.usage(text(effect.payload, 'deskId'), from)
       }),
       effects.handle(DESK_EFFECTS.resume, async effect => {
         await adapter.resume(text(effect.payload, 'deskId'), effect.key)

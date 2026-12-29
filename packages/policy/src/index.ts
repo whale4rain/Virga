@@ -221,6 +221,13 @@ function limitsInput(value: unknown): Partial<DeskLimits> | undefined {
   const out: Partial<DeskLimits> = {}
   if (input.slots !== undefined) out.slots = whole(input.slots, 'limits.slots', 1, 50)
   if (input.dailyWorks !== undefined) out.dailyWorks = whole(input.dailyWorks, 'limits.dailyWorks', 0, 1000)
+  if (input.monthlyTokens !== undefined) out.monthlyTokens = whole(input.monthlyTokens, 'limits.monthlyTokens', 100_000, 100_000_000_000)
+  if (input.tokenPrice !== undefined) {
+    const price = record(input.tokenPrice, 'limits.tokenPrice')
+    if (typeof price.perMillion !== 'number' || !Number.isFinite(price.perMillion) || price.perMillion < 0 || price.perMillion > 10_000) throw new TypeError('limits.tokenPrice.perMillion must be a price from 0 to 10000')
+    if (typeof price.currency !== 'string' || !/^[A-Z]{3}$/u.test(price.currency)) throw new TypeError('limits.tokenPrice.currency must be a currency code like USD')
+    out.tokenPrice = { perMillion: price.perMillion, currency: price.currency }
+  }
   if (input.budget !== undefined) {
     const budget = record(input.budget, 'limits.budget')
     const parts: Partial<Budget> = {}

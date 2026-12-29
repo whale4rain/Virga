@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { deskEngine } from '../src/index.js'
 import { commentWebhook, eventWebhook, mockGithub } from './mock-github.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_revision', 'desk_schema', 'effect', 'schedule']
 const REPO = 'acme/widgets'
 
 let db: PGlite
@@ -81,7 +81,7 @@ async function desk() {
   const asked: Effect[] = []
   // The executor adapter's part: a launch puts the Work on thread `thread-<n>`.
   let threads = 0
-  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify]) {
+  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.usage]) {
     effects.handle(kind, async effect => {
       asked.push(effect)
       const { deskId, workId, assignmentId, assessmentId } = effect.payload
@@ -118,7 +118,7 @@ async function desk() {
     const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
     const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title, scope: `${title}.` }])
     await settle()
-    if (!routed?.ok || !routed.workId) throw new Error('not accepted')
+    if (!routed?.ok || !routed.workId) throw new Error(`not accepted: ${JSON.stringify(routed)}`)
     return routed.workId
   }
   /** A rule's forecasts, reviewed: `right` of them right, the rest wrong (issues from `first` on). */
@@ -1117,7 +1117,7 @@ it('relays a message from someone who may not ask, and the owner answers it thre
 it('keeps Contacts as names only, suggests ones that look alike, and shows them to the coordinator', async () => {
   const { engine, hook, settle, source } = await desk()
   const slack = await engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT' }, secret: 'signing' })
-  await engine.receive('desk-1', slack.id, { externalId: 'm1', at: clock, actor: { id: 'U0DANA', name: 'Dana', bot: false }, body: { text: 'hi' }, topics: [{ externalKey: 'thread/C1/1' }] })
+  await engine.receive('desk-1', slack.id, { externalId: 'm1', at: clock + 1, actor: { id: 'U0DANA', name: 'Dana', bot: false }, body: { text: 'hi' }, topics: [{ externalKey: 'thread/C1/1' }] })
   await engine.receive('desk-1', source.id, { externalId: 'g1', at: clock, actor: { id: 'dana-gh', name: 'dana', bot: false }, body: { text: 'hello' }, topics: [{ externalKey: 'issue/900' }] })
   const { suggestions } = await engine.contacts('desk-1')
   expect(suggestions).toEqual([{ name: 'Dana', accounts: expect.arrayContaining([expect.objectContaining({ sourceId: slack.id, actorId: 'U0DANA' }), expect.objectContaining({ sourceId: source.id, actorId: 'dana-gh' })]) }])
@@ -1406,4 +1406,41 @@ it('keeps how the owner wants Works done under its own subject', async () => {
   await engine.remember('desk-1', { subject: OWNER_WAYS, text: 'Never edit CHANGELOG.md in a PR.', by: 'coordinator' })
   expect((await engine.memory('desk-1', OWNER_WAYS)).map(note => note.text)).toEqual(['Never edit CHANGELOG.md in a PR.'])
   await expect(engine.remember('desk-1', { subject: 'owner:other', text: 'x', by: 'coordinator' })).rejects.toThrow(/no such subject/)
+})
+
+it('adds up what Works and the coordinator use by day, and holds new Work once the month\'s cap is used', async () => {
+  const { engine, source, accepted, asked, settle } = await desk()
+  const policy = (tokens: number) => ({ acceptMode: 'observe' as const, rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { monthlyTokens: tokens, tokenPrice: { perMillion: 2, currency: 'CNY' } } })
+  await engine.savePolicy('desk-1', policy(1_000_000), { by: 'acct-alice' })
+  const workId = await accepted(800, '@tnega-bot first', 'First')
+  const assignmentId = (await engine.work('desk-1', workId))?.assignment?.id ?? ''
+  // Readings are a run's totals so far: the month grows by what is new in each.
+  await engine.spend('desk-1', workId, assignmentId, { tokens: 300_000, minutes: 2 })
+  await engine.spend('desk-1', workId, assignmentId, { tokens: 500_000, minutes: 3 })
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'done' })
+  // The last reading, after the run ended, still counts.
+  await engine.spend('desk-1', workId, assignmentId, { tokens: 600_000, minutes: 3.5 })
+  await engine.spend('desk-1', workId, assignmentId, { tokens: 600_000, minutes: 3.5 })
+
+  // The coordinator's readings come in a chain; one that does not start where the last ended is dropped.
+  await settle()
+  const from = clock
+  clock += 5 * 60_000
+  await engine.coordinatorUsed('desk-1', from, clock, { tokens: 450_000, minutes: 1 })
+  await engine.coordinatorUsed('desk-1', from, clock, { tokens: 450_000, minutes: 1 })
+  const usage = await engine.usage('desk-1')
+  expect(usage).toMatchObject({ month: '2026-11', tokens: 1_050_000, cap: 1_000_000, capped: true, cost: { amount: 2.1, currency: 'CNY' } })
+  expect(usage.days).toEqual([{ day: '2026-11-30', works: { tokens: 600_000, minutes: 3.5 }, coordinator: { tokens: 450_000, minutes: 1 } }])
+
+  // Over the cap: an accepted Work waits, and the owner hears it once.
+  const held = await accepted(801, '@tnega-bot second', 'Second')
+  await accepted(802, '@tnega-bot third', 'Third')
+  expect((await engine.work('desk-1', held))?.assignment?.status).toBe('waiting')
+  expect(ofKind(asked, DESK_EFFECTS.notify).filter(effect => String(effect.payload.text).includes('this month\'s'))).toHaveLength(1)
+  // A higher cap lets it start.
+  await engine.savePolicy('desk-1', policy(5_000_000), { by: 'acct-alice' })
+  await settle()
+  expect((await engine.work('desk-1', held))?.assignment?.status).toBe('running')
+  await expect(engine.usage('desk-1', { month: 'last' })).rejects.toThrow(/month/)
+  expect((await engine.usage('desk-1', { month: '2026-10' })).tokens).toBe(0)
 })
