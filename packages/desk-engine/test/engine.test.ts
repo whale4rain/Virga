@@ -17,6 +17,8 @@ const REPO = 'acme/widgets'
 
 let db: PGlite
 let clock = Date.UTC(2026, 10, 30, 9, 0)
+/** The coordinator's last turn error, as the composition layer would read it from its session. */
+let coordinatorFailure: string | undefined
 const cleanups: Array<() => Promise<void>> = []
 
 beforeAll(async () => {
@@ -28,6 +30,7 @@ afterAll(async () => {
 })
 beforeEach(async () => {
   clock = Date.UTC(2026, 10, 30, 9, 0)
+  coordinatorFailure = undefined
   await db.exec(TABLES.map(table => `drop table if exists ${table} cascade;`).join('\n'))
 })
 afterEach(async () => {
@@ -54,7 +57,7 @@ async function desk() {
     await ctx.plugin(sources),
     await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
     await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', fetch: slackFetch, now: () => clock }),
-    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock }),
+    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, coordinatorError: async () => coordinatorFailure }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
   const engine: DeskService = ctx.get('desk')
@@ -1184,4 +1187,32 @@ it('runs what the owner asks the Desk directly as a Work with the Policy\'s budg
   expect(github.comments).toEqual([])
   expect(await engine.outbox('desk-1', view.work.id)).toEqual([])
   await expect(engine.startOwnWork('desk-1', { title: ' ', scope: 'x', text: 'y', by: 'acct-alice' })).rejects.toThrow(/title/)
+})
+
+it('waits out a model that refuses for lack of credit, tells the owner once, and carries on when it answers', async () => {
+  const { engine, hook, accepted, asked, settle, github } = await desk()
+  const workId = await accepted(70, '@tnega-bot speed up the tests', 'Faster tests')
+  const comments = github.comments.length
+  coordinatorFailure = 'LLM request failed with status 402'
+  await hook({ repo: REPO, number: 9, login: 'alice', body: '@tnega-bot look at this' })
+  await settle()
+  for (let round = 1; round <= 5; round += 1) {
+    clock += 11 * 60_000
+    await settle()
+  }
+  // Five expiries, none counted: the request still waits, and the owner heard once.
+  expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
+  expect(await engine.candidates('desk-1')).toHaveLength(1)
+  const notices = ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text)
+  expect(notices).toEqual([expect.stringContaining('out of credit')])
+  expect(github.comments).toHaveLength(comments)
+
+  // The model answers: the coordinator decides, the outage ends, and the running Work is told to go on.
+  coordinatorFailure = undefined
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  await engine.route('desk-1', [{ signalId, outcome: 'ignore', reason: 'a duplicate' }])
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
+  expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text).at(-1)).toContain('answers again')
 })
