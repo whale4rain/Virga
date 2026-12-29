@@ -191,6 +191,8 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const activity = activityOf(detail)
   const threadId = detail.assignment?.threadId
   const steps = threadId ? data.conversation.state?.threads[threadId]?.checklist : undefined
+  // What its thread is doing right now; undefined when the thread is not running.
+  const doing = threadId ? data.conversation.state?.running?.[threadId] : undefined
 
   const stop = async () => {
     if (await confirmDialog({ title: 'Stop this work?', message: 'Its thread stops now. You can run it again later.', confirmLabel: 'Stop', danger: true })) await act(() => api.deskStopWork(workId))
@@ -244,7 +246,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
       ))}
       {(error ?? loadError) && <div className="d-notice err" role="alert"><div className="grow"><span>{error ?? loadError}</span></div></div>}
 
-      {(work.latestReport || work.ended) && (
+      {(work.latestReport || work.ended || doing !== undefined) && (
         <section className="d-section" aria-labelledby="d-work-now">
           <h3 id="d-work-now" className="d-section-head">
             {ended ? 'How it ended' : 'Now'}
@@ -261,6 +263,10 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
                 </>
               )
             })()}
+          {/* Its thread's step this moment, live from the conversation stream (desk.md, "Following a Work"). */}
+          {!work.ended && doing !== undefined && (
+            <p className="d-work-doing"><span className="d-signal d-signal-working" aria-hidden><Bead /></span><span>{doing || 'Starting its next step'}</span></p>
+          )}
         </section>
       )}
 

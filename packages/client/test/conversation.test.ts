@@ -78,4 +78,17 @@ describe('the Desk conversation', () => {
       { kind: 'notice', id: 'm1', text: 'A Work is stuck. Open it to see what it needs from you.', at: 10, workId: 'w9' },
     ])
   })
+
+  it('follows what each Work\'s thread is doing while it runs, and forgets it when it stops', () => {
+    let state = conversationFromSnapshot({ ...snapshot, running: { [COORD]: false, 'th-1': true } })
+    if (!state) throw new Error('no state')
+    expect(state.running).toEqual({ 'th-1': '' })
+    state = reduceConversation(state, { type: 'activity', agentId: 'th-1', text: 'Running pnpm test' })
+    expect(state.running).toEqual({ 'th-1': 'Running pnpm test' })
+    // The coordinator starting keeps the threads' lines.
+    state = reduceConversation(state, { type: 'agent-status', agentId: COORD, status: 'running' })
+    expect(state.running?.['th-1']).toBe('Running pnpm test')
+    state = reduceConversation(state, { type: 'agent-status', agentId: 'th-1', status: 'idle' })
+    expect(state.running).toEqual({})
+  })
 })

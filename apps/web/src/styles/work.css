@@ -62,6 +62,7 @@
 .d-section { display: flex; flex-direction: column; gap: 10px; }
 .d-section-head { font-size: var(--d-text-xs); font-weight: 600; color: var(--d-text-3); }
 .d-section-new { font-weight: 500; color: var(--d-text-2); }
+.d-work-doing { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--d-text-sm); color: var(--d-text-2); }
 .d-prose { font-size: var(--d-text-md); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .d-when { color: var(--d-text-3); font-size: var(--d-text-xs); }
 

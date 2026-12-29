@@ -22,6 +22,8 @@ function fixtures(): Plugin {
         if (/\/stream(\?|$)/.test(path)) {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
           res.write(': fixtures\n\n')
+          // A Work's thread at work: one step, as the project stream says it.
+          if (path.includes('/api/projects/')) res.write(`data: ${JSON.stringify({ type: 'activity', agentId: 'th-pg', text: 'Running pg_upgrade --check on the copy' })}\n\n`)
           const beat = setInterval(() => res.write(`data: ${JSON.stringify({ type: 'heartbeat', at: Date.now() })}\n\n`), 15_000)
           req.on('close', () => clearInterval(beat))
           return

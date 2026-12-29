@@ -50,6 +50,8 @@ export interface ConversationState {
   live: string
   /** What it is doing now, in a few words. */
   activity?: string
+  /** The other agents (each Work's thread) running now, by id, with what each is doing in a few words ('' before its first step). */
+  running?: Record<string, string>
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -160,6 +162,7 @@ export function conversationFromSnapshot(value: unknown): ConversationState | un
     decisions: list(snapshot.decisions).map(item => decisionFrom(item)).filter(decision => decision !== undefined),
     thinking: running[coordinatorId] === true,
     live: '',
+    running: Object.fromEntries(Object.entries(running).filter(([id, on]) => id !== coordinatorId && on === true).map(([id]) => [id, ''])),
   }
 }
 
@@ -184,13 +187,23 @@ export function reduceConversation(state: ConversationState, value: unknown): Co
     case 'chunk':
       return event.agentId === state.coordinatorId ? { ...state, live: state.live + (text(event.text) ?? '') } : state
     case 'agent-status': {
+      const agentId = text(event.agentId)
+      if (agentId && agentId !== state.coordinatorId) {
+        // A Work's thread started or stopped: what it is doing lives only while it runs.
+        const { [agentId]: previous, ...others } = state.running ?? {}
+        return { ...state, running: event.status === 'running' ? { ...others, [agentId]: previous ?? '' } : others }
+      }
       if (event.agentId !== state.coordinatorId) return state
       const thinking = event.status === 'running'
-      const rest: ConversationState = { coordinatorId: state.coordinatorId, cursor: state.cursor, messages: state.messages, threads: state.threads, decisions: state.decisions, thinking, live: thinking ? '' : state.live }
+      const rest: ConversationState = { coordinatorId: state.coordinatorId, cursor: state.cursor, messages: state.messages, threads: state.threads, decisions: state.decisions, thinking, live: thinking ? '' : state.live, ...(state.running ? { running: state.running } : {}) }
       return rest
     }
-    case 'activity':
-      return event.agentId === state.coordinatorId ? { ...state, activity: text(event.text) ?? '' } : state
+    case 'activity': {
+      if (event.agentId === state.coordinatorId) return { ...state, activity: text(event.text) ?? '' }
+      const agentId = text(event.agentId)
+      // A step of a Work's thread means it runs, even if its start came before this page did.
+      return agentId ? { ...state, running: { ...(state.running ?? {}), [agentId]: text(event.text) ?? '' } } : state
+    }
     case 'commit': {
       const id = text(event.id)
       if (!id) return state

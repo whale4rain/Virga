@@ -350,7 +350,7 @@ export function answer(scene: Scene, method: string, path: string): { status: nu
     { name: 'SLACK_APP_TOKEN', title: 'Slack app token (Socket Mode)', kinds: ['slack'], saved: false },
   ] } }
   if (p === `/api/projects/${DESK_ID}`) {
-    return { status: 200, body: { project: { id: DESK_ID, name: 'Desk', coordinatorId: COORDINATOR, createdAt: 0, updatedAt: 0 }, running: {}, coordinatorId: COORDINATOR, cursor: scene.conversation.messages.length, threads: scene.conversation.threads, messages: scene.conversation.messages, inboxMessages: [], threadMessages: [], agentMessages: [], memory: [], library: { artifacts: [], resources: [] }, routines: [], reactions: [] } }
+    return { status: 200, body: { project: { id: DESK_ID, name: 'Desk', coordinatorId: COORDINATOR, createdAt: 0, updatedAt: 0 }, running: Object.fromEntries(scene.conversation.threads.filter(thread => thread.state === 'working').map(thread => [thread.id, true])), coordinatorId: COORDINATOR, cursor: scene.conversation.messages.length, threads: scene.conversation.threads, messages: scene.conversation.messages, inboxMessages: [], threadMessages: [], agentMessages: [], memory: [], library: { artifacts: [], resources: [] }, routines: [], reactions: [] } }
   }
   return undefined
 }

@@ -93,6 +93,14 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 - **People**: people you know first, sharing the Desk last.
 - A Work says when a reply on its thread is not getting through, or was given up.
 
+## Following a Work
+
+While a Work's thread runs, its page says what the thread is doing this moment ("Running
+pg_upgrade --check on the copy"), live from the project stream's `activity` frames, under its
+latest report in **Now**, with a working bead. The line goes when the thread stops; the report,
+the plan and Activity carry the rest. It is not a live region: steps change too often to be read
+aloud.
+
 ## Answering
 
 One answer box (`Answer.tsx`) in the conversation and on a Work's page:
