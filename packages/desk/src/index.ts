@@ -98,7 +98,8 @@ export function internalsIn(text: string, workspace?: string): string | undefine
 const TOKEN_SHAPES: ReadonlyArray<{ pattern: RegExp; what: string }> = [
   { pattern: /\bgh[pousr]_[A-Za-z0-9]{30,}/u, what: 'a GitHub token' },
   { pattern: /\bgithub_pat_[A-Za-z0-9_]{40,}/u, what: 'a GitHub token' },
-  { pattern: /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}/u, what: 'an API key' },
+  // A key has digits; kebab-case words ("sk-learn-compatible-…") do not.
+  { pattern: /\bsk-(?:proj-|ant-)?(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}/u, what: 'an API key' },
   { pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
   { pattern: /\bxapp-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
   { pattern: /\bAKIA[0-9A-Z]{16}\b/u, what: 'an AWS key' },
@@ -295,7 +296,9 @@ export const TOPIC_SUMMARY_CHARS = 2_000
 export function topicSummary(text: string | undefined): string | undefined {
   const trimmed = text?.trim()
   if (!trimmed) return undefined
-  return trimmed.length > TOPIC_SUMMARY_CHARS ? `${trimmed.slice(0, TOPIC_SUMMARY_CHARS)}…` : trimmed
+  // By characters, not UTF-16 units: half an emoji is not valid JSON for Postgres.
+  const chars = Array.from(trimmed)
+  return chars.length > TOPIC_SUMMARY_CHARS ? `${chars.slice(0, TOPIC_SUMMARY_CHARS).join('')}…` : trimmed
 }
 
 /** What a Source hands to {@link DeskService.receive}. */
