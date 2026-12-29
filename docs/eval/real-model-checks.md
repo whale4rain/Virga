@@ -17,3 +17,5 @@ Once there is credit, run `pnpm desk-eval --out .virga-eval/evalN` once and chec
 | A Work on an open PR that reported progress is not marked stalled | 86e6439 | the too-big follow-up has no "ended without a result" report |
 | `desk_read` lists what ended or was forecast in the last day | edefd14 | owner-status names finished Works and the forecasts |
 | A Work the model refused (402) waits, then resumes on the Desk's notice | 8a5d576, backend 68b5223 | the first eval after the credit returns: Works stuck on 402 continue by themselves |
+| A waiting report may offer 2 to 4 answers | f270007 | the unclear case's question offers options only if the answers are a closed set, with no "Other" |
+| Review fixes: an error after a progress report is noticed; words about a repository's own sandbox pass the reply check | 6743091 | no reply refused for naming the project's own code |
