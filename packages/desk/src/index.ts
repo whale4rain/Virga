@@ -692,7 +692,7 @@ export interface Work {
   ask?: { question: string; at: number; options?: string[] }
   latestReport?: Report
   /** Its last reply that was not posted because it carried a key (what kind, never the value). */
-  heldBack?: { what: string; at: number }
+  heldReply?: { what: string; at: number }
   /** Every report, oldest first, the newest {@link REPORT_HISTORY} kept; Works from before it have none. */
   reports?: Report[]
   /** Delivering an Input failed; cleared by a delivery, a new Assignment or the end. */

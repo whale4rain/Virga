@@ -182,6 +182,10 @@ export function backupPlan(databaseUrl: string, setting: (name: string) => strin
     databaseUrl, home, serverDir, membersRoot,
     configFile: systemConfigPath(),
     dir: resolve(setting('VIRGA_BACKUP_DIR') ?? join(home, 'backups')),
+    ...(() => {
+      const passphrase = setting('VIRGA_BACKUP_PASSPHRASE')
+      return passphrase ? { passphrase } : {}
+    })(),
   }
 }
 

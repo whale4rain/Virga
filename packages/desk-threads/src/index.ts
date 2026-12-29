@@ -274,8 +274,8 @@ class DeskThreads {
     if (stalled) {
       await desk.report(deskId, assignment.threadId, stalled.error
         ? { kind: 'failed', text: `Its run stopped on an error: ${stalled.error}`, question: 'Run it again, or stop it?' }
-        : view.work.heldBack && view.work.heldBack.at >= since
-          ? { kind: 'blocked', text: `Its reply was held back: it carried ${view.work.heldBack.what}, so nothing was posted.`, question: 'Run it again, or stop it?' }
+        : view.work.heldReply && view.work.heldReply.at >= since
+          ? { kind: 'blocked', text: `Its reply was held back: it carried ${view.work.heldReply.what}, so nothing was posted.`, question: 'Run it again, or stop it?' }
           : { kind: 'blocked', text: 'Its run ended without a result.', question: 'Run it again, or stop it?' })
     }
   }

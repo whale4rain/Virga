@@ -1237,7 +1237,7 @@ class DeskEngine extends DeskService {
         await this.secretHeld(tx, work, secret)
         // Remembered on the Work: if its run then ends without a report, the person hears why.
         if (work) {
-          work.heldBack = { what: secret, at: this.now() }
+          work.heldReply = { what: secret, at: this.now() }
           await tx.putWork(work)
         }
       }

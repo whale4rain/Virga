@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { backupsIn, checkBackup, makeBackup, otherDatabase, pruneBackups, restoreBackup } from '../src/backup.js'
+import { backupsIn, checkBackup, isSealed, makeBackup, otherDatabase, pruneBackups, restoreBackup, setEnvLine } from '../src/backup.js'
 
 const folders: string[] = []
 afterEach(async () => {
@@ -69,8 +69,31 @@ it.runIf(server)('backs up a database and the home, checks the backup, and resto
     expect(await readFile(join(fresh, 'server', 'server.env'), 'utf8')).toBe('TNEGA_MASTER_KEY=k\n')
     // The backups folder was not backed up into itself.
     await expect(readFile(join(fresh, 'backups', made.file.slice(join(home, 'backups').length + 1)))).rejects.toThrow()
+
+    // With a passphrase: the file gives nothing away, opens only with it, and the restore points server.env at its database.
+    psql(url, `drop database ${restored}`)
+    psql(url, `create database ${restored}`)
+    const sealed = await makeBackup({ databaseUrl: source, home, serverDir: join(home, 'server'), dir: await folder(), passphrase: 'correct horse battery' })
+    expect(sealed.file.endsWith('.tgz.enc')).toBe(true)
+    expect(await isSealed(sealed.file)).toBe(true)
+    expect((await readFile(sealed.file)).includes('TNEGA_MASTER_KEY')).toBe(false)
+    await expect(checkBackup(sealed.file, source)).rejects.toThrow(/encrypted/)
+    await expect(checkBackup(sealed.file, source, 'wrong')).rejects.toThrow(/passphrase does not open/)
+    await expect(checkBackup(sealed.file, source, 'correct horse battery')).resolves.toMatchObject({ works: 2 })
+    const again = join(await folder(), 'home')
+    const back = await restoreBackup(sealed.file, otherDatabase(url, restored), { home: again, passphrase: 'correct horse battery', setDatabaseUrl: true })
+    expect(back.serverEnv).toBe(join(again, 'server', 'server.env'))
+    expect(await readFile(join(again, 'server', 'server.env'), 'utf8')).toBe(`TNEGA_MASTER_KEY=k\nDATABASE_URL=${otherDatabase(url, restored)}\n`)
   } finally {
     psql(url, `drop database if exists ${name}`)
     psql(url, `drop database if exists ${restored}`)
   }
+})
+
+it('sets one line of an env file, in place or at the end, and keeps it private', async () => {
+  const file = join(await folder(), 'server.env')
+  await writeFile(file, '# settings\nDATABASE_URL=old\nTNEGA_MASTER_KEY=k\n')
+  await setEnvLine(file, 'DATABASE_URL', 'postgres://new')
+  await setEnvLine(file, 'TNEGA_PUBLIC_URL', 'https://desk.example')
+  expect(await readFile(file, 'utf8')).toBe('# settings\nDATABASE_URL=postgres://new\nTNEGA_MASTER_KEY=k\nTNEGA_PUBLIC_URL=https://desk.example\n')
 })
