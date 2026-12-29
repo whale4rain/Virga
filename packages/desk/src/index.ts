@@ -79,7 +79,7 @@ export function modelProblem(error: string | undefined): ModelProblem | undefine
  * server, a setting's name, a Node error. Such a reply is held, not posted where outsiders read.
  */
 export function internalsIn(text: string): string | undefined {
-  const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|landlock|seatbelt|spawnSync|\bE(?:NOENT|ACCES|CONNREFUSED|PERM)\b|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|DATABASE_URL|(?:^|[\s(`'"])\/(?:home|root|tmp|srv|var|etc|usr)\/\S+|[A-Za-z]:\\Users\\|\bat \S+ \(\S+:\d+:\d+\)/u.exec(text)
+  const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\blandlock\b|spawnSync|\bE(?:NOENT|ACCES|CONNREFUSED|PERM)\b|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|DATABASE_URL|\.tnega\/|(?:^|[\s`'"])\/(?:home|root|tmp)\/\S+|[A-Za-z]:\\Users\\|\bat \S+ \(\S+:\d+:\d+\)/u.exec(text)
   return found?.[0].trim()
 }
 

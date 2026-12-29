@@ -21,4 +21,6 @@ it('catches a reply that describes the server, and lets one about the work throu
   expect(internalsIn('Opened #44: renamed the helper and fixed the home/away toggle.')).toBeUndefined()
   expect(internalsIn('I could not finish this here; the owner has been asked.')).toBeUndefined()
   expect(internalsIn('Fixed the link to https://example.com/home/docs')).toBeUndefined()
+  expect(internalsIn('Updated /etc/nginx/nginx.conf and the landlocked-country list; seatbelt warning added.')).toBeUndefined()
+  expect(internalsIn('See [the guide](/home/docs) for it')).toBeUndefined()
 })

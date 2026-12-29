@@ -170,6 +170,15 @@ function sameReplyPath(a: { sourceId: string; address: Readonly<Record<string, u
   return a.sourceId === b.sourceId && JSON.stringify(a.address) === JSON.stringify(b.address)
 }
 
+/**
+ * A Work's reply is read by outsiders: one that describes this server (its sandbox, paths,
+ * settings) is refused before anything is written, so the Work says it again in terms of the work.
+ */
+function refuseInternals(text: string): void {
+  const internal = internalsIn(text)
+  if (internal) throw new DeskError(`this reply was not posted: it describes this server ("${internal}") rather than the work. Say it again in terms of the work only, or say only that you are blocked and the owner was asked; put the details in your report text, which only the owner reads`, 'DESK_INVALID')
+}
+
 class DeskEngine extends DeskService {
   private readonly store: DeskStore
   private readonly sourceKinds: SourcesService
@@ -754,7 +763,7 @@ class DeskEngine extends DeskService {
       if (latest?.status !== 'running') continue
       await this.addInput(tx, work, { kind: 'notice', text: 'The model answers again after it refused for a while. Carry on with this Work where you stopped.' })
     }
-    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:back:${outage.since}`), payload: { deskId: tx.deskId, text: 'Virga\'s model answers again: waiting requests and Work go on, and a message of yours it could not answer is answered now.' } })
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:back:${outage.since}`), payload: { deskId: tx.deskId, text: 'Virga\'s model answers again: waiting requests and Work go on.' } })
     await tx.enqueue({ kind: DESK_EFFECTS.resume, key: deskEffectKey(tx.deskId, 'resume', String(outage.since)), payload: { deskId: tx.deskId } })
   }
 
@@ -875,13 +884,6 @@ class DeskEngine extends DeskService {
   private async queueReply(tx: DeskTx, work: Work | undefined, topic: Topic, purpose: OutboxPurpose, text: string): Promise<OutboxMessage | undefined> {
     const path = topic.replyPaths[0]
     if (!path) return undefined
-    // A Work's words go where outsiders read them: one that describes the server is held (the owner's own reply is theirs).
-    const internal = work ? internalsIn(text) : undefined
-    if (work && internal) {
-      await this.addInput(tx, work, { kind: 'notice', text: `Your ${purpose} was not posted: it described this server ("${internal}") rather than the work. Say it again in terms of the work only, or say only that you are blocked and the owner was asked; the details go in your report.` })
-      await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `held:${work.id}:${this.now()}`), payload: { deskId: tx.deskId, workId: work.id, text: 'A reply was held back because it described this server instead of the work. The Work was asked to say it again; open it to see what it wrote.' } })
-      return undefined
-    }
     // Strictly increasing per Work, so two replies queued in the same millisecond keep their order.
     const last = work ? Math.max(0, ...(await tx.outbox(work.id)).map(other => other.queuedAt)) : 0
     const message: OutboxMessage = {
@@ -1019,6 +1021,7 @@ class DeskEngine extends DeskService {
 
   async ack(deskId: string, threadId: string, text: string): Promise<OutboxMessage> {
     if (!text.trim()) throw new DeskError('an acknowledgement needs text', 'DESK_INVALID')
+    refuseInternals(text)
     const message = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
@@ -1032,6 +1035,7 @@ class DeskEngine extends DeskService {
   }
 
   async report(deskId: string, threadId: string, input: Omit<Report, 'at'> & { reply?: string; pr?: string }): Promise<WorkView> {
+    if (input.reply) refuseInternals(input.reply)
     const view = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
