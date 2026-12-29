@@ -168,6 +168,9 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
 
   const sources = (await desk.sources(deskId)).filter(source => source.enabled)
   if (sources.length === 0) checks.push({ id: 'sources', ok: false, title: 'No Source yet', fix: 'Add a GitHub repository (or Slack, mail) on the Sources page.' })
+  // A Source that delivered something lately is reached, whatever the public URL looks like (a tunnel, a proxy).
+  const heard = await desk.sourcesHeard(deskId).catch((): Record<string, number> => ({}))
+  const now = input.now?.() ?? Date.now()
   for (const source of sources) {
     const missing: string[] = []
     for (const name of input.keyFor(source)) if (!await input.secret(record.workspace, name)) missing.push(name)
@@ -175,7 +178,8 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
       ? { id: `key:${source.id}`, ok: false, sourceId: source.id, title: `${source.name} has no key to reply with`, detail: missing.join(', '), fix: 'Save the key on the Sources page.' }
       : { id: `key:${source.id}`, ok: true, sourceId: source.id, title: `${source.name} can reply` })
     const listens = ctx.get('sources', false)?.kind(source.kind)?.listens?.(source.config) ?? false
-    if (source.hookId && !listens && unreachable(input.publicUrl)) {
+    const reached = (heard[source.id] ?? -Infinity) > now - TROUBLE_WINDOW_MS
+    if (source.hookId && !listens && !reached && unreachable(input.publicUrl)) {
       const way = NO_WEBHOOK[source.kind]
       checks.push({
         id: `reach:${source.id}`, ok: false, sourceId: source.id, title: `${source.name} cannot send anything to this server`,

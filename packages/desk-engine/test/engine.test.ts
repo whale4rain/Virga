@@ -84,7 +84,7 @@ async function desk() {
   const asked: Effect[] = []
   // The executor adapter's part: a launch puts the Work on thread `thread-<n>`.
   let threads = 0
-  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.usage]) {
+  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.usage, DESK_EFFECTS.resume]) {
     effects.handle(kind, async effect => {
       asked.push(effect)
       const { deskId, workId, assignmentId, assessmentId } = effect.payload
@@ -1313,12 +1313,14 @@ it('waits out a model that refuses for lack of credit, tells the owner once, and
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
   // The coordinator decided: nothing is shown to it again.
   expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(shown)
-  expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
+  // The Works whose turn stopped on it are told to carry on by the resume (desk-threads); none here.
+  expect((await engine.work('desk-1', workId))?.work.inputs.some(input => input.text.includes('answers again'))).toBe(false)
+  expect(ofKind(asked, DESK_EFFECTS.resume)).toHaveLength(1)
   expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text).at(-1)).toContain('answers again')
 })
 
 it('asks the model now and then while it refuses, and ends the outage when it answers with nothing else coming in', async () => {
-  const { engine, accepted, settle } = await desk()
+  const { engine, accepted, asked, settle } = await desk()
   const workId = await accepted(70, '@tnega-bot speed up the tests', 'Faster tests')
   await engine.modelOutage('desk-1', { problem: 'credit', detail: 'Insufficient Balance', since: clock })
   await settle()
@@ -1330,7 +1332,9 @@ it('asks the model now and then while it refuses, and ends the outage when it an
   await settle()
   expect(probes).toBe(2)
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
-  expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
+  // The Works whose turn stopped on it are told to carry on by the resume (desk-threads); none here.
+  expect((await engine.work('desk-1', workId))?.work.inputs.some(input => input.text.includes('answers again'))).toBe(false)
+  expect(ofKind(asked, DESK_EFFECTS.resume)).toHaveLength(1)
 })
 
 it('refuses a Work\'s reply that describes the server, so it says it again, and posts nothing', async () => {

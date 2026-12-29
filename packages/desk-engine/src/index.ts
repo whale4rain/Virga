@@ -819,11 +819,7 @@ class DeskEngine extends DeskService {
       await tx.putTopic(topic)
       await tx.enqueue({ kind: DESK_EFFECTS.candidate, key: deskEffectKey(tx.deskId, 'candidate', assessment.id, 'again', String(outage.since)), payload: { deskId: tx.deskId, assessmentId: assessment.id, again: String(outage.since) } })
     }
-    for (const work of await tx.works({ open: true })) {
-      const latest = (await tx.assignmentsOf(work.id)).at(-1)
-      if (latest?.status !== 'running') continue
-      await this.addInput(tx, work, { kind: 'notice', text: 'The model answers again after it refused for a while. Carry on with this Work where you stopped.' })
-    }
+    // Works whose own turn stopped on the refusal are told to carry on by the resume (desk-threads reads their turns).
     await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:back:${outage.since}`), payload: { deskId: tx.deskId, text: 'Virga\'s model answers again: waiting requests and Work go on.' } })
     await tx.enqueue({ kind: DESK_EFFECTS.resume, key: deskEffectKey(tx.deskId, 'resume', String(outage.since)), payload: { deskId: tx.deskId } })
   }

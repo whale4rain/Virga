@@ -315,9 +315,21 @@ class DeskThreads {
     const host = await this.config.host(desk.workspace)
     const project = await this.project(deskId)
     if (!project) return
+    const lastError = (events: readonly SessionEvent[]): string | undefined => {
+      const last = [...events].reverse().find(event => event.type === 'turn/end')
+      return last?.type === 'turn/end' ? last.payload.error?.message ?? (last.payload.error ? 'the turn failed' : undefined) : undefined
+    }
+    // Only a Work whose own turn stopped on the refusal is told to carry on: one that finished,
+    // or waits on its pull request, would otherwise do its work again.
+    for (const view of await this.ctx.get('desk').works(deskId)) {
+      const threadId = view.assignment?.status === 'running' ? view.assignment.threadId : undefined
+      if (view.work.ended || !threadId) continue
+      const { events } = await host.thread(deskId, threadId).catch(() => ({ events: [] }))
+      if (!modelProblem(lastError(events))) continue
+      await this.ctx.get('desk').nudge(deskId, view.work.id, 'The model answers again after it refused for a while. Carry on with this Work where you stopped.')
+    }
     const { events } = await host.thread(deskId, project.record.coordinatorId)
-    const last = [...events].reverse().find(event => event.type === 'turn/end')
-    if (last?.type !== 'turn/end' || !last.payload.error) return
+    if (lastError(events) === undefined) return
     await project.box.send({
       messageId: messageId('resume', key),
       sender: agentAddress(DESK_SENDER),
@@ -328,7 +340,6 @@ class DeskThreads {
     })
   }
 
-  /** `again` names a second showing of the same candidate (after an outage), so it is not taken for the first. */
   /** Reads what the coordinator used since `from` into the Desk's usage. */
   async usage(deskId: string, from: number): Promise<void> {
     const project = await this.project(deskId)
@@ -341,6 +352,7 @@ class DeskThreads {
     await this.ctx.get('desk').coordinatorUsed(deskId, from, to, usedSince(events.filter(event => event.ts < to), from, to))
   }
 
+  /** `again` names a second showing of the same candidate (after an outage), so it is not taken for the first. */
   async candidate(deskId: string, assessmentId: string, again?: string): Promise<void> {
     const desk = this.ctx.get('desk')
     const candidate = await desk.candidate(deskId, assessmentId)
