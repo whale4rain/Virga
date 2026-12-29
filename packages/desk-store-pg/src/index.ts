@@ -99,6 +99,19 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
       'create table if not exists desk_usage_read (desk_id text primary key, read_at timestamptz not null)',
     ],
   },
+  {
+    version: 5,
+    name: 'when each Source last reached this server',
+    statements: [
+      `create table if not exists desk_source_heard (
+        desk_id text not null, source_id text not null, at timestamptz not null,
+        primary key (desk_id, source_id))`,
+      // A start from what was kept: the newest Signal's own time.
+      `insert into desk_source_heard (desk_id, source_id, at)
+        select desk_id, source_id, max(at) from desk_signal group by desk_id, source_id
+        on conflict do nothing`,
+    ],
+  },
 ]
 
 /** The version this code expects; a database already past it is from newer code. */
@@ -453,8 +466,16 @@ class PgDeskTx implements DeskTx {
   }
 
   async lastSignalBySource(): Promise<Record<string, number>> {
-    const { rows } = await this.sql.query('select source_id, max(at) as at from desk_signal where desk_id = $1 group by source_id', [this.deskId])
+    const { rows } = await this.sql.query('select source_id, at from desk_source_heard where desk_id = $1', [this.deskId])
     return Object.fromEntries(rows.map(row => [textColumn(row, 'source_id'), millis(row, 'at')]))
+  }
+
+  async sourceHeard(sourceId: string, at: number): Promise<void> {
+    await this.sql.query(
+      `insert into desk_source_heard (desk_id, source_id, at) values ($1, $2, $3)
+        on conflict (desk_id, source_id) do update set at = greatest(desk_source_heard.at, excluded.at)`,
+      [this.deskId, sourceId, new Date(at)],
+    )
   }
 
   async usageReadAt(): Promise<number | undefined> {

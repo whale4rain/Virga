@@ -453,6 +453,8 @@ class DeskEngine extends DeskService {
       const source = await tx.source(sourceId)
       if (!source) throw new DeskError(`Source ${sourceId} not found`, 'DESK_NOT_FOUND')
       if (!source.enabled) return { status: 'filtered', reason: 'source_off' } satisfies ReceiveResult
+      // Reached: by arrival, since a platform's event time can be days old (a poll, a redelivery).
+      await tx.sourceHeard(sourceId, this.now())
       const known = await tx.signalByExternal(sourceId, input.externalId)
       if (known) return { status: 'duplicate', signalId: known.id } satisfies ReceiveResult
       const topics: Topic[] = []
