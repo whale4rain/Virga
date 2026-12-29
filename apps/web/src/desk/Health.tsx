@@ -30,13 +30,15 @@ export function useHealth(data: DeskData): { checks: DeskCheck[]; reload: () => 
   const [round, setRound] = useState(0)
   const owner = data.snapshot.role !== 'member'
   const version = `${data.snapshot.policy.version}:${data.snapshot.sources.map(source => `${source.id}${source.enabled ? '' : '-'}`).join(',')}`
+  // Read again when a turn ends: a turn that failed (say the model account ran out of credit) shows here at once.
+  const thinking = data.conversation.state?.thinking ?? false
   useEffect(() => {
-    if (!owner) return
+    if (!owner || thinking) return
     const stop = new AbortController()
     // A server without the health route, or a failed read, shows nothing: this moment only helps.
     api.deskHealth(stop.signal).then(result => setChecks(result.checks), () => undefined)
     return () => stop.abort()
-  }, [owner, version, data.now, round])
+  }, [owner, version, data.now, round, thinking])
   return { checks: owner ? checks : [], reload: () => setRound(value => value + 1) }
 }
 
