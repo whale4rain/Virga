@@ -33,7 +33,7 @@ const hideKey = (deskId: string) => `${HIDE_KEY}.${deskId}`
 export function setupSteps(data: Pick<DeskData, 'snapshot' | 'works'>, answered: boolean) {
   const policy = data.snapshot.policy.body
   return [
-    { done: data.snapshot.sources.length > 0, title: 'Connect where people ask you for things', line: 'GitHub, Slack, Feishu, mail or a calendar.', href: deskHash({ page: 'sources' }), action: 'Add a source' },
+    { done: data.snapshot.sources.length > 0, title: 'Connect where people ask you for things', line: 'GitHub, Slack, Feishu, mail or a calendar.', href: deskHash({ page: 'sources', adding: true }), action: 'Add a source' },
     { done: Object.values(policy.sources).some(entry => entry.allowed.length > 0), title: 'Say who may ask Virga', line: 'Anyone else is filtered, or passed to you.', href: deskHash({ page: 'rules' }), action: 'Open rules' },
     { done: answered || data.works.length > 0, title: 'Ask Virga for something', line: 'Below, in your own words. It answers here.', href: undefined, action: undefined },
   ]

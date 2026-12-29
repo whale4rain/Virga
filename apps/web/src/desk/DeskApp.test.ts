@@ -496,3 +496,19 @@ it('draws a bar for every day of the month, the days with no use too', async () 
   expect(days[2]?.works.tokens).toBe(5)
   expect(everyDay('2026-12', [], '2026-12-29')).toHaveLength(29)
 })
+
+it('opens Sources on the add form from the first-run step, and says whether a Source hears anything', async () => {
+  const empty: DeskSnapshot = { ...snapshot, sources: [] }
+  vi.spyOn(api, 'desk').mockResolvedValue(empty)
+  show({ page: 'sources', adding: true })
+  expect(await screen.findByRole('form', { name: 'Add a source' })).toBeTruthy()
+  cleanup()
+  show({ page: 'sources' })
+  fireEvent.click(await screen.findByRole('button', { name: 'GitHub' }))
+  expect(screen.getByRole('form', { name: 'Add a source' })).toBeTruthy()
+  cleanup()
+  const quiet: DeskSnapshot = { ...snapshot, sources: snapshot.sources.map(source => ({ ...source, lastSignalAt: null })) }
+  vi.spyOn(api, 'desk').mockResolvedValue(quiet)
+  show({ page: 'sources' })
+  expect(await screen.findByText('Nothing heard yet. Mention the bot on an issue to check.')).toBeTruthy()
+})

@@ -57,7 +57,7 @@ function Panel({ route, data }: { route: DeskRoute; data: DeskData }) {
   const body = route.page === 'work'
     ? (route.workId ? <WorkView key={route.workId} data={data} workId={route.workId} /> : <WorkList key={data.snapshot.desk.id} deskId={data.snapshot.desk.id} works={data.works} now={data.now} running={data.conversation.state?.running} />)
     : route.page === 'forecast' ? <DeskForecast data={data} />
-    : route.page === 'sources' ? <DeskSources data={data} />
+    : route.page === 'sources' ? <DeskSources data={data} startAdding={route.adding === true} />
     : route.page === 'people' ? <DeskPeople data={data} />
     : route.page === 'usage' ? <DeskUsage data={data} usageAt={data.usageAt} />
     : <DeskRules data={data} />

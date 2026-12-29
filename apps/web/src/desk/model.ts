@@ -13,6 +13,8 @@ export interface DeskRoute {
   page: DeskPage
   /** On the work page: the Work that is open. */
   workId?: string
+  /** On Sources: open on the add form, as the first-run step does. */
+  adding?: boolean
 }
 
 export const DESK_PAGES: readonly DeskPage[] = ['today', 'work', 'forecast', 'sources', 'people', 'rules', 'usage']
@@ -24,12 +26,14 @@ export function deskRouteFromHash(hash: string): DeskRoute | undefined {
   const page = match[1] ?? 'today'
   if (!DESK_PAGES.some(entry => entry === page)) return undefined
   const known = DESK_PAGES.find(entry => entry === page) ?? 'today'
+  if (known === 'sources' && match[2] === 'add') return { page: known, adding: true }
   if (match[2] && known !== 'work') return undefined
   return { page: known, ...(match[2] ? { workId: match[2] } : {}) }
 }
 
 export function deskHash(route: DeskRoute): string {
   if (route.page === 'today') return '#desk'
+  if (route.page === 'sources' && route.adding) return '#desk/sources/add'
   return route.workId ? `#desk/${route.page}/${route.workId}` : `#desk/${route.page}`
 }
 

@@ -105,6 +105,15 @@ composer. More than two things (on a phone, more than one) start folded to one l
 them; **Show** opens it. Notices in the log fold away once their Work has moved on; only the
 latest per Work stays, and notices in a row become one line ("2 Works need you: …").
 
+## Connecting a Source
+
+"Add a source" anywhere (the first-run step, the empty Sources page) opens the add form itself,
+not a page with another button. An empty Sources page lists the kinds as word buttons (GitHub,
+Slack, …), one press to the form. Once added, the card says where to point it and offers the next
+step, **Say who may ask**, while no one may yet. Each Source then says whether it hears anything:
+"Last heard 3 min ago", or "Nothing heard yet. Mention the bot on an issue to check." (shown only
+when the server tracks it).
+
 ## Usage
 
 How I work → **Usage** (the owner's; members do not see it) answers "what did this cost me":

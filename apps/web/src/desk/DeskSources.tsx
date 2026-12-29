@@ -3,6 +3,7 @@ import type { DeskKey, DeskSource, DeskSourceKind } from '@virga/client/desk'
 import { api } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import type { DeskData } from './DeskApp'
+import { age, deskHash } from './model'
 
 /** What a Source kind listens to, in words; the GitHub kind hears mentions, issues, its PRs and CI. */
 export function listensTo(source: DeskSource): string[] {
@@ -129,13 +130,15 @@ function setupSteps(kind: string, connected: boolean): string {
  * Sources: where Virga listens. A Source
  * only starts work when someone allowed asks there, or a rule allows it.
  */
-export function DeskSources({ data }: { data: DeskData }) {
+export function DeskSources({ data, startAdding = false }: { data: DeskData; startAdding?: boolean }) {
   const { sources, policy } = data.snapshot
   const kinds = addableKinds(data.snapshot.kinds)
-  const [adding, setAdding] = useState<string | undefined>()
+  const firstKind = startAdding && data.snapshot.role !== 'member' ? kinds[0]?.kind : undefined
+  const [adding, setAdding] = useState<string | undefined>(firstKind)
   const [values, setValues] = useState<Record<string, string>>({})
   const [secret, setSecret] = useState('')
-  const [connected, setConnected] = useState(false)
+  // GitHub cannot reach a server on a private address, so polling is the first choice there.
+  const [connected, setConnected] = useState(firstKind === 'github' && privateHost(location.hostname))
   const [added, setAdded] = useState<{ source: DeskSource; secret?: string } | undefined>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
@@ -172,6 +175,11 @@ export function DeskSources({ data }: { data: DeskData }) {
     setConnected(kind === 'github' && privateHost(location.hostname))
   }
 
+  // Arriving from "Add a source" elsewhere opens the form at once; the address goes back to Sources.
+  useEffect(() => {
+    if (startAdding) history.replaceState(null, '', deskHash({ page: 'sources' }))
+  }, [startAdding])
+
   const holding = connected && adding !== undefined && CONNECTIONS[adding] !== undefined
   const add = (kind: string) => run(async () => {
     const config: Record<string, string> = {}
@@ -201,7 +209,10 @@ export function DeskSources({ data }: { data: DeskData }) {
           {added.source.hookPath && !connectionOf(added.source) && <span className="d-code">{added.source.hookUrl ?? `${origin}${added.source.hookPath}`}</span>}
           {added.secret && !connectionOf(added.source) && <><span className="d-card-note">with this secret. It is shown once:</span><span className="d-code">{added.secret}</span></>}
           <p className="d-card-note">{setupSteps(added.source.kind, connectionOf(added.source) !== undefined)}</p>
-          <div className="d-actions"><button type="button" className="d-btn" onClick={() => setAdded(undefined)}>Done</button></div>
+          <div className="d-actions">
+            {policy.body.sources[added.source.id] === undefined && <button type="button" className="d-btn primary" onClick={() => data.go({ page: 'rules' })}>Say who may ask</button>}
+            <button type="button" className="d-btn" onClick={() => setAdded(undefined)}>Done</button>
+          </div>
         </div>
       )}
 
@@ -248,7 +259,12 @@ export function DeskSources({ data }: { data: DeskData }) {
       {sources.length === 0 && !adding && (
         <div className="d-empty">
           <span className="d-empty-title">No sources yet</span>
-          <span>Add {kinds.length > 1 ? `${kinds.slice(0, -1).map(kind => kind.title).join(', ')} or ${kinds.at(-1)?.title ?? ''}` : kinds[0]?.title ?? 'a source'} and Virga starts listening there.</span>
+          <span>Connect one and Virga starts listening there. Most start with where their team already asks for things.</span>
+          {owner && kinds.length > 0 && (
+            <div className="d-actions">
+              {kinds.map(kind => <button key={kind.kind} type="button" className="d-btn small" onClick={() => open(kind.kind)}>{kind.title}</button>)}
+            </div>
+          )}
         </div>
       )}
       {sources.length > 0 && (
@@ -266,6 +282,12 @@ export function DeskSources({ data }: { data: DeskData }) {
                 </div>
                 <p className="d-card-text">Hears {sentence(listensTo(source))}.</p>
                 {CARD_NOTE[source.kind] && <p className="d-card-note">{CARD_NOTE[source.kind]}</p>}
+                {/* The first thing to check after connecting one: does it hear anything? */}
+                {source.enabled && source.lastSignalAt !== undefined && (
+                  <p className="d-card-note">{source.lastSignalAt === null
+                    ? `Nothing heard yet. ${HEAR_TEST[source.kind] ?? 'Send it a message to check.'}`
+                    : `Last heard ${heardAgo(source.lastSignalAt, data.now)}.`}</p>
+                )}
                 <p className="d-card-note">
                   {allowed.length === 0 ? 'Nobody may ask yet.' : `Who can ask: ${allowed.map(id => names.get(`${source.id}:${id}`) ?? id).join(', ')}.`}
                   {part?.bots.length ? ` Bots it listens to: ${part.bots.join(', ')}.` : ''}
@@ -369,6 +391,20 @@ export function sentence(items: readonly string[]): string {
 }
 
 /** A host GitHub cannot send webhooks to: this machine or a private network. */
+/** How to check that a new Source hears: one message a person can send. */
+const HEAR_TEST: Record<string, string> = {
+  github: 'Mention the bot on an issue to check.',
+  slack: 'Mention the bot in a channel it is in to check.',
+  feishu: 'Message the bot to check.',
+  mail: 'Send a mail to the address to check.',
+  calendar: 'Add an event in the coming days to check.',
+}
+
+function heardAgo(at: number, now: number): string {
+  const label = age(at, now)
+  return label === 'now' ? 'just now' : `${label} ago`
+}
+
 export function privateHost(hostname: string): boolean {
   return hostname === 'localhost' || hostname.endsWith('.local') || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(hostname)
 }
