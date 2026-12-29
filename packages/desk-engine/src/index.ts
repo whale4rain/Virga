@@ -1232,7 +1232,15 @@ class DeskEngine extends DeskService {
   private async refuseSecret(deskId: string, threadId: string, text: string): Promise<void> {
     const what = await this.store.atomic(deskId, async tx => {
       const secret = secretIn(text, await this.knownSecrets(tx))
-      if (secret) await this.secretHeld(tx, (await tx.assignmentOfThread(threadId)) ? await this.workOf(tx, threadId) : undefined, secret)
+      if (secret) {
+        const work = (await tx.assignmentOfThread(threadId)) ? await this.workOf(tx, threadId) : undefined
+        await this.secretHeld(tx, work, secret)
+        // Remembered on the Work: if its run then ends without a report, the person hears why.
+        if (work) {
+          work.heldBack = { what: secret, at: this.now() }
+          await tx.putWork(work)
+        }
+      }
       return secret
     })
     if (what) throw new DeskError(`this reply was not posted: it carries ${what}. Never put a key, token or secret in a reply; say what you did without it. The owner was told`, 'DESK_INVALID')
