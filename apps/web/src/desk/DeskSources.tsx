@@ -283,8 +283,8 @@ export function DeskSources({ data, startAdding = false }: { data: DeskData; sta
                 <p className="d-card-text">Hears {sentence(listensTo(source))}.</p>
                 {CARD_NOTE[source.kind] && <p className="d-card-note">{CARD_NOTE[source.kind]}</p>}
                 {/* The first thing to check after connecting one: does it hear anything? */}
-                {source.enabled && source.lastSignalAt !== undefined && (
-                  <p className="d-card-note">{source.lastSignalAt === null
+                {source.enabled && (
+                  <p className="d-card-note">{source.lastSignalAt === undefined
                     ? `Nothing heard yet. ${HEAR_TEST[source.kind] ?? 'Send it a message to check.'}`
                     : `Last heard ${heardAgo(source.lastSignalAt, data.now)}.`}</p>
                 )}

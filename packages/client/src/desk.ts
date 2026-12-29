@@ -171,8 +171,8 @@ export interface DeskSource {
   hookPath?: string
   /** The whole webhook address, when the server knows its public URL. */
   hookUrl?: string
-  /** When its last message arrived; `null` once the server tracks it and nothing came yet. */
-  lastSignalAt?: number | null
+  /** When its last message arrived; absent while it has heard nothing. */
+  lastSignalAt?: number
 }
 
 export interface DeskPolicy {

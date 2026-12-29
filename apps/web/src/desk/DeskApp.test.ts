@@ -507,8 +507,11 @@ it('opens Sources on the add form from the first-run step, and says whether a So
   fireEvent.click(await screen.findByRole('button', { name: 'GitHub' }))
   expect(screen.getByRole('form', { name: 'Add a source' })).toBeTruthy()
   cleanup()
-  const quiet: DeskSnapshot = { ...snapshot, sources: snapshot.sources.map(source => ({ ...source, lastSignalAt: null })) }
-  vi.spyOn(api, 'desk').mockResolvedValue(quiet)
+  vi.spyOn(api, 'desk').mockResolvedValue(snapshot)
   show({ page: 'sources' })
   expect(await screen.findByText('Nothing heard yet. Mention the bot on an issue to check.')).toBeTruthy()
+  cleanup()
+  vi.spyOn(api, 'desk').mockResolvedValue({ ...snapshot, sources: snapshot.sources.map(source => ({ ...source, lastSignalAt: Date.now() - 3 * 60_000 })) })
+  show({ page: 'sources' })
+  expect(await screen.findByText('Last heard 3 min ago.')).toBeTruthy()
 })

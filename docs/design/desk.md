@@ -111,8 +111,8 @@ latest per Work stays, and notices in a row become one line ("2 Works need you: 
 not a page with another button. An empty Sources page lists the kinds as word buttons (GitHub,
 Slack, …), one press to the form. Once added, the card says where to point it and offers the next
 step, **Say who may ask**, while no one may yet. Each Source then says whether it hears anything:
-"Last heard 3 min ago", or "Nothing heard yet. Mention the bot on an issue to check." (shown only
-when the server tracks it).
+"Last heard 3 min ago", or "Nothing heard yet. Mention the bot on an issue to check." (a paused Source
+says neither).
 
 ## Usage
 
