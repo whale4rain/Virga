@@ -68,6 +68,13 @@ export { withoutNames }
 
 export const SERVER_INTERNALS = /no sandbox backend|\bsandbox(?:ed)? (?:refused|blocked|denied|is unavailable|is not available|won't let)|\bbwrap: |\bapproval (?:card|prompt)s?\b|\bpermission prompts?\b|\b(?:this|my) (?:session|sandbox)\b|(?:^|[\s`'"(])~?\/?\.tnega\/|(?:^|[\s`'"(])\/srv\//iu
 
+/** A report's handoff list, as given. */
+function lineList(value: unknown, key: string): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || !value.every((entry): entry is string => typeof entry === 'string')) throw new ToolInputError(`${key} must be a list of short lines`)
+  return value
+}
+
 /** The answers a waiting report offers, as given (the Desk keeps them only as a closed set of 2 to 4). */
 function optionList(value: unknown): string[] | undefined {
   if (value === undefined) return undefined
@@ -155,6 +162,9 @@ export function workTools(deskOf: () => DeskService) {
               kind: { type: 'string', enum: [...REPORT_KINDS] },
               text: { type: 'string', minLength: 1, description: 'For the Desk\'s owner: what happened and anything they can decide, in one or two plain sentences, true to what you did (say what you posted). No tool, sandbox or config internals.' },
               question: { type: 'string', description: 'waiting: the question that needs an answer.' },
+              changes: { type: 'array', maxItems: 12, items: { type: 'string', minLength: 1, maxLength: 240 }, description: 'ready: what you changed, one line each ("src/date/parse.js: build dates with Date.UTC").' },
+              verified: { type: 'array', maxItems: 12, items: { type: 'string', minLength: 1, maxLength: 240 }, description: 'ready: what you checked and how it went ("pnpm test: 48 passed", "ran it under TZ=Asia/Tokyo: passes").' },
+              risks: { type: 'array', maxItems: 12, items: { type: 'string', minLength: 1, maxLength: 240 }, description: 'ready: what is left, unverified or risky; leave it out when nothing is.' },
               options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 80 }, description: 'waiting, only when the answers really are a short closed set: 2 to 4 answers, each as the person would say it ("Add it to the secrets", "Ask Dana for it"). Never a catch-all such as "Other": they can always write their own answer.' },
               reply: { type: 'string', description: 'A message for the person who asked, posted where they asked. It never names this server, its sandbox, approvals, tools or session.' },
               pr: { type: 'string', description: 'The pull request this Work opened (its link). The Desk follows it: reviews, comments and failed checks reach you, and the Work ends when it is merged or closed.' },
@@ -170,6 +180,10 @@ export function workTools(deskOf: () => DeskService) {
           if (!text) throw new ToolInputError('text must not be empty')
           const question = optionalText(value, 'question')
           const answers = optionList(value.options)
+          const handoff = Object.fromEntries((['changes', 'verified', 'risks'] as const).flatMap(key => {
+            const lines = lineList(value[key], key)
+            return lines ? [[key, lines]] : []
+          }))
           const reply = optionalText(value, 'reply')
           const pr = optionalText(value, 'pr')
           // A result that names a pull request the Work never opened or followed would send the
@@ -185,7 +199,7 @@ export function workTools(deskOf: () => DeskService) {
             throw new ToolInputError(`${refusal(refused)} Your text is kept as progress; call work_report again with kind ${value.kind} and the plain reply.`)
           }
           const view = await desk.report(deskId, caller(options.agentId), {
-            kind: value.kind, text, ...(question ? { question } : {}), ...(question && answers ? { options: answers } : {}), ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
+            kind: value.kind, text, ...(question ? { question } : {}), ...(question && answers ? { options: answers } : {}), ...handoff, ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
           })
           return `Reported. The Work is ${view.stage}${reply ? '; the reply is queued and posted in order' : ''}${pr ? '; the Desk follows the pull request' : ''}.`
         },

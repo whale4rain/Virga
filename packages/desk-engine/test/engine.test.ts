@@ -1461,3 +1461,19 @@ it('writes what failed to the server\'s log, once in a while rather than every p
   await engine.report('desk-1', 'thread-1', { kind: 'dropped', text: 'not needed' })
   expect(logged).toContainEqual({ level: 'info', deskId: 'desk-1', workId, text: 'Work ended (dropped): not needed' })
 })
+
+it('keeps a result\'s handoff: what changed, what was checked, what is left', async () => {
+  const { engine, settle } = await desk()
+  const view = await engine.startOwnWork('desk-1', { title: 'Fix parser', scope: 'Fix it.', text: 'fix the parser', by: 'acct-alice' })
+  await settle()
+  await engine.report('desk-1', 'thread-1', {
+    kind: 'ready', text: 'Fixed.',
+    changes: ['src/date/parse.js:   build dates with Date.UTC ', ' '],
+    verified: ['pnpm test: 48 passed', 'x'.repeat(300)],
+  })
+  const report = (await engine.work('desk-1', view.work.id))?.work.latestReport
+  expect(report?.changes).toEqual(['src/date/parse.js: build dates with Date.UTC'])
+  expect(report?.verified?.[0]).toBe('pnpm test: 48 passed')
+  expect(report?.verified?.[1]).toHaveLength(240)
+  expect(report).not.toHaveProperty('risks')
+})

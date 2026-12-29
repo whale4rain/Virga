@@ -631,7 +631,21 @@ export interface Report {
   question?: string
   /** A closed set of answers to the question (2 to 4, as the person would say them): the screen offers each as a reply. */
   options?: string[]
+  /** The handoff of a result, for the owner: what changed (a file and what, one line each), what was checked and how it went, what is left or risky. */
+  changes?: string[]
+  verified?: string[]
+  risks?: string[]
   at: number
+}
+
+/** How many handoff lines a report keeps per list, and how long each may be. */
+export const HANDOFF_LIMITS = { lines: 12, chars: 240 } as const
+
+/** A handoff list as the Desk keeps it: trimmed, non-empty lines, at most {@link HANDOFF_LIMITS}. */
+export function handoffLines(lines: readonly string[] | undefined): string[] | undefined {
+  const kept = (lines ?? []).map(line => line.trim().replace(/\s+/gu, ' ')).filter(Boolean).slice(0, HANDOFF_LIMITS.lines)
+    .map(line => line.length > HANDOFF_LIMITS.chars ? `${line.slice(0, HANDOFF_LIMITS.chars - 1)}…` : line)
+  return kept.length ? kept : undefined
 }
 
 /** The answers a report may offer, or none: 2 to 4 distinct short ones, trimmed. */
