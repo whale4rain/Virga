@@ -1,0 +1,303 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+import { DESK_SCHEMA_VERSION } from '@virga/desk-store-pg'
+
+const run = promisify(execFile)
+
+/**
+ * A Virga server's state in one file: the database (`pg_dump`), the tnega home with
+ * `server.env` and the members' folders, and the model settings. `server.env` holds the
+ * key that unseals every saved secret, so the file is as private as the server itself.
+ */
+
+/** What a backup takes, and where it goes. */
+export interface BackupPlan {
+  databaseUrl: string
+  /** `TNEGA_HOME`, default `~/.tnega`. */
+  home: string
+  /** The members folder, when it is outside the home. */
+  membersRoot?: string
+  /** The folder with `server.env`, when it is outside the home (`TNEGA_SERVER_DIR`). */
+  serverDir?: string
+  /** `~/.config/tnega/config.json`, if there is one. */
+  configFile?: string
+  /** The folder backups go to; left out of the home's copy. */
+  dir: string
+}
+
+export interface BackupManifest {
+  format: 1
+  at: string
+  schema: number
+  home: string
+  membersRoot?: string
+  serverDir?: string
+  configFile?: string
+}
+
+export interface BackupFile {
+  file: string
+  at: number
+  bytes: number
+}
+
+const PREFIX = 'virga-backup-'
+
+/** `pg_dump` and friends get the password through the environment, never on a command line others can read. */
+function pgTarget(databaseUrl: string): { url: string; env: NodeJS.ProcessEnv } {
+  const url = new URL(databaseUrl)
+  const password = decodeURIComponent(url.password)
+  url.password = ''
+  return { url: url.toString(), env: { ...process.env, ...(password ? { PGPASSWORD: password } : {}) } }
+}
+
+/** A database on the same server under another name (for a check restore). */
+export function otherDatabase(databaseUrl: string, name: string): string {
+  const url = new URL(databaseUrl)
+  url.pathname = `/${name}`
+  return url.toString()
+}
+
+async function tarFolder(folder: string, out: string, exclude: readonly string[]): Promise<void> {
+  const args = ['-cf', out, ...exclude.map(path => `--exclude=./${path.split(sep).join('/')}`), '-C', folder, '.']
+  await run('tar', args, { maxBuffer: 16 * 1024 * 1024 })
+}
+
+/** Makes one backup file in `plan.dir`; answers where it is. */
+export async function makeBackup(plan: BackupPlan, now: number = Date.now()): Promise<BackupFile> {
+  await mkdir(plan.dir, { recursive: true, mode: 0o700 })
+  const stage = await mkdtemp(join(tmpdir(), 'virga-backup-'))
+  try {
+    const { url, env } = pgTarget(plan.databaseUrl)
+    await run('pg_dump', ['--format=custom', '--no-owner', '--file', join(stage, 'db.dump'), '--dbname', url], { env, maxBuffer: 16 * 1024 * 1024 })
+    // The backups folder is not backed up into itself.
+    const inside = relative(plan.home, resolve(plan.dir))
+    const exclude = inside && !inside.startsWith('..') ? [inside] : []
+    if (existsSync(plan.home)) await tarFolder(plan.home, join(stage, 'home.tar'), exclude)
+    const members = plan.membersRoot && relative(plan.home, plan.membersRoot).startsWith('..') ? plan.membersRoot : undefined
+    if (members && existsSync(members)) await tarFolder(members, join(stage, 'members.tar'), [])
+    const server = plan.serverDir && relative(plan.home, plan.serverDir).startsWith('..') ? plan.serverDir : undefined
+    if (server && existsSync(server)) await tarFolder(server, join(stage, 'server.tar'), [])
+    if (plan.configFile && existsSync(plan.configFile)) await writeFile(join(stage, 'config.json'), await readFile(plan.configFile), { mode: 0o600 })
+    const manifest: BackupManifest = {
+      format: 1, at: new Date(now).toISOString(), schema: DESK_SCHEMA_VERSION, home: plan.home,
+      ...(members ? { membersRoot: members } : {}), ...(server ? { serverDir: server } : {}), ...(plan.configFile && existsSync(plan.configFile) ? { configFile: plan.configFile } : {}),
+    }
+    await writeFile(join(stage, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+    const name = `${PREFIX}${new Date(now).toISOString().replace(/[:.]/gu, '-')}.tgz`
+    const file = join(plan.dir, name)
+    const partial = `${file}.partial`
+    const parts = ['manifest.json', 'db.dump', ...['home.tar', 'members.tar', 'server.tar', 'config.json'].filter(part => existsSync(join(stage, part)))]
+    await run('tar', ['-czf', partial, '-C', stage, ...parts])
+    // Whole or not at all: a backup cut short never looks like one.
+    await run('mv', [partial, file])
+    await run('chmod', ['600', file])
+    return { file, at: now, bytes: (await stat(file)).size }
+  } finally {
+    await rm(stage, { recursive: true, force: true })
+  }
+}
+
+/** Backups in a folder, newest first. */
+export async function backupsIn(dir: string): Promise<BackupFile[]> {
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  } catch {
+    return []
+  }
+  const out: BackupFile[] = []
+  for (const name of names) {
+    if (!name.startsWith(PREFIX) || !name.endsWith('.tgz')) continue
+    const info = await stat(join(dir, name)).catch(() => undefined)
+    if (info?.isFile()) out.push({ file: join(dir, name), at: info.mtimeMs, bytes: info.size })
+  }
+  return out.sort((a, b) => b.at - a.at)
+}
+
+/** Keeps the newest `keep` backups and removes the rest. */
+export async function pruneBackups(dir: string, keep: number): Promise<string[]> {
+  const gone = (await backupsIn(dir)).slice(Math.max(1, keep)).map(entry => entry.file)
+  for (const file of gone) await rm(file, { force: true })
+  return gone
+}
+
+async function unpack(file: string): Promise<{ stage: string; manifest: BackupManifest }> {
+  const stage = await mkdtemp(join(tmpdir(), 'virga-restore-'))
+  await run('tar', ['-xzf', file, '-C', stage])
+  const raw: unknown = JSON.parse(await readFile(join(stage, 'manifest.json'), 'utf8'))
+  if (typeof raw !== 'object' || raw === null || Reflect.get(raw, 'format') !== 1) throw new Error(`${basename(file)} is not a Virga backup`)
+  const text = (key: string): string | undefined => {
+    const value: unknown = Reflect.get(raw, key)
+    return typeof value === 'string' ? value : undefined
+  }
+  const schema: unknown = Reflect.get(raw, 'schema')
+  const membersRoot = text('membersRoot')
+  const serverDir = text('serverDir')
+  const configFile = text('configFile')
+  return {
+    stage,
+    manifest: {
+      format: 1, at: text('at') ?? '', schema: typeof schema === 'number' ? schema : 0, home: text('home') ?? '',
+      ...(membersRoot ? { membersRoot } : {}), ...(serverDir ? { serverDir } : {}), ...(configFile ? { configFile } : {}),
+    },
+  }
+}
+
+async function psql(databaseUrl: string, sql: string): Promise<string> {
+  const { url, env } = pgTarget(databaseUrl)
+  const { stdout } = await run('psql', ['--no-psqlrc', '--tuples-only', '--no-align', '--dbname', url, '--command', sql], { env })
+  return stdout.trim()
+}
+
+export interface BackupCheck {
+  at: string
+  schema: number
+  desks: number
+  works: number
+  files: string[]
+}
+
+/**
+ * Restores a backup's database into a scratch database on the same server, counts what is
+ * in it, and drops it: a backup that cannot be restored is found now, not on the bad day.
+ */
+export async function checkBackup(file: string, databaseUrl: string): Promise<BackupCheck> {
+  const { stage, manifest } = await unpack(file)
+  const scratch = `virga_check_${Date.now().toString(36)}`
+  const admin = otherDatabase(databaseUrl, 'postgres')
+  try {
+    await psql(admin, `create database ${scratch}`)
+    const target = otherDatabase(databaseUrl, scratch)
+    const { url, env } = pgTarget(target)
+    await run('pg_restore', ['--no-owner', '--exit-on-error', '--dbname', url, join(stage, 'db.dump')], { env, maxBuffer: 16 * 1024 * 1024 })
+    const schema = Number(await psql(target, 'select version from desk_schema where id = 1'))
+    const desks = Number(await psql(target, 'select count(*) from desk'))
+    const works = Number(await psql(target, 'select count(*) from desk_work'))
+    const files = (await readdir(stage)).filter(name => name !== 'manifest.json' && name !== 'db.dump').sort()
+    return { at: manifest.at, schema, desks, works, files }
+  } finally {
+    await psql(admin, `drop database if exists ${scratch}`).catch(() => undefined)
+    await rm(stage, { recursive: true, force: true })
+  }
+}
+
+async function emptyFolder(folder: string): Promise<boolean> {
+  try {
+    return (await readdir(folder)).length === 0
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Puts a backup back: the database into an empty one, the files where they were. It
+ * overwrites nothing: a database with tables, or a home folder with files in it, is refused.
+ */
+export async function restoreBackup(file: string, databaseUrl: string, places: { home?: string } = {}): Promise<{ home: string; membersRoot?: string; configFile?: string }> {
+  const { stage, manifest } = await unpack(file)
+  try {
+    const home = places.home ?? manifest.home
+    const tables = Number(await psql(databaseUrl, `select count(*) from information_schema.tables where table_schema = 'public'`))
+    if (tables > 0) throw new Error('the database is not empty: restore into a new one (createdb), then point DATABASE_URL at it')
+    if (!await emptyFolder(home)) throw new Error(`${home} has files in it: move it aside, or restore elsewhere with --home`)
+    if (manifest.membersRoot && !await emptyFolder(manifest.membersRoot)) throw new Error(`${manifest.membersRoot} has files in it: move it aside first`)
+    if (manifest.serverDir && !await emptyFolder(manifest.serverDir)) throw new Error(`${manifest.serverDir} has files in it: move it aside first`)
+    if (manifest.configFile && existsSync(manifest.configFile)) throw new Error(`${manifest.configFile} exists: move it aside first`)
+    const { url, env } = pgTarget(databaseUrl)
+    await run('pg_restore', ['--no-owner', '--exit-on-error', '--dbname', url, join(stage, 'db.dump')], { env, maxBuffer: 16 * 1024 * 1024 })
+    if (existsSync(join(stage, 'home.tar'))) {
+      await mkdir(home, { recursive: true, mode: 0o700 })
+      await run('tar', ['-xf', join(stage, 'home.tar'), '-C', home])
+    }
+    if (manifest.membersRoot && existsSync(join(stage, 'members.tar'))) {
+      await mkdir(manifest.membersRoot, { recursive: true, mode: 0o700 })
+      await run('tar', ['-xf', join(stage, 'members.tar'), '-C', manifest.membersRoot])
+    }
+    if (manifest.serverDir && existsSync(join(stage, 'server.tar'))) {
+      await mkdir(manifest.serverDir, { recursive: true, mode: 0o700 })
+      await run('tar', ['-xf', join(stage, 'server.tar'), '-C', manifest.serverDir])
+    }
+    if (manifest.configFile && existsSync(join(stage, 'config.json'))) {
+      await mkdir(dirname(manifest.configFile), { recursive: true })
+      await writeFile(manifest.configFile, await readFile(join(stage, 'config.json')), { mode: 0o600 })
+    }
+    return { home, ...(manifest.membersRoot ? { membersRoot: manifest.membersRoot } : {}), ...(manifest.configFile ? { configFile: manifest.configFile } : {}) }
+  } finally {
+    await rm(stage, { recursive: true, force: true })
+  }
+}
+
+/** What the health list says about backups. */
+export interface BackupStatus {
+  dir: string
+  newest?: BackupFile
+  /** The last automatic backup that failed in this process, if the one after it has not worked yet. */
+  failed?: { at: number; error: string }
+}
+
+export interface BackupSchedule {
+  plan: BackupPlan
+  /** How many to keep; default 7. */
+  keep?: number
+  /** Only one server makes it: a lease every server on the database sees (`ctx.leases`). */
+  claim?: () => Promise<(() => Promise<void>) | undefined>
+  log?: (level: 'info' | 'warn', text: string) => void
+  now?: () => number
+}
+
+/** A day between automatic backups, checked every hour. */
+export const BACKUP_EVERY_MS = 24 * 60 * 60_000
+const CHECK_EVERY_MS = 60 * 60_000
+
+/** Makes a backup a day (when the newest is a day old), keeps the last few, and says how it went. */
+export function scheduleBackups(schedule: BackupSchedule): { status(): Promise<BackupStatus>; due(): Promise<void>; stop(): void } {
+  const now = schedule.now ?? Date.now
+  let failed: { at: number; error: string } | undefined
+  let running: Promise<void> | undefined
+  const due = async (): Promise<void> => {
+    if (running) return await running
+    running = (async () => {
+      const newest = (await backupsIn(schedule.plan.dir))[0]
+      if (newest && now() - newest.at < BACKUP_EVERY_MS - CHECK_EVERY_MS) return
+      const release = schedule.claim ? await schedule.claim() : async () => undefined
+      if (!release) return
+      try {
+        const made = await makeBackup(schedule.plan, now())
+        const gone = await pruneBackups(schedule.plan.dir, schedule.keep ?? 7)
+        failed = undefined
+        schedule.log?.('info', `backup made: ${made.file} (${Math.round(made.bytes / 1024)} KiB)${gone.length ? `; removed ${gone.length} older` : ''}`)
+      } catch (error) {
+        failed = { at: now(), error: (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 300) ?? '' }
+        schedule.log?.('warn', `backup failed, tried again in an hour: ${failed.error}`)
+      } finally {
+        await release()
+      }
+    })()
+    try {
+      await running
+    } finally {
+      running = undefined
+    }
+  }
+  const timer = setInterval(() => { void due() }, CHECK_EVERY_MS)
+  timer.unref()
+  // Soon after start, not during it.
+  const first = setTimeout(() => { void due() }, 60_000)
+  first.unref()
+  return {
+    async status() {
+      const newest = (await backupsIn(schedule.plan.dir))[0]
+      return { dir: schedule.plan.dir, ...(newest ? { newest } : {}), ...(failed ? { failed } : {}) }
+    },
+    due,
+    stop() {
+      clearInterval(timer)
+      clearTimeout(first)
+    },
+  }
+}

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defaultServerDir, loadServerSettings } from '@tnega/cli/server-command'
 import { effectiveLlmConfig, readSystemConfig, systemConfigPath } from '@tnega/config'
@@ -16,6 +16,10 @@ export interface DoctorCheck {
   fix?: string
 }
 
+function hasCommand(name: string): boolean {
+  return (process.env.PATH ?? '').split(delimiter).some(folder => folder && existsSync(join(folder, process.platform === 'win32' ? `${name}.exe` : name)))
+}
+
 export interface DoctorInput {
   env: NodeJS.ProcessEnv
   /** Node's version (`process.versions.node`). */
@@ -24,6 +28,8 @@ export interface DoctorInput {
   exists?: (path: string) => boolean
   /** Opens the database and reads the Desk's schema version; tests pass their own. */
   probe?: (url: string) => Promise<{ version?: number }>
+  /** Whether a command is on the PATH; tests pass their own. */
+  hasCommand?: (name: string) => boolean
   /** Whether the server will have a model key; tests pass their own. */
   modelKey?: (env: NodeJS.ProcessEnv) => Promise<boolean>
   /** This checkout's root; default the repository this file is in. */
@@ -84,6 +90,12 @@ export async function doctor(input: DoctorInput): Promise<DoctorCheck[]> {
     checks.push({ status: 'ok', title: `Settings in ${join(dir, 'server.env')}` })
   } catch (error) {
     checks.push({ status: 'fail', title: `No server settings yet (${message(error)})`, fix: `a Postgres 16 database, then pnpm virga server init --database-url <url>; on this machine: ${POSTGRES_HINT}` })
+  }
+  if (databaseUrl && (input.env.VIRGA_BACKUP ?? file.VIRGA_BACKUP) !== 'off') {
+    const dump = (input.hasCommand ?? hasCommand)('pg_dump')
+    checks.push(dump
+      ? { status: 'ok', title: 'pg_dump is here: the server backs itself up daily' }
+      : { status: 'warn', title: 'pg_dump is missing: the server cannot make its daily backup', fix: 'install the Postgres client tools of the database\'s version (apt install postgresql-client-16), or set VIRGA_BACKUP=off' })
   }
   if (databaseUrl) {
     const probe = input.probe ?? probeDeskDatabase

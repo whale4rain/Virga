@@ -30,6 +30,9 @@ import {
   MODEL_PROBLEM_TEXT,
   modelProblem,
   internalsIn,
+  onceEvery,
+  errorText,
+  type DeskLogger,
   usageDay,
   usageMonth,
   type DeskUsage,
@@ -122,6 +125,8 @@ export interface DeskEngineConfig {
   modelWatchMs?: number
   /** How often the coordinator's usage is read into the Desk's; default 5 min. */
   usageReadMs?: number
+  /** Where the Desk says what it did and what failed (the server prints it); default: nowhere. */
+  log?: DeskLogger
 }
 
 const ASSESSMENT_TIMEOUT_MS = 10 * 60_000
@@ -221,6 +226,7 @@ class DeskEngine extends DeskService {
   private watchedAt = -Infinity
   private readonly modelWatchMs: number
   private readonly usageReadMs: number
+  readonly log: DeskLogger
   constructor(ctx: Context, config: DeskEngineConfig) {
     super(ctx)
     this.store = ctx.get('deskStore')
@@ -233,6 +239,7 @@ class DeskEngine extends DeskService {
     this.modelProbeMs = config.modelProbeMs ?? 5 * 60_000
     this.modelWatchMs = config.modelWatchMs ?? 15_000
     this.usageReadMs = config.usageReadMs ?? 5 * 60_000
+    this.log = onceEvery(config.log ?? (() => undefined), 10 * 60_000, this.now)
     this.timeoutMs = config.assessmentTimeoutMs ?? ASSESSMENT_TIMEOUT_MS
     this.maxExpiries = config.maxExpiries ?? MAX_EXPIRIES
   }
@@ -358,6 +365,15 @@ class DeskEngine extends DeskService {
       if (notReady.length) throw new DeskError(`not yet: ${notReady.map(entry => `rule ${entry.ruleId}: ${entry.reason}`).join('; ')}`, 'DESK_INVALID')
       const record: PolicyRecord = { deskId, version: version + 1, hash: policyHash(normal), body: normal, savedBy: input.by, savedAt: this.now() }
       await tx.putPolicy(record)
+      // A past month's usage reads the cap that month had.
+      const desk = await tx.desk()
+      const cap = normal.limits?.monthlyTokens ?? 0
+      const month = usageMonth(this.now())
+      if (desk && desk.monthCaps?.[month] !== cap && !(desk.monthCaps === undefined && cap === 0)) {
+        const kept = Object.entries({ ...desk.monthCaps, [month]: cap }).sort(([a], [b]) => a.localeCompare(b)).slice(-36)
+        desk.monthCaps = Object.fromEntries(kept)
+        await tx.putDesk(desk)
+      }
       // Saving the same Policy again is a new version, but nothing changed for Works or waiting requests.
       if (current?.hash !== record.hash) await this.policyChanged(tx, current?.body ?? DEFAULT_POLICY, record)
       return record
@@ -776,6 +792,7 @@ class DeskEngine extends DeskService {
     desk.modelOutage = outage
     await tx.putDesk(desk)
     const { title, fix } = MODEL_PROBLEM_TEXT[outage.problem]
+    this.log({ level: 'warn', deskId: tx.deskId, text: `model outage (${outage.problem}): ${title}; Work waits. The model said: ${outage.detail.slice(0, 200)}` })
     let waiting = 0
     for (const topic of await tx.activeTopics()) waiting += topic.queued.length + (topic.assessment?.signalIds.length ?? 0)
     const wait = waiting === 0 ? 'New requests wait meanwhile' : `${waiting} request${waiting === 1 ? ' waits' : 's wait'} for it meanwhile`
@@ -787,6 +804,7 @@ class DeskEngine extends DeskService {
     const outage = desk.modelOutage
     if (!outage) return
     delete desk.modelOutage
+    this.log({ level: 'info', deskId: tx.deskId, text: `the model answers again after an outage of ${Math.round((this.now() - outage.since) / 60_000)} min` })
     // Stored, so every server process knows the refused turn before now is this outage's.
     desk.modelBackAt = this.now()
     await tx.putDesk(desk)
@@ -839,6 +857,7 @@ class DeskEngine extends DeskService {
     if (!desk || desk.capNotice === notice) return true
     desk.capNotice = notice
     await tx.putDesk(desk)
+    this.log({ level: 'warn', deskId: tx.deskId, text: `this month's token cap (${limits.monthlyTokens}) is used up: new Work waits` })
     await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `cap:${month}:${limits.monthlyTokens}`), payload: { deskId: tx.deskId, text: `Virga used this month's ${limits.monthlyTokens.toLocaleString('en-US')} tokens. New Work waits until next month; raise the monthly cap in Rules to go on now. Work already running finishes.` } })
     return true
   }
@@ -847,15 +866,18 @@ class DeskEngine extends DeskService {
     const month = options.month ?? usageMonth(this.now())
     if (!/^\d{4}-\d{2}$/u.test(month)) throw new DeskError('month must look like 2026-12', 'DESK_INVALID')
     return await this.store.atomic(deskId, async tx => {
-      await this.requireDesk(tx)
+      const desk = await this.requireDesk(tx)
       const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
       const { tokens, minutes, days } = await this.monthTokens(tx, month)
       const price = limits.tokenPrice
       const current = month === usageMonth(this.now())
+      // This month: the Policy's cap now. A past one: the cap last saved by its end, if known.
+      const recorded = Object.entries(desk.monthCaps ?? {}).filter(([at]) => at <= month).sort(([a], [b]) => a.localeCompare(b)).at(-1)?.[1]
+      const cap = current ? limits.monthlyTokens : recorded !== undefined && recorded > 0 ? recorded : undefined
       return {
         month, tokens, minutes: Math.round(minutes * 10) / 10, days,
-        ...(limits.monthlyTokens !== undefined ? { cap: limits.monthlyTokens } : {}),
-        capped: current && limits.monthlyTokens !== undefined && tokens >= limits.monthlyTokens,
+        ...(cap !== undefined ? { cap } : {}),
+        capped: current && cap !== undefined && tokens >= cap,
         ...(price ? { cost: { amount: Math.round(tokens / 1_000_000 * price.perMillion * 100) / 100, currency: price.currency } } : {}),
       }
     }, { lock: false })
@@ -882,6 +904,13 @@ class DeskEngine extends DeskService {
         await tx.enqueue({ kind: DESK_EFFECTS.usage, key: deskEffectKey(tx.deskId, 'usage', String(from)), payload: { deskId: tx.deskId, from } })
       }).catch(() => undefined)
     }
+  }
+
+  async sourcesHeard(deskId: string): Promise<Record<string, number>> {
+    return await this.store.atomic(deskId, async tx => {
+      await this.requireDesk(tx)
+      return await tx.lastSignalBySource()
+    }, { lock: false })
   }
 
   async capabilities(): Promise<DeskCapabilities> {
@@ -1076,6 +1105,7 @@ class DeskEngine extends DeskService {
         if (!current || current.status !== 'pending') return
         current.failures += 1
         current.lastError = error instanceof Error ? error.message : String(error)
+        this.log({ level: 'warn', deskId, ...(current.workId ? { workId: current.workId } : {}), text: `a ${current.purpose} to ${source.kind} ${source.name} failed (try ${current.failures}): ${errorText(error)}` })
         delete current.sendingUntil
         await tx.putOutbox(current)
         // Failing for good no longer holds the conversation: the next one may go meanwhile.
@@ -1095,6 +1125,7 @@ class DeskEngine extends DeskService {
     await this.store.atomic(deskId, async tx => {
       const message = await tx.outboxMessage(messageId)
       if (!message || message.status !== 'pending') return
+      if (outcome.status === 'dropped') this.log({ level: 'warn', deskId, ...(message.workId ? { workId: message.workId } : {}), text: `a ${message.purpose} was dropped: ${outcome.reason}` })
       message.status = outcome.status
       delete message.sendingUntil
       if (outcome.status === 'sent') {
@@ -1229,6 +1260,7 @@ class DeskEngine extends DeskService {
    * page has the detail.
    */
   private async needsYou(tx: DeskTx, work: Work, what: string): Promise<void> {
+    this.log({ level: 'info', deskId: tx.deskId, workId: work.id, text: `a Work ${what}; it waits for the owner` })
     const at = work.latestReport?.at ?? this.now()
     await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `needs:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, text: `A Work ${what}. Open it to see what it needs from you.` } })
   }
@@ -1366,6 +1398,7 @@ class DeskEngine extends DeskService {
   }
 
   private async end(tx: DeskTx, work: Work, input: { by: string; outcome: NonNullable<Work['ended']>['outcome']; reason?: string }): Promise<void> {
+    this.log({ level: 'info', deskId: tx.deskId, workId: work.id, text: `Work ended (${input.outcome})${input.reason ? `: ${input.reason.slice(0, 200)}` : ''}` })
     work.ended = { at: this.now(), by: input.by, outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}) }
     // What the Desk keeps of it: for the person who asked, with the report, and for each rule it
     // was taken on under, without it: a rule's notes are only the date, title and outcome, so text
@@ -1847,7 +1880,7 @@ class DeskEngine extends DeskService {
       this.again = true
       return
     }
-    setImmediate(() => { void this.due().catch(() => undefined) })
+    setImmediate(() => { void this.due().catch((error: unknown) => this.log({ level: 'error', text: `the Desk's pass failed: ${errorText(error)}` })) })
   }
 
   async revision(deskId: string): Promise<number> {
@@ -1869,7 +1902,9 @@ class DeskEngine extends DeskService {
         const desks = await this.store.desks()
         for (const desk of desks) {
           if (this.closed) return
-          await this.store.atomic(desk.id, tx => this.assess(tx)).catch(() => undefined)
+          await this.store.atomic(desk.id, tx => this.assess(tx)).catch((error: unknown) => {
+            this.log({ level: 'error', deskId: desk.id, text: `the Desk's pass failed and will be tried again: ${errorText(error)}` })
+          })
         }
         await this.probeOutages(desks.filter(desk => desk.modelOutage !== undefined))
         await this.watchModel(desks.filter(desk => desk.modelOutage === undefined))
@@ -1901,7 +1936,7 @@ class DeskEngine extends DeskService {
       await this.store.atomic(desk.id, async tx => {
         const current = await tx.desk()
         if (current) await this.endOutage(tx, current, { reshow: true })
-      }).catch(() => undefined)
+      }).catch((failure: unknown) => this.log({ level: 'error', deskId: desk.id, text: `could not end the model outage: ${errorText(failure)}` }))
     }
   }
 
@@ -1934,7 +1969,7 @@ class DeskEngine extends DeskService {
     do {
       sent = await this.store.relayEffects(effect => this.effects.enqueue({ kind: effect.kind, key: effect.key, payload: effect.payload }))
     } while (sent > 0 && !this.closed)
-    await this.effects.tick().catch(() => undefined)
+    await this.effects.tick().catch((error: unknown) => this.log({ level: 'error', text: `the effects queue failed a round: ${errorText(error)}` }))
   }
 
   /** Starts an Assessment on each Topic with queued Signals, and expires those past their deadline. */
@@ -2019,7 +2054,7 @@ export const deskEngine = {
       await engine.sendReply(text(effect.payload, 'deskId'), text(effect.payload, 'messageId'))
     })
     const passMs = config.passMs ?? 2_000
-    const timer = passMs > 0 ? setInterval(() => { void engine.due().catch(() => undefined) }, passMs) : undefined
+    const timer = passMs > 0 ? setInterval(() => { void engine.due().catch((error: unknown) => engine.log({ level: 'error', text: `the Desk's pass failed: ${errorText(error)}` })) }, passMs) : undefined
     timer?.unref()
     // Rows committed just before a crash are relayed on the first pass.
     if (passMs > 0) engine.kick()

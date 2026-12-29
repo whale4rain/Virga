@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
-import type { EffectService } from '@tnega/effects'
-import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, modelProblem, quotedField, workFolder, workMarker, type WorkView } from '@virga/desk'
+import type { Effect, EffectService } from '@tnega/effects'
+import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, errorText, modelProblem, onceEvery, type DeskLogger, quotedField, workFolder, workMarker, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
 import { sessionTotals } from '@tnega/project-host'
 import type { SessionEvent } from '@tnega/session'
@@ -130,6 +130,8 @@ export interface DeskThreadsConfig {
   host(workspace: string): Promise<DeskProjectHost>
   /** The clock; tests move it. */
   now?(): number
+  /** Where a failed step is said (the server prints it); default: nowhere. */
+  log?: DeskLogger
 }
 
 function messageId(...parts: readonly string[]): string {
@@ -528,37 +530,49 @@ export const deskThreads = {
   apply(ctx: Context, config: DeskThreadsConfig): void {
     const effects = ctx.get('effects')
     const adapter = new DeskThreads(ctx, config, effects, config.now ?? Date.now)
+    const log = onceEvery(config.log ?? (() => undefined), 10 * 60_000, config.now ?? Date.now)
+    // A step that fails is tried again later; the log says which, for which Work, and why.
+    const handle = (kind: string, run: (effect: Effect) => Promise<void>): (() => void) => effects.handle(kind, async effect => {
+      try {
+        await run(effect)
+      } catch (error) {
+        const deskId = effect.payload.deskId
+        const workId = effect.payload.workId
+        log({ level: effect.attempts >= 3 ? 'error' : 'warn', ...(typeof deskId === 'string' ? { deskId } : {}), ...(typeof workId === 'string' ? { workId } : {}), text: `${kind} failed (try ${effect.attempts + 1}), tried again later: ${errorText(error)}` })
+        throw error
+      }
+    })
     const stops = [
       effects.scheduleKind(DESK_METER, {
         effect: DESK_METER,
         next: (_spec, after) => after + DESK_METER_MS,
       }),
-      effects.handle(DESK_METER, async effect => {
+      handle(DESK_METER, async effect => {
         await adapter.meter(text(effect.payload, 'deskId'), text(effect.payload, 'workId'), text(effect.payload, 'assignmentId'))
       }),
-      effects.handle(DESK_EFFECTS.usage, async effect => {
+      handle(DESK_EFFECTS.usage, async effect => {
         const from = effect.payload.from
         if (typeof from === 'number') await adapter.usage(text(effect.payload, 'deskId'), from)
       }),
-      effects.handle(DESK_EFFECTS.resume, async effect => {
+      handle(DESK_EFFECTS.resume, async effect => {
         await adapter.resume(text(effect.payload, 'deskId'), effect.key)
       }),
-      effects.handle(DESK_EFFECTS.notify, async effect => {
+      handle(DESK_EFFECTS.notify, async effect => {
         const workId = effect.payload.workId
         await adapter.notify(text(effect.payload, 'deskId'), effect.key, text(effect.payload, 'text'), typeof workId === 'string' && workId ? workId : undefined)
       }),
-      effects.handle(DESK_EFFECTS.candidate, async effect => {
+      handle(DESK_EFFECTS.candidate, async effect => {
         const again = effect.payload.again
         await adapter.candidate(text(effect.payload, 'deskId'), text(effect.payload, 'assessmentId'), typeof again === 'string' ? again : undefined)
       }),
-      effects.handle(DESK_EFFECTS.launch, async effect => {
+      handle(DESK_EFFECTS.launch, async effect => {
         const replaces = effect.payload.replaces
         await adapter.launch(text(effect.payload, 'deskId'), text(effect.payload, 'workId'), text(effect.payload, 'assignmentId'), typeof replaces === 'string' && replaces ? replaces : undefined)
       }),
-      effects.handle(DESK_EFFECTS.deliver, async effect => {
+      handle(DESK_EFFECTS.deliver, async effect => {
         await adapter.deliver(text(effect.payload, 'deskId'), text(effect.payload, 'workId'))
       }),
-      effects.handle(DESK_EFFECTS.halt, async effect => {
+      handle(DESK_EFFECTS.halt, async effect => {
         const workId = effect.payload.workId
         await adapter.haltUnlessRunning(text(effect.payload, 'deskId'), typeof workId === 'string' ? workId : undefined, text(effect.payload, 'threadId'))
       }),

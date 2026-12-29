@@ -55,6 +55,8 @@ export interface DeskRecord {
   modelBackAt?: number
   /** The month and cap the owner was last told were used up (`2026-12:5000000`): told once each. */
   capNotice?: string
+  /** The monthly cap as each Policy save left it, by month (`0` for none): a past month reads its own. */
+  monthCaps?: Record<string, number>
 }
 
 /** Why the model refuses: `credit` (the account has no balance), `key` (the key is refused). */
@@ -404,6 +406,47 @@ export interface DeskUsage {
   /** With a `tokenPrice` in the Policy. */
   cost?: { amount: number; currency: string }
   days: UsageDay[]
+}
+
+/**
+ * One line for the server's log: what the Desk did or could not do, in words someone
+ * reading the log later can act on. Never a secret, a message body or a prompt.
+ */
+export interface DeskLog {
+  level: 'info' | 'warn' | 'error'
+  text: string
+  deskId?: string
+  workId?: string
+}
+
+export type DeskLogger = (entry: DeskLog) => void
+
+/** `[virga] 2026-12-29T12:00:00.000Z warn desk=… work=… text`, one line. */
+export function formatDeskLog(entry: DeskLog, at: number): string {
+  const where = [entry.deskId ? `desk=${entry.deskId}` : '', entry.workId ? `work=${entry.workId}` : ''].filter(Boolean).join(' ')
+  return `[virga] ${new Date(at).toISOString()} ${entry.level} ${where ? `${where} ` : ''}${entry.text.replace(/[\r\n]+/gu, ' ')}`
+}
+
+/**
+ * A logger that says the same thing about the same Desk at most once per window: a pass that
+ * fails every two seconds writes one line, not thousands.
+ */
+export function onceEvery(log: DeskLogger, windowMs: number, now: () => number = Date.now): DeskLogger {
+  const said = new Map<string, number>()
+  return entry => {
+    const key = `${entry.level}|${entry.deskId ?? ''}|${entry.workId ?? ''}|${entry.text}`
+    const at = now()
+    const last = said.get(key)
+    if (last !== undefined && at - last < windowMs) return
+    said.set(key, at)
+    if (said.size > 1_000) for (const [old, when] of said) if (at - when >= windowMs) said.delete(old)
+    log(entry)
+  }
+}
+
+/** Why something failed, in one line. */
+export function errorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 300) ?? ''
 }
 
 /** The UTC day and month of a time. */
@@ -984,6 +1027,8 @@ export abstract class DeskService extends Service {
   abstract removeMember(deskId: string, accountId: string): Promise<void>
   abstract addSource(deskId: string, input: SourceInput): Promise<SourceRecord>
   abstract sources(deskId: string): Promise<SourceRecord[]>
+  /** When the last Signal from each Source arrived, by Source id; a Source never heard is left out. */
+  abstract sourcesHeard(deskId: string): Promise<Record<string, number>>
   /** Every Desk's Sources, for listeners that run once in the cluster. */
   abstract allSources(): Promise<SourceRecord[]>
   abstract policy(deskId: string): Promise<PolicyRecord>

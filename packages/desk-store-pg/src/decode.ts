@@ -120,6 +120,13 @@ function outage(value: unknown): ModelOutage {
   return { problem: oneOf(o, 'problem', MODEL_PROBLEMS), detail: str(o, 'detail'), since: num(o, 'since') }
 }
 
+function monthCaps(value: unknown): { monthCaps?: Record<string, number> } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const out: Record<string, number> = {}
+  for (const [month, cap] of Object.entries(value)) if (/^\d{4}-\d{2}$/u.test(month) && typeof cap === 'number') out[month] = cap
+  return Object.keys(out).length ? { monthCaps: out } : {}
+}
+
 export function desk(value: unknown): DeskRecord {
   const o = obj(value, 'desk')
   const contacts = Array.isArray(o.contacts) ? o.contacts.map(contact) : undefined
@@ -130,6 +137,7 @@ export function desk(value: unknown): DeskRecord {
     ...(contacts ? { contacts } : {}), ...(members ? { members } : {}), ...(modelOutage ? { modelOutage } : {}),
     ...(typeof o.modelBackAt === 'number' ? { modelBackAt: o.modelBackAt } : {}),
     ...(typeof o.capNotice === 'string' ? { capNotice: o.capNotice } : {}),
+    ...(monthCaps(o.monthCaps)),
   }
 }
 

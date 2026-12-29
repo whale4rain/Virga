@@ -452,6 +452,11 @@ class PgDeskTx implements DeskTx {
     return [...days.values()]
   }
 
+  async lastSignalBySource(): Promise<Record<string, number>> {
+    const { rows } = await this.sql.query('select source_id, max(at) as at from desk_signal where desk_id = $1 group by source_id', [this.deskId])
+    return Object.fromEntries(rows.map(row => [textColumn(row, 'source_id'), millis(row, 'at')]))
+  }
+
   async usageReadAt(): Promise<number | undefined> {
     const { rows } = await this.sql.query('select read_at from desk_usage_read where desk_id = $1', [this.deskId])
     return rows[0] === undefined ? undefined : millis(rows[0], 'read_at')
