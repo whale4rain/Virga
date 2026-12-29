@@ -365,6 +365,15 @@ class DeskEngine extends DeskService {
       if (notReady.length) throw new DeskError(`not yet: ${notReady.map(entry => `rule ${entry.ruleId}: ${entry.reason}`).join('; ')}`, 'DESK_INVALID')
       const record: PolicyRecord = { deskId, version: version + 1, hash: policyHash(normal), body: normal, savedBy: input.by, savedAt: this.now() }
       await tx.putPolicy(record)
+      // A past month's usage reads the cap that month had.
+      const desk = await tx.desk()
+      const cap = normal.limits?.monthlyTokens ?? 0
+      const month = usageMonth(this.now())
+      if (desk && desk.monthCaps?.[month] !== cap && !(desk.monthCaps === undefined && cap === 0)) {
+        const kept = Object.entries({ ...desk.monthCaps, [month]: cap }).sort(([a], [b]) => a.localeCompare(b)).slice(-36)
+        desk.monthCaps = Object.fromEntries(kept)
+        await tx.putDesk(desk)
+      }
       // Saving the same Policy again is a new version, but nothing changed for Works or waiting requests.
       if (current?.hash !== record.hash) await this.policyChanged(tx, current?.body ?? DEFAULT_POLICY, record)
       return record
@@ -857,15 +866,18 @@ class DeskEngine extends DeskService {
     const month = options.month ?? usageMonth(this.now())
     if (!/^\d{4}-\d{2}$/u.test(month)) throw new DeskError('month must look like 2026-12', 'DESK_INVALID')
     return await this.store.atomic(deskId, async tx => {
-      await this.requireDesk(tx)
+      const desk = await this.requireDesk(tx)
       const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
       const { tokens, minutes, days } = await this.monthTokens(tx, month)
       const price = limits.tokenPrice
       const current = month === usageMonth(this.now())
+      // This month: the Policy's cap now. A past one: the cap last saved by its end, if known.
+      const recorded = Object.entries(desk.monthCaps ?? {}).filter(([at]) => at <= month).sort(([a], [b]) => a.localeCompare(b)).at(-1)?.[1]
+      const cap = current ? limits.monthlyTokens : recorded !== undefined && recorded > 0 ? recorded : undefined
       return {
         month, tokens, minutes: Math.round(minutes * 10) / 10, days,
-        ...(limits.monthlyTokens !== undefined ? { cap: limits.monthlyTokens } : {}),
-        capped: current && limits.monthlyTokens !== undefined && tokens >= limits.monthlyTokens,
+        ...(cap !== undefined ? { cap } : {}),
+        capped: current && cap !== undefined && tokens >= cap,
         ...(price ? { cost: { amount: Math.round(tokens / 1_000_000 * price.perMillion * 100) / 100, currency: price.currency } } : {}),
       }
     }, { lock: false })
@@ -892,6 +904,13 @@ class DeskEngine extends DeskService {
         await tx.enqueue({ kind: DESK_EFFECTS.usage, key: deskEffectKey(tx.deskId, 'usage', String(from)), payload: { deskId: tx.deskId, from } })
       }).catch(() => undefined)
     }
+  }
+
+  async sourcesHeard(deskId: string): Promise<Record<string, number>> {
+    return await this.store.atomic(deskId, async tx => {
+      await this.requireDesk(tx)
+      return await tx.lastSignalBySource()
+    }, { lock: false })
   }
 
   async capabilities(): Promise<DeskCapabilities> {

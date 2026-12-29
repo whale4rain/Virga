@@ -1438,7 +1438,15 @@ it('adds up what Works and the coordinator use by day, and holds new Work once t
   await settle()
   expect((await engine.work('desk-1', held))?.assignment?.status).toBe('running')
   await expect(engine.usage('desk-1', { month: 'last' })).rejects.toThrow(/month/)
-  expect((await engine.usage('desk-1', { month: '2026-10' })).tokens).toBe(0)
+  expect((await engine.usage('desk-1', { month: '2026-10' }))).toMatchObject({ tokens: 0, capped: false })
+  expect((await engine.usage('desk-1', { month: '2026-10' })).cap).toBeUndefined()
+  // Next month, November is read against the cap it ended with, and the cap is not used up any more.
+  clock = Date.UTC(2026, 11, 2, 9)
+  await engine.savePolicy('desk-1', policy(2_000_000), { by: 'acct-alice' })
+  expect(await engine.usage('desk-1', { month: '2026-11' })).toMatchObject({ tokens: 1_050_000, cap: 5_000_000, capped: false })
+  expect(await engine.usage('desk-1')).toMatchObject({ month: '2026-12', tokens: 0, cap: 2_000_000, capped: false })
+  // Which Source last heard something, and when.
+  expect(await engine.sourcesHeard('desk-1')).toEqual({ [source.id]: expect.any(Number) })
 })
 
 it('writes what failed to the server\'s log, once in a while rather than every pass', async () => {

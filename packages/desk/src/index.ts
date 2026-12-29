@@ -55,6 +55,8 @@ export interface DeskRecord {
   modelBackAt?: number
   /** The month and cap the owner was last told were used up (`2026-12:5000000`): told once each. */
   capNotice?: string
+  /** The monthly cap as each Policy save left it, by month (`0` for none): a past month reads its own. */
+  monthCaps?: Record<string, number>
 }
 
 /** Why the model refuses: `credit` (the account has no balance), `key` (the key is refused). */
@@ -1025,6 +1027,8 @@ export abstract class DeskService extends Service {
   abstract removeMember(deskId: string, accountId: string): Promise<void>
   abstract addSource(deskId: string, input: SourceInput): Promise<SourceRecord>
   abstract sources(deskId: string): Promise<SourceRecord[]>
+  /** When the last Signal from each Source arrived, by Source id; a Source never heard is left out. */
+  abstract sourcesHeard(deskId: string): Promise<Record<string, number>>
   /** Every Desk's Sources, for listeners that run once in the cluster. */
   abstract allSources(): Promise<SourceRecord[]>
   abstract policy(deskId: string): Promise<PolicyRecord>
