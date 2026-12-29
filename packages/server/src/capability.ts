@@ -18,8 +18,11 @@ import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
 import { coordinatorError, deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
 
-/** How long a Desk's health answer is reused. */
-const HEALTH_CACHE_MS = 15_000
+/**
+ * How long a Desk's health answer is reused: long enough that several tabs asking at once read the
+ * coordinator's session once, short enough that a screen asking right after a failed turn sees it.
+ */
+const HEALTH_CACHE_MS = 1_000
 import { deskRouteTools } from '@virga/tool-desk-route'
 import { workTools } from '@virga/tool-work'
 
