@@ -269,6 +269,9 @@ importers:
       '@tnega/host':
         specifier: workspace:*
         version: link:../../tnega/packages/host
+      '@tnega/llm':
+        specifier: workspace:*
+        version: link:../../tnega/packages/llm
       '@tnega/project':
         specifier: workspace:*
         version: link:../../tnega/packages/project/project

@@ -103,6 +103,10 @@ export interface DeskEngineConfig {
   capabilities?: () => Promise<DeskCapabilities>
   /** The error of the Desk coordinator's last turn, if it failed: an expired Assessment checks it. */
   coordinatorError?: (deskId: string) => Promise<string | undefined>
+  /** One cheap request to the model: `undefined` when it answers. Asked while an outage lasts. */
+  probeModel?: () => Promise<string | undefined>
+  /** How often the model is asked while it refuses; default 5 minutes. */
+  modelProbeMs?: number
 }
 
 const ASSESSMENT_TIMEOUT_MS = 10 * 60_000
@@ -178,6 +182,9 @@ class DeskEngine extends DeskService {
 
   private readonly capabilitiesOf: () => Promise<DeskCapabilities>
   private readonly coordinatorError: (deskId: string) => Promise<string | undefined>
+  private readonly probeModel: (() => Promise<string | undefined>) | undefined
+  private readonly modelProbeMs: number
+  private probedAt = -Infinity
   constructor(ctx: Context, config: DeskEngineConfig) {
     super(ctx)
     this.store = ctx.get('deskStore')
@@ -186,6 +193,8 @@ class DeskEngine extends DeskService {
     this.now = config.now ?? Date.now
     this.capabilitiesOf = config.capabilities ?? (async () => ({}))
     this.coordinatorError = config.coordinatorError ?? (async () => undefined)
+    this.probeModel = config.probeModel
+    this.modelProbeMs = config.modelProbeMs ?? 5 * 60_000
     this.timeoutMs = config.assessmentTimeoutMs ?? ASSESSMENT_TIMEOUT_MS
     this.maxExpiries = config.maxExpiries ?? MAX_EXPIRIES
   }
@@ -1654,10 +1663,12 @@ class DeskEngine extends DeskService {
     this.passing = (async () => {
       do {
         this.again = false
-        for (const desk of await this.store.desks()) {
+        const desks = await this.store.desks()
+        for (const desk of desks) {
           if (this.closed) return
           await this.store.atomic(desk.id, tx => this.assess(tx)).catch(() => undefined)
         }
+        await this.probeOutages(desks.filter(desk => desk.modelOutage !== undefined))
         await this.relay()
       } while (this.again && !this.closed)
     })()
@@ -1665,6 +1676,23 @@ class DeskEngine extends DeskService {
       await this.passing
     } finally {
       this.passing = undefined
+    }
+  }
+
+  /**
+   * While a Desk's model refuses, ask it now and then with one tiny request: with no new
+   * request coming in, nothing else would find out it answers again, and its Works would wait on.
+   */
+  private async probeOutages(waiting: readonly DeskRecord[]): Promise<void> {
+    if (!this.probeModel || waiting.length === 0 || this.now() - this.probedAt < this.modelProbeMs) return
+    this.probedAt = this.now()
+    const error = await this.probeModel().catch((failure: unknown) => failure instanceof Error ? failure.message : String(failure))
+    if (error !== undefined) return
+    for (const desk of waiting) {
+      await this.store.atomic(desk.id, async tx => {
+        const current = await tx.desk()
+        if (current) await this.endOutage(tx, current)
+      }).catch(() => undefined)
     }
   }
 
@@ -1689,7 +1717,9 @@ class DeskEngine extends DeskService {
       const error = await this.coordinatorError(tx.deskId).catch(() => undefined)
       const problem = modelProblem(error)
       if (desk && problem) await this.startOutage(tx, desk, { problem, detail: error ?? '', since: now })
-      refused = problem !== undefined || desk?.modelOutage !== undefined
+      // The coordinator's last turn went through: whatever refused before answers again.
+      else if (desk?.modelOutage && error === undefined) await this.endOutage(tx, desk)
+      refused = problem !== undefined
       return refused
     }
     for (const topic of await tx.activeTopics()) {

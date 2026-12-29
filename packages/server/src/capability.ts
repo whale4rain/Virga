@@ -84,6 +84,8 @@ export interface DeskCapabilitySpec {
   forgetSecret?(workspace: string, name: string): Promise<boolean>
   /** The server's public URL (`TNEGA_PUBLIC_URL`): whether platforms can reach its webhooks. */
   publicUrl?: string
+  /** One tiny request to the model, asked while it refuses the account; `undefined` when it answers. */
+  probeModel?: () => Promise<string | undefined>
   /** Whether Works can run commands on this server, for the health list. */
   commands?: () => Promise<CommandsStatus>
   /** Mail and calendar Sources may name hosts on the server's own network (`VIRGA_ALLOW_PRIVATE_HOSTS=1`). */
@@ -154,6 +156,7 @@ export const deskCapability: Plugin = {
       ...(spec.passMs !== undefined ? { passMs: spec.passMs } : {}),
       ...(commands ? { capabilities: async () => ({ commands: await commands() }) } : {}),
       coordinatorError: (deskId: string) => coordinatorError(ctx, deskId, spec.host),
+      ...(spec.probeModel ? { probeModel: spec.probeModel } : {}),
     })
     await ctx.plugin(deskThreads, { host: spec.host })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.

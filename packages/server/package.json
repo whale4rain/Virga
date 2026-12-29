@@ -12,6 +12,7 @@
     "@tnega/config": "workspace:*",
     "@tnega/core": "workspace:*",
     "@tnega/host": "workspace:*",
+    "@tnega/llm": "workspace:*",
     "@tnega/project": "workspace:*",
     "@tnega/runtime": "workspace:*",
     "@tnega/sandbox-local": "workspace:*",
