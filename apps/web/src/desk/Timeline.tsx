@@ -84,11 +84,14 @@ export function DecisionMoment({ decision, onChoose }: { decision: ConversationD
 export const TIMELINE_PAGE = 120
 
 /** The Desk's own word that a Work needs you: a quiet line, then the Work itself. */
-function NoticeItem({ text, at, view, now }: { text: string; at: number; view: DeskWorkView | undefined; now: number }) {
+function NoticeItem({ text, at, view }: { text: string; at: number; view: DeskWorkView | undefined }) {
   return (
     <li className="d-msg notice">
-      <p className="d-notice-line">{text}<span className="d-msg-time">{clock(at)}</span></p>
-      {view && <WorkChip view={view} now={now} />}
+      {/* The Work is named, not drawn again: its chip and its moment already show it (desk.md, "Notices"). */}
+      <p className="d-notice-line">
+        <span>{text}{view && <> <a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a></>}</span>
+        <span className="d-msg-time">{clock(at)}</span>
+      </p>
     </li>
   )
 }
@@ -132,7 +135,7 @@ export function Timeline({ state, works, now }: { state: ConversationState; work
           : item.kind === 'tnega'
             ? <li className="d-msg tnega"><Markdown text={item.text} /><span className="d-msg-time">{clock(item.at)}</span></li>
             : item.kind === 'notice'
-              ? <NoticeItem text={item.text} at={item.at} view={item.workId ? byId.get(item.workId) : undefined} now={now} />
+              ? <NoticeItem text={item.text} at={item.at} view={item.workId ? byId.get(item.workId) : undefined} />
               : <li className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} />)}</li>
         return <Fragment key={item.id}>{divider}{body}</Fragment>
       })}

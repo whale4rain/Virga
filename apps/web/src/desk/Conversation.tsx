@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { DESK_SENDER } from '@virga/client/conversation'
 import { api } from '../lib/api'
 import { DecisionMoment, Timeline } from './Timeline'
 import type { DeskData } from './DeskApp'
@@ -28,12 +29,12 @@ const HIDE_KEY = 'virga.firstRun.hidden'
 const hideKey = (deskId: string) => `${HIDE_KEY}.${deskId}`
 
 /** The three setup steps, each done or not; the first run shows until all are. */
-export function setupSteps(data: Pick<DeskData, 'snapshot' | 'works'>, said: boolean) {
+export function setupSteps(data: Pick<DeskData, 'snapshot' | 'works'>, answered: boolean) {
   const policy = data.snapshot.policy.body
   return [
     { done: data.snapshot.sources.length > 0, title: 'Connect where people ask you for things', line: 'GitHub, Slack, Feishu, mail or a calendar.', href: deskHash({ page: 'sources' }), action: 'Add a source' },
     { done: Object.values(policy.sources).some(entry => entry.allowed.length > 0), title: 'Say who may ask Virga', line: 'Anyone else is filtered, or passed to you.', href: deskHash({ page: 'rules' }), action: 'Open rules' },
-    { done: said || data.works.length > 0, title: 'Ask Virga for something', line: 'Below, in your own words. It answers here.', href: undefined, action: undefined },
+    { done: answered || data.works.length > 0, title: 'Ask Virga for something', line: 'Below, in your own words. It answers here.', href: undefined, action: undefined },
   ]
 }
 
@@ -83,7 +84,9 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   // Only the person's own words count as having asked; the Desk's messages and notices do not.
   const said = conversation.state?.messages.some(message => message.sender.kind === 'user') ?? false
   const [hidden, setHidden] = useState(() => localStorage.getItem(hideKey(desk.id)) === '1')
-  const steps = setupSteps(data, said)
+  // The third step is done once Virga answered you, not when an ask went unanswered (say, out of credit).
+  const heard = said && (conversation.state?.messages.some(message => message.sender.kind === 'agent' && message.sender.id !== DESK_SENDER && message.recipients.some(to => to.kind === 'user')) ?? false)
+  const steps = setupSteps(data, heard)
   // The steps stay until each is done or the person hides them; the greeting explains Virga only before anything is.
   const firstRun = !member && !hidden && steps.some(step => !step.done)
   const fresh = firstRun && steps.every(step => !step.done)
@@ -100,6 +103,15 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
     const element = scroller.current
     if (element && pinned.current) element.scrollTop = element.scrollHeight
   }, [size, conversation.state?.thinking])
+  // Moments that arrive later (health, a Work's ask, a decision) grow the column: stay at the bottom if you were there.
+  useEffect(() => {
+    const element = scroller.current
+    const column = element?.firstElementChild
+    if (!element || !column || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => { if (pinned.current) element.scrollTop = element.scrollHeight })
+    observer.observe(column)
+    return () => observer.disconnect()
+  }, [])
   // On opening, start at the newest words.
   const opened = Boolean(conversation.state)
   useEffect(() => {

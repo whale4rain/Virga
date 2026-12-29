@@ -89,6 +89,8 @@ it('offers Run again for a blocked or failed Work, a fresh budget when it ran ou
   expect(nextStep(view('you.blocked'))).toBe('rerun')
   expect(nextStep(view('you.failed'))).toBe('rerun')
   expect(nextStep(view('you.answer'))).toBeUndefined()
+  // A stalled run asks "run it again, or stop it?": that answer is the buttons.
+  expect(nextStep(view('you.answer', { ask: { question: 'Run it again, or stop it?', at: 2 }, latestReport: { kind: 'blocked', text: 'Its run ended without a result.', at: 2 } }))).toBe('rerun')
   expect(nextStep(view('you.answer', { mandate: { ...view('you.answer').work.mandate, budget: { tokens: 10, minutes: 5 } }, spent: { tokens: 12, minutes: 1, at: 1 }, ask: { question: 'Run again?', at: 1 } }))).toBe('budget')
 })
 

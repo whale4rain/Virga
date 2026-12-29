@@ -62,8 +62,8 @@ The product, and the agent you talk to, is **Virga** (title bar, "To Virga", "Vi
 
 - **First run**: three steps, each ticked when done, shown until all are done or the person hides
   them; until the first message, three example asks fill the composer when chosen.
-- **The Desk's notices** (sender `desk`, such as "A Work is stuck"): a small grey line with that
-  Work's chip below it.
+- **The Desk's notices** (sender `desk`, such as "A Work is stuck"): a small grey line that names
+  the Work as a link; its chip and its moment already show it, so it is not drawn again.
 
 ## Work
 

@@ -223,6 +223,7 @@ function busyConversation(now: number): Scene['conversation'] {
       message('m3', 'agent', 'dispatch', 'On it. I\'ll test on a copy today and upgrade on **Saturday at 10:00**. No data changes before then.', now - 2 * HOUR - 4 * MIN, 'th-pg'),
       message('m4', 'user', 'user-message', 'also check the replica lag after', now - 50 * MIN),
       message('m5', 'agent', 'agent-reply', 'Added to the Postgres work. It will measure the lag for an hour after the upgrade and report here.', now - 49 * MIN),
+      { ...message('m6', 'agent', 'agent-reply', 'A Work is stuck. Open it to see what it needs from you:', now - 40 * MIN, 'th-cert'), sender: { kind: 'agent', id: 'desk' } },
     ],
     threads: [
       { id: COORDINATOR, projectId: DESK_ID, label: 'tnega', goal: '', state: 'idle', depth: 0, permission: 'default', createdAt: now - 30 * 24 * HOUR, updatedAt: now },

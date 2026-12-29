@@ -355,6 +355,9 @@ export function nextStep(view: DeskWorkView): 'budget' | 'rerun' | undefined {
   // A Work waiting for review or delivery is not stuck, whatever it spent.
   if (view.work.ask && budgetUsed(view)) return 'budget'
   if (view.stage === 'you.blocked' || view.stage === 'you.failed') return 'rerun'
+  // A run that stalled asks "run it again, or stop it?": the answer is a button, not words.
+  const last = view.work.latestReport
+  if (view.work.ask && (last?.kind === 'blocked' || last?.kind === 'failed')) return 'rerun'
   return undefined
 }
 
