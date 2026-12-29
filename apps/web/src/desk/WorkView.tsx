@@ -10,7 +10,8 @@ import { markWorkSeen, newsAt, workSeenAt } from '../lib/seen'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
-import { askedInDesk, askerName, budgetLine, originLine, nextStep, shortened, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
+import { limitsOf } from './DeskRules'
+import { askedInDesk, askerName, budgetLine, deskHash, waitsForSlot, originLine, nextStep, shortened, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
 
 const INPUT_WHO: Record<DeskInput['kind'], string> = {
   signal: 'New message',
@@ -283,6 +284,23 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
             onSent={async answer => { setSent(answer); await Promise.all([load(), data.reload()]) }} />}
         </section>
       )}
+
+      {waitsForSlot(detail) && (() => {
+        // Which Works hold the slots, so you can stop one or allow more (desk.md, "Waiting for a slot").
+        const holders = data.works.filter(view => view.assignment?.status === 'running' && view.work.id !== workId)
+        const slots = limitsOf(data.snapshot.policy.body).slots
+        return (
+          <section className="d-moment" aria-label="Why it waits">
+            <p className="d-moment-head">It waits for a free slot</p>
+            <p className="d-moment-text">Virga runs {slots === 1 ? 'one Work' : `${slots} Works`} at once. It starts by itself when one of these ends:</p>
+            {holders.length > 0 && <ul className="d-slot-holders">{holders.map(view => <li key={view.work.id}><a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a></li>)}</ul>}
+            <div className="d-actions">
+              <button type="button" className="d-btn" onClick={() => data.go({ page: 'rules' })}>Allow more at once</button>
+            </div>
+            <p className="d-meta">To start it now, open one of them and stop it.</p>
+          </section>
+        )
+      })()}
 
       {work.delivery && (
         <div className="d-notice err" role="alert"><div className="grow"><strong>Its thread could not be reached</strong><span>{work.delivery.error}</span></div>

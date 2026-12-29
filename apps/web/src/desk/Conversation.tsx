@@ -8,7 +8,7 @@ import type { DeskData } from './DeskApp'
 import { Composer, fillComposer, type ComposerScope } from './Composer'
 import { failingChecks, Health, useHealth } from './Health'
 import { Moments, useRelays } from './Moments'
-import { deskHash, greeting, todaySummary, turnCounts } from './model'
+import { deskHash, greeting, todaySummary, turnCounts, waitsForSlot } from './model'
 
 /** Opens the Desk's own conversation in tnega's app, where its threads can be read in full. */
 export function openInTnega(workspace: string, deskId: string): void {
@@ -174,7 +174,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
         <div className="d-chat-column">
           <header className="d-hello">
             <h1 className="d-greeting">{greeting(new Date(data.now).getHours())}</h1>
-            <p className="d-hello-line">{fresh ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts, { messages: relays.length, setup: failingChecks(checks, firstRun && !steps[0]?.done).length, finished: data.works.filter(view => finishedWhileAway(view, away.since)).length })}</p>
+            <p className="d-hello-line">{fresh ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts, { messages: relays.length, setup: failingChecks(checks, firstRun && !steps[0]?.done).length, finished: data.works.filter(view => finishedWhileAway(view, away.since)).length, slotWaits: data.works.filter(waitsForSlot).length })}</p>
           </header>
           {firstRun && <FirstRun steps={steps} said={said} examples={!openWork} onHide={() => { localStorage.setItem(hideKey(desk.id), '1'); setHidden(true) }} />}
           {conversation.error && !conversation.state && (

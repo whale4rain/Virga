@@ -92,8 +92,14 @@ export function lightOf(view: DeskWorkView): DeskLight {
   }
 }
 
+/** Accepted, but every slot is taken: it starts when a running Work ends (desk.md, "Waiting for a slot"). */
+export function waitsForSlot(view: DeskWorkView): boolean {
+  return view.stage === 'tnega.queued' && view.assignment?.status === 'waiting'
+}
+
 /** The words next to a light, for a Work's page and screen readers. */
 export function stageLabel(view: DeskWorkView): string {
+  if (waitsForSlot(view)) return 'Waiting for a free slot'
   switch (view.stage) {
     case 'you.answer': return 'Needs your answer'
     case 'you.blocked': return 'Blocked'
@@ -122,6 +128,7 @@ export function rowLine(view: DeskWorkView): string {
   const work = view.work
   if (work.ask) return work.ask.question
   if (work.delivery) return `Its thread could not be reached: ${work.delivery.error}`
+  if (waitsForSlot(view)) return 'Starts when a running Work ends'
   if (view.stage === 'tnega.queued') return 'Starting its thread'
   if (work.latestReport) return work.latestReport.text
   if (work.ended?.reason) return work.ended.reason
@@ -214,13 +221,14 @@ function count(n: number, one: string, many: string, lower = false): string {
 }
 
 /** The line under the greeting: what waits for you, what runs, what is ready. */
-export function todaySummary(lanes: Readonly<Record<DeskLane, number>>, more: { messages?: number; setup?: number; finished?: number } = {}): string {
+export function todaySummary(lanes: Readonly<Record<DeskLane, number>>, more: { messages?: number; setup?: number; finished?: number; slotWaits?: number } = {}): string {
   const parts: string[] = []
   // Messages for you wait for you as much as Works do; setup problems are said first, as Virga's own.
   const waiting = lanes.needs + (more.messages ?? 0)
   if (more.setup) parts.push(`${count(more.setup, 'thing stops', 'things stop')} Virga from working`)
   if (waiting) parts.push(`${count(waiting, 'thing waits', 'things wait', parts.length > 0)} for you`)
   if (lanes.working) parts.push(`${count(lanes.working, 'piece of work is', 'pieces of work are', parts.length > 0)} running`)
+  if (more.slotWaits) parts.push(`${count(more.slotWaits, 'piece of work waits', 'pieces of work wait', parts.length > 0)} for a free slot`)
   if (lanes.ready) parts.push(`${count(lanes.ready, 'is', 'are', parts.length > 0)} ready to look at`)
   // While you were away: what finished, said once, after what is still open.
   const finished = more.finished ? `${count(more.finished, 'piece of work', 'pieces of work', parts.length > 0)} finished since you were here` : undefined
@@ -273,7 +281,7 @@ export function budgetLine(budget: { tokens: number; minutes: number }, spent?: 
 /** A Work's one signal (desk.md, "Signals"): rust when it is your move, ink while tnega works, else a time. */
 export function signalOf(view: DeskWorkView): 'you' | 'working' | 'idle' {
   if (view.group === 'you') return 'you'
-  if (view.group === 'tnega') return 'working'
+  if (view.group === 'tnega' && !waitsForSlot(view)) return 'working'
   return 'idle'
 }
 
@@ -318,8 +326,9 @@ export function turnCounts(views: readonly DeskWorkView[]): Record<DeskLane, num
   const counts: Record<DeskLane, number> = { needs: 0, working: 0, ready: 0, others: 0, done: 0 }
   for (const view of views) {
     if (view.group === 'you') counts.needs += 1
-    else if (view.group === 'tnega') counts.working += 1
-    else if (view.group === 'others') counts.others += 1
+    // Waiting for a slot is not running: the greeting says it apart (todaySummary `slotWaits`).
+    else if (view.group === 'tnega' && !waitsForSlot(view)) counts.working += 1
+    else if (view.group === 'others' || view.group === 'tnega') counts.others += 1
     else counts.done += 1
   }
   return counts

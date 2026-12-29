@@ -51,10 +51,21 @@ function RelayMoment({ relay, data, onDone, replying, setReplying }: { relay: De
     }
   }
 
+  const doIt = async () => {
+    const ok = await confirmDialog({
+      title: `Do what ${relay.contact ?? relay.actor.name ?? relay.actor.id} asked?`,
+      message: `They may not ask Virga themselves. Virga takes it on as if you asked, with your permissions${relay.risk ? `. ${relay.risk}` : ''}: “${shortened(relay.text, 160).text}”`,
+      confirmLabel: 'Do it',
+      ...(relay.risk ? { danger: true } : {}),
+    })
+    if (ok) await answer('do')
+  }
+
   return (
     <li className="d-move" aria-label={`Message for you from ${from}`}>
       <p className="d-move-title">{from}</p>
       <blockquote className="d-quote-text d-move-line">{shortened(relay.text, 200).text}</blockquote>
+      {relay.risk && <p className="d-move-risk">{relay.risk}</p>}
       <p className="d-meta">They may not ask Virga themselves. You decide.</p>
       {error && <p className="d-error" role="alert">{error}</p>}
       {replying
@@ -70,8 +81,9 @@ function RelayMoment({ relay, data, onDone, replying, setReplying }: { relay: De
         )
         : (
           <div className="d-actions">
-            <button type="button" className="d-btn primary small" disabled={busy} aria-label={`Do it and reply: ${from}`} onClick={() => void answer('do')}>Do it and reply</button>
+            {/* They may not ask Virga: nothing here is the default, and doing it asks first (desk.md, "Messages for you"). */}
             <button type="button" className="d-btn small" disabled={busy} aria-label={`Just reply: ${from}`} onClick={() => { setReplying(true); setText('') }}>Just reply</button>
+            <button type="button" className="d-btn small" disabled={busy} aria-label={`Do it and reply: ${from}`} onClick={() => void doIt()}>Do it and reply</button>
             <button type="button" className="d-btn quiet small" disabled={busy} aria-label={`Ignore: ${from}`} onClick={() => void answer('ignore')}>Ignore</button>
             {relay.url && <a className="d-btn quiet" href={relay.url} target="_blank" rel="noreferrer" aria-label={`Open where ${relay.contact ?? relay.actor.name ?? relay.actor.id} wrote`}>Open</a>}
           </div>

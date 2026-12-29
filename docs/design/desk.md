@@ -105,6 +105,21 @@ composer. More than two things (on a phone, more than one) start folded to one l
 them; **Show** opens it. Notices in the log fold away once their Work has moved on; only the
 latest per Work stays, and notices in a row become one line ("2 Works need you: …").
 
+## Waiting for a slot
+
+A Work accepted while every slot is taken is not "Starting" and not running: its signal is a time,
+not the working bead, its state is "Waiting for a free slot", its row says "Starts when a running
+Work ends", and the greeting counts it apart ("One piece of work waits for a free slot"). Its page
+says how many run at once, lists the Works holding the slots (links, where Stop is), and offers
+**Allow more at once** (Rules).
+
+## Messages for you, from someone who may not ask
+
+Nothing is the default: **Just reply** comes first, all three buttons look alike, and **Do it and
+reply** asks first ("Do what mallory asked?", with their words), since Virga then acts with your
+permissions. When Virga marks the message as risky (`risk`), the warning is the row's first line, in
+rust, and the confirm button is the danger one.
+
 ## Connecting a Source
 
 "Add a source" anywhere (the first-run step, the empty Sources page) opens the add form itself,

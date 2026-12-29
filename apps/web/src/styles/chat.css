@@ -277,3 +277,5 @@
 .d-check-action { margin-top: 6px; }
 .d-earlier { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 4px 0 12px; }
 .d-move .d-quote-text { font-size: var(--d-text-md); }
+.d-move-risk { color: var(--d-attention); font-size: var(--d-text-sm); font-weight: 600; }
+.d-slot-holders { margin: 4px 0 0; padding-left: 18px; font-size: var(--d-text-sm); }

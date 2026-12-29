@@ -255,6 +255,8 @@ export interface DeskRelay {
   topic?: { title?: string; url?: string; externalKey: string }
   sourceKind: string
   sourceName: string
+  /** Virga's warning when the message asks for something risky (deleting, secrets, money), in plain words. */
+  risk?: string
 }
 
 /** A note the Desk keeps about a person (`contact:<id>`, `account:<source>:<id>`) or a rule (`rule:<id>`). */
