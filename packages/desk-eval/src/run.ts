@@ -414,7 +414,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
         followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, reportedBefore: 0, posted: [], noPull: true })
         continue
       }
-      const target = pull ? { ...run.scenario, topic: { key: `pr/${pull.number}`, title: pull.title } } : run.scenario
+      const target = { ...run.scenario, ...(pull ? { topic: { key: `pr/${pull.number}`, title: pull.title } } : {}), ...(followUp.actor ? { actor: followUp.actor } : {}) }
       const sentAt = Date.now()
       const result = await receive(target, followUp.text, `eval-${run.scenario.id}-follow`, 'comment')
       followed.push({ scenarioId: run.scenario.id, workId, text: followUp.text, expect: followUp.expect, good: followUp.good, ...(result.status === 'stored' ? { signalId: result.signalId } : {}), reportedBefore: before?.work.latestReport?.at ?? 0, posted: [], ...(pull ? { pull: pull.number, sentAt } : {}) })
