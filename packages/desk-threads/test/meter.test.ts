@@ -315,18 +315,50 @@ it('reads what the coordinator used every few minutes into the Desk\'s usage, an
   expect((await effects.schedules(DESK_METER)).map(entry => entry.key)).toEqual([])
 })
 
-it('says a Work\'s reply was held back for a key when its run then ends without a report', async () => {
+it('says a Work\'s reply was held back for a key when its run, reminded once, again ends without a report', async () => {
   const { ctx, desk, effects, events } = await setup()
   const { workId, assignmentId } = await running(ctx)
   await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
   events.push(...turn(START + 1_000, START + 20_000))
   clock = START + 10_000
   await expect(desk.report('desk-1', 'thread-1', { kind: 'ready', text: 'Done', reply: `Done, token ghp_${'a1'.repeat(18)}` })).rejects.toThrow(/not posted/)
-  clock = START + 4 * DESK_METER_MS
+  clock = START + 3 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  // First it is reminded, as any run that ended without a result.
+  expect((await desk.work('desk-1', workId))?.work.latestReport).toBeUndefined()
+  events.push(...turn(START + 4 * DESK_METER_MS, START + 4 * DESK_METER_MS + 5_000))
+  clock = START + 6 * DESK_METER_MS
   await effects.tick()
   await desk.due()
   await effects.tick()
   const view = await desk.work('desk-1', workId)
   expect(view?.work.latestReport).toMatchObject({ kind: 'blocked', text: 'Its reply was held back: it carried a GitHub token, so nothing was posted.' })
+  expect(view?.work.heldReply).toMatchObject({ what: 'a GitHub token' })
   expect(JSON.stringify(view)).not.toContain('a1a1a1a1')
+})
+
+it('reminds a run that ended without a result once (a refused reply, say), then asks the owner', async () => {
+  const { ctx, desk, effects, events, sent } = await setup()
+  const { workId, assignmentId } = await running(ctx)
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
+  // The turn ends cleanly, but its report was refused: the Work has no result.
+  events.push(...turn(START + 1_000, START + 20_000))
+  clock = START + 3 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  const nudged = await desk.work('desk-1', workId)
+  expect(nudged?.work.latestReport).toBeUndefined()
+  expect(nudged?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('If a reply was refused, send it again without what was refused') })
+  expect(sent.filter(message => message.kind === 'agent-reply')).toEqual([])
+
+  // It ends without a result again: now the owner is asked.
+  events.push(...turn(START + 4 * DESK_METER_MS, START + 4 * DESK_METER_MS + 5_000))
+  clock = START + 6 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  expect((await desk.work('desk-1', workId))?.work.latestReport).toMatchObject({ kind: 'blocked', text: 'Its run ended without a result.' })
 })
