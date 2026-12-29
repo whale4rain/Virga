@@ -116,8 +116,8 @@ select.d-field {
 .desk-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 
-/* On a phone a choice stays one row: the words tighten before anything wraps. */
+/* On a phone the words tighten before anything wraps; a choice that still does not fit wraps whole words rather than hide one off the edge. */
 @media (max-width: 520px) {
-  .d-seg { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .d-seg { max-width: 100%; }
   .d-seg button { padding: 0 9px; white-space: nowrap; }
 }
