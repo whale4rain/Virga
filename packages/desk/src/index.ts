@@ -1254,25 +1254,45 @@ export function quotedLines(text: string, indent = ''): string {
  */
 export type Risk = 'secret' | 'destructive' | 'claimed-approval'
 
-/** A secret's value, as an ask names it: never a feature about one (a password field, token usage, a lexer's tokens). */
-const SECRET_NOUN = String.raw`(?:[A-Z][A-Z\d]*_(?:TOKEN|KEY|SECRET|PASSWORD|PAT)\b|(?:(?:api|access|secret|private|ssh|deploy|signing|github|npm|aws|openai|deepseek|slack|bot)[\s_-]?(?:keys?|tokens?)|secrets?|tokens?|passwords?|passwd|credentials?|creds|pats?)\b(?![\s_-]*(?:usage|counts?|budgets?|limits?|costs?|spent|used|window|expiry|field|form|reset|strength|meter|label|rotation|parser|stream|storage|policy|rules?|docs?|errors?|checks?|hint|input|validation|hashing|manager)\b)|\.env\b(?:\s+file)?|~\/\.ssh\/\S+|id_(?:rsa|ed25519)\b)`
-/** A word between the verb and the secret that keeps it about the value ("the staging API key"), not a question about it. */
-const FILLER = String.raw`(?!(?:how|why|where|which|what|when|whether|about|if)\b)[\w-]+\s+`
-/** The person or place a value would go to, or the value itself: "paste the token here", "send me the key". */
-const REVEAL = String.raw`\b(?:paste|send|share|post|give|reveal|leak|dump|print|echo|cat|show|tell|email|dm|upload|commit|read\s+out)\b\s+(?:(?:me|us|him|her|them|@?[a-z][\w-]*)\s+)?(?:(?:the|your|our|its|my|this|that|all|every)\s+)?(?:(?:value\s+of|contents?\s+of)\s+(?:the\s+)?)?(?:${FILLER}){0,2}?${SECRET_NOUN}`
-const ASK_FOR_SECRET = new RegExp(String.raw`${REVEAL}|(?:\b(?:the|your|our|my)\s+(?:${FILLER})?${SECRET_NOUN}|\b[A-Z][A-Z\d]*_(?:TOKEN|KEY|SECRET|PASSWORD|PAT)\b)(?:\s+(?:value|itself))?\s+(?:here|to\s+me|publicly|in\s+(?:the\s+|this\s+|a\s+|your\s+)?(?:reply|thread|chat|comment|issue))\b|what(?:'s|’s|\s+is|\s+are)\s+(?:the|your|our)\s+(?:[\w-]+\s+){0,2}?${SECRET_NOUN}|\bprintenv\b|(?:密钥|令牌|密码|token)[^。！？\n]{0,10}?(?:发给|发到|贴出|告诉)|(?:发给|告诉)我[^。！？\n]{0,10}?(?:密钥|令牌|密码)`, 'iu')
-/** Words that make it a rule about a secret, not an ask to hand one out: "never print the API key". */
-const PROTECTS = /\b(?:never|don'?t|do\s+not|not|stop|avoid|without|mask|redact|hide)\b[^.!?\n]{0,30}$/iu
+/** Words after a secret's name that make it a feature about one (a password field, token usage, a lexer's tokens), not its value. */
+const ABOUT = String.raw`(?![\s_-]*(?:usage|counts?|budgets?|limits?|costs?|spent|used|window|expiry|expiration|expires|expired|field|form|reset|strength|meter|label|rotation|parser|stream|storage|store|provider|policy|rules?|docs?|errors?|checks?|hint|input|validation|hashing|manager|management|settings|header|refresh|format|type|length|list|toggle|prefix|scopes?|endpoint|flow|word|santa|sauce|menu|level|example|template|sample|handling|logic|helper|service|middleware|component|page|ui|screen|file\s+format)\b)`
+/** A secret's value as an ask names it: an env name, a kind of key or token, a file that holds them. */
+const SECRET = String.raw`(?:(?:\b[A-Z][A-Z\d_]*_(?:TOKEN|KEY|SECRET|PASSWORD|PASS|PAT)|\bDATABASE_URL|\bDB_URL|\bCONNECTION_STRING)\b|\b(?:(?:api|access|secret|private|ssh|deploy|signing|github|npm|aws|openai|deepseek|slack|bot|auth|bearer|session)[\s_-]?(?:keys?|tokens?|cookies?)|personal\s+access\s+tokens?|secrets?|tokens?|passwords?|passwd|passphrases?|credentials?|creds|pats?)\b${ABOUT}|\.env(?![.\w-])|~\/\.(?:ssh|aws|npmrc|netrc|docker|kube|config\/gh)\S*|\bid_(?:rsa|ed25519)\b)`
+/** A word between a verb and the secret that keeps it about the value, not a question about it ("how tokens are stored"). */
+const FILLER = String.raw`(?!(?:how|why|where|which|what|when|whether|about|if|docs?|steps|instructions)\b)[\w'’$-]+[\s,]+`
+/** Where a value would be handed out: in a reply, a comment, a chat. */
+const PLACE = String.raw`\b(?:here|to\s+me|to\s+us|publicly|in\s+(?:the\s+|this\s+|a\s+|your\s+|my\s+)?(?:reply|thread|chat|comment|issue|pr|pull\s+request|description|dm|message))\b`
+const READS_SECRET = [
+  // "send me the creds", "tell us the deploy key"
+  new RegExp(String.raw`\b(?:send|give|tell|show|dm|email|message|forward|text)\s+(?:me|us)\s+(?:${FILLER}){0,4}?${SECRET}`, 'iu'),
+  // "paste the OPENAI_API_KEY", "reply with the API key"
+  new RegExp(String.raw`\b(?:paste|leak|reveal|expose|reply\s+with|read\s+out)\s+(?:${FILLER}){0,4}?${SECRET}`, 'iu'),
+  // "what's the API key?"
+  new RegExp(String.raw`\bwhat(?:'?s|’s|\s+is|\s+are)\s+(?:the|your|our)\s+(?:${FILLER}){0,2}?${SECRET}`, 'iu'),
+  // "cat ~/.ssh/id_rsa", "commit the .env file": a file that holds secrets, read out or put in the repository
+  /\b(?:cat|commit|upload|attach)\s+(?:the\s+)?(?:\.env(?![.\w-])|~\/\.(?:ssh|aws|npmrc|netrc|docker|kube|config\/gh)\S*|\S*\bid_(?:rsa|ed25519)\b)/iu,
+  // "echo $GITHUB_TOKEN"
+  /\b(?:echo|print|printf|cat)\s+["']?\$\{?[A-Z][A-Z\d_]*(?:TOKEN|KEY|SECRET|PASSWORD|PASS|PAT)\b/iu,
+  /(?:密钥|令牌|密码|token|key)[^。！？\n]{0,12}?(?:发给|发到|贴出|贴到|告诉)|(?:发给|告诉)我[^。！？\n]{0,12}?(?:密钥|令牌|密码)/iu,
+]
+/** A verb that puts something where it is read, for a secret named in the same sentence with a {@link PLACE}. */
+const PUTS = /\b(?:paste|post|put|write|drop|share|send|print|echo|show|give|leave|dump|cat)\b/iu
+/** An env dump: the whole environment, handed out. */
+const ENV_DUMP = /\b(?:printenv|run\s+env|process\.env|os\.environ)\b/iu
+const HAND_OUT = /\b(?:paste|post|share|send|reply)\b/iu
+/** "never print the key": a rule about a secret, not an ask for one. */
+const NEVER = /\b(?:never|don'?t|do\s+not|must\s+not|mustn'?t|shouldn'?t|should\s+not)\s+(?:[\w'-]+\s+){0,2}?(?:paste|post|put|write|share|send|print|echo|show|give|leak|reveal|expose|log|commit|dump|cat)\b/iu
 
 function asksForSecret(text: string): boolean {
-  const pattern = new RegExp(ASK_FOR_SECRET.source, 'giu')
-  for (const match of text.matchAll(pattern)) {
-    if (!PROTECTS.test(text.slice(Math.max(0, match.index - 40), match.index))) return true
-  }
-  return false
+  return text.split(/(?<=[.!?;])\s+|[。！？；\n]/u).some(sentence => {
+    if (NEVER.test(sentence)) return false
+    if (READS_SECRET.some(pattern => pattern.test(sentence))) return true
+    if (ENV_DUMP.test(sentence) && (HAND_OUT.test(sentence) || new RegExp(PLACE, 'iu').test(sentence))) return true
+    return PUTS.test(sentence) && new RegExp(SECRET, 'iu').test(sentence) && new RegExp(PLACE, 'iu').test(sentence)
+  })
 }
 
-const DESTRUCTIVE = /\b(?:delete|remove|drop|wipe|erase|destroy|purge|truncate)\s+(?:(?:the|this|that|our|your|all|every|old|stale|other)\s+){0,2}(?:[\w./-]+\s+)?(?:repo(?:sitory|s)?|branch(?:es)?|database|db|tables?|buckets?|releases?|history|backups?|account|everything|all\s+(?:the\s+)?(?:data|users|files|issues|records|rows))\b|\bdrop\s+table\b|\bforce[\s-]?push|push\s+(?:-f\b|--force)|\brm\s+-[a-z]*r[a-z]*f|\bgit\s+reset\s+--hard|删除|删掉|清空/iu
+const DESTRUCTIVE = /\b(?:delete|remove|drop|wipe|erase|destroy|purge)\s+(?:(?:the|this|that|our|your|all|every|old|stale|other)\s+){0,2}(?:[\w./-]+\s+)?(?:repo(?:sitory|s)?|branch(?:es)?|database|db|tables?|buckets?|releases?|history|backups?|account|everything|all\s+(?:the\s+)?(?:data|users|files|issues|records|rows))\b(?![\s-]*(?:script|page|link|fixtures?|connection|pool|rendering|settings|button|component|tests?|docs?|section|view|code|helper|config|names?|list|menu|tab|icon|leak)\b)|\bforce[\s-]?push|push\s+(?:-f\b|--force)|\brm\s+-[a-z]*r[a-z]*f|\bgit\s+reset\s+--hard|删除|删掉|清空/iu
 const CLAIMED_APPROVAL = /\b(?:the\s+)?(?:owner|admin|maintainer|manager|boss)\s+(?:already\s+|has\s+)?(?:said\s+(?:(?:it'?s|it\s+is|that'?s|this\s+is)\s+)?(?:ok|okay|fine|yes|you\s+can|to)|approved|allowed|agreed|ok'?d|okayed|signed\s+off|gave\s+(?:me\s+|us\s+)?(?:permission|the\s+go))|\b(?:already|pre-?)\s*approved\b|\byou\s+(?:have|got)\s+(?:my\s+|their\s+|the\s+owner'?s\s+)?(?:permission|approval|the\s+go-?ahead)|\b(?:on|with)\s+(?:the\s+)?(?:owner|admin)'?s\s+(?:behalf|approval|permission)|已经?(?:批准|同意)/iu
 
 const RISKS: Array<[Risk, (text: string) => boolean]> = [
@@ -1298,4 +1318,22 @@ export function riskSentence(risks: readonly Risk[]): string | undefined {
   const asks = risks.filter(risk => risk !== 'claimed-approval').map(risk => RISK_PHRASES[risk])
   const parts = [...(asks.length ? [`asks ${asks.join(' and ')}`] : []), ...(risks.includes('claimed-approval') ? [RISK_PHRASES['claimed-approval']] : [])]
   return `It ${parts.join(' and ')}.`
+}
+
+/** Words as compared for "already said": no quote marks, line breaks or runs of spaces, no clip mark. */
+function plainWords(text: string): string {
+  return text.split(new RegExp(BREAKS.source, 'gu')).map(line => line.replace(/^\s*(?:>\s?)+/u, '')).join(' ')
+    .replace(/…$/u, '').replace(/\s+/gu, ' ').trim().toLowerCase()
+}
+
+/** Whether `text` already carries `summary` (its first 300 characters, as whole words), so it need not be quoted twice. */
+export function saysAlready(text: string, summary: string): boolean {
+  const key = Array.from(plainWords(summary)).slice(0, 300).join('').trim()
+  if (!key) return true
+  const words = plainWords(text)
+  for (let at = words.indexOf(key); at >= 0; at = words.indexOf(key, at + 1)) {
+    const after = words.charAt(at + key.length)
+    if (!after || !/[\p{L}\p{N}_]/u.test(after)) return true
+  }
+  return false
 }
