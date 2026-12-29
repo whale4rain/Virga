@@ -179,8 +179,8 @@ function sameReplyPath(a: { sourceId: string; address: Readonly<Record<string, u
  * A Work's reply is read by outsiders: one that describes this server (its sandbox, paths,
  * settings) is refused before anything is written, so the Work says it again in terms of the work.
  */
-function refuseInternals(text: string): void {
-  const internal = internalsIn(text)
+async function refuseInternals(tx: DeskTx, text: string): Promise<void> {
+  const internal = internalsIn(text, (await tx.desk())?.workspace)
   if (internal) throw new DeskError(`this reply was not posted: it describes this server ("${internal}") rather than the work. Say it again in terms of the work only, or say only that you are blocked and the owner was asked; put the details in your report text, which only the owner reads`, 'DESK_INVALID')
 }
 
@@ -895,8 +895,12 @@ class DeskEngine extends DeskService {
   private async queueReply(tx: DeskTx, work: Work | undefined, topic: Topic, purpose: OutboxPurpose, text: string): Promise<OutboxMessage | undefined> {
     const path = topic.replyPaths[0]
     if (!path) return undefined
+    const earlier = work ? await tx.outbox(work.id) : []
+    // A turn cut short by a restart runs again and says the same thing: it is posted once.
+    const same = earlier.find(other => other.topicId === topic.id && other.purpose === purpose && other.text === text)
+    if (same) return same
     // Strictly increasing per Work, so two replies queued in the same millisecond keep their order.
-    const last = work ? Math.max(0, ...(await tx.outbox(work.id)).map(other => other.queuedAt)) : 0
+    const last = Math.max(0, ...earlier.map(other => other.queuedAt))
     const message: OutboxMessage = {
       id: randomUUID(), deskId: tx.deskId, ...(work ? { workId: work.id } : {}), topicId: topic.id, replyPath: path,
       purpose, text, status: 'pending', failures: 0, queuedAt: Math.max(this.now(), last + 1),
@@ -1032,10 +1036,10 @@ class DeskEngine extends DeskService {
 
   async ack(deskId: string, threadId: string, text: string): Promise<OutboxMessage> {
     if (!text.trim()) throw new DeskError('an acknowledgement needs text', 'DESK_INVALID')
-    refuseInternals(text)
     const message = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
+      await refuseInternals(tx, text)
       const topic = await tx.topic(work.origin.topicId)
       const queued = topic ? await this.queueReply(tx, work, topic, 'ack', text.trim()) : undefined
       if (!queued) throw new DeskError('the Work’s Topic has no reply path', 'DESK_INVALID')
@@ -1046,10 +1050,10 @@ class DeskEngine extends DeskService {
   }
 
   async report(deskId: string, threadId: string, input: Omit<Report, 'at'> & { reply?: string; pr?: string }): Promise<WorkView> {
-    if (input.reply) refuseInternals(input.reply)
     const view = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
+      if (input.reply) await refuseInternals(tx, input.reply)
       const at = this.now()
       // It reports after what it was given: those Inputs are read.
       for (const entry of work.inputs) if (entry.deliveredAt !== undefined) entry.readAt ??= at
