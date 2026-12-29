@@ -1329,3 +1329,40 @@ it('refuses a Work\'s reply that describes the server, so it says it again, and 
   await settle()
   expect(github.comments.length).toBeGreaterThan(before)
 })
+
+it('hears a refused coordinator turn with nothing else going on, and does not start again on the same turn once the model answers', async () => {
+  const { engine, asked, settle } = await desk()
+  coordinatorFailure = 'LLM request failed with status 402: Insufficient Balance'
+  clock += 20_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
+  expect(ofKind(asked, DESK_EFFECTS.notify)).toHaveLength(1)
+  probeAnswer = undefined
+  clock += 2 * 60_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  clock += 20_000
+  await settle()
+  // The coordinator's failed turn is still its last: the same refusal does not start a second outage.
+  expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  coordinatorFailure = undefined
+  clock += 20_000
+  await settle()
+  // Refused again on a new turn: a new outage, and the check agrees.
+  coordinatorFailure = 'LLM request failed with status 402: Insufficient Balance'
+  probeAnswer = 'Insufficient Balance'
+  clock += 20_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
+})
+
+it('keeps a waiting report\'s answers as the Work\'s ask, only as a closed set of 2 to 4', async () => {
+  const { engine, settle } = await desk()
+  const view = await engine.startOwnWork('desk-1', { title: 'Deploy key', scope: 'Find the key.', text: 'set up the deploy', by: 'acct-alice' })
+  await settle()
+  await engine.report('desk-1', 'thread-1', { kind: 'waiting', text: 'Needs the deploy key.', question: 'Where should the key come from?', options: [' Add it to the secrets ', 'Ask Dana for it', 'Ask Dana for it'] })
+  expect((await engine.work('desk-1', view.work.id))?.work.ask).toMatchObject({ question: 'Where should the key come from?', options: ['Add it to the secrets', 'Ask Dana for it'] })
+  clock += 1_000
+  await engine.report('desk-1', 'thread-1', { kind: 'waiting', text: 'Still needs it.', question: 'Which key?', options: ['Only one'] })
+  expect((await engine.work('desk-1', view.work.id))?.work.ask).not.toHaveProperty('options')
+})

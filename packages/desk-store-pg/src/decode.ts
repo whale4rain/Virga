@@ -338,7 +338,7 @@ function input(value: unknown): WorkInput {
 function report(value: unknown): Report {
   const o = obj(value, 'report')
   const question = optStr(o, 'question')
-  return { kind: oneOf(o, 'kind', REPORT_KINDS), text: str(o, 'text'), ...(question !== undefined ? { question } : {}), at: num(o, 'at') }
+  return { kind: oneOf(o, 'kind', REPORT_KINDS), text: str(o, 'text'), ...(question !== undefined ? { question } : {}), ...(o.options ? { options: strings(o, 'options') } : {}), at: num(o, 'at') }
 }
 
 export function work(value: unknown): Work {
@@ -353,7 +353,7 @@ export function work(value: unknown): Work {
     id: str(o, 'id'), deskId: str(o, 'deskId'), title: str(o, 'title'), mandate: mandate(o.mandate),
     origin: { signalId: str(origin, 'signalId'), signalIds: strings(origin, 'signalIds'), topicId: str(origin, 'topicId') },
     replyPaths: list(o, 'replyPaths', replyPath), inputs: list(o, 'inputs', input),
-    ...(ask ? { ask: { question: str(ask, 'question'), at: num(ask, 'at') } } : {}),
+    ...(ask ? { ask: { question: str(ask, 'question'), at: num(ask, 'at'), ...(ask.options ? { options: strings(ask, 'options') } : {}) } } : {}),
     ...(o.latestReport ? { latestReport: report(o.latestReport) } : {}),
     ...(o.reports ? { reports: list(o, 'reports', report) } : {}),
     ...(delivery ? { delivery: { error: str(delivery, 'error'), at: num(delivery, 'at') } } : {}),

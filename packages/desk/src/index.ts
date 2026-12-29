@@ -516,7 +516,15 @@ export interface Report {
   text: string
   /** One concrete question for the person; the Work waits on it. */
   question?: string
+  /** A closed set of answers to the question (2 to 4, as the person would say them): the screen offers each as a reply. */
+  options?: string[]
   at: number
+}
+
+/** The answers a report may offer, or none: 2 to 4 distinct short ones, trimmed. */
+export function askOptions(options: readonly string[] | undefined): string[] | undefined {
+  const kept = [...new Set((options ?? []).map(option => option.trim()).filter(Boolean))]
+  return kept.length >= 2 && kept.length <= 4 && kept.every(option => option.length <= 80) ? kept : undefined
 }
 
 /** How many of a Work's reports it keeps. */
@@ -542,7 +550,7 @@ export interface Work {
   origin: { signalId: string; signalIds: string[]; topicId: string }
   replyPaths: ReplyPath[]
   inputs: WorkInput[]
-  ask?: { question: string; at: number }
+  ask?: { question: string; at: number; options?: string[] }
   latestReport?: Report
   /** Every report, oldest first, the newest {@link REPORT_HISTORY} kept; Works from before it have none. */
   reports?: Report[]
@@ -963,6 +971,12 @@ export abstract class DeskService extends Service {
   abstract stop(deskId: string, workId: string, by: string, reason?: string): Promise<WorkView>
   /** Runs a Work again on its Mandate: a new Assignment, whatever its state (a person's command). */
   abstract retry(deskId: string, workId: string, by: string): Promise<WorkView>
+  /**
+   * The Desk itself tells a running Work's thread something (a notice), such
+   * as to carry on after its turn stopped on a passing error. Does nothing for
+   * a Work that is not running; says whether it told the thread.
+   */
+  abstract nudge(deskId: string, workId: string, text: string): Promise<boolean>
   /**
    * Tells a Work something, as an Input to its thread. From the person, an
    * ended Work (not a stopped one) resumes; from the coordinator, the Work must be open.

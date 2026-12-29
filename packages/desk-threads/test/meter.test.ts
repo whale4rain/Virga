@@ -150,7 +150,7 @@ it('tells the owner in the Desk conversation as the Desk, once per effect, namin
   expect(sent.at(-1)).toMatchObject({ sender: { kind: 'agent', id: 'desk' }, kind: 'agent-reply', threadId: 'thread-1' })
 })
 
-it('records a run that stopped without a report, once, and tells the person', async () => {
+it('gives a run that stopped on an error one more go, then records it once and tells the person', async () => {
   const { ctx, desk, effects, events, sent } = await setup()
   const { workId, assignmentId } = await running(ctx)
   await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
@@ -163,7 +163,22 @@ it('records a run that stopped without a report, once, and tells the person', as
   await effects.tick()
   expect((await desk.work('desk-1', workId))?.work.latestReport).toBeUndefined()
 
+  // The first time, the Desk tells the same thread to carry on, and nobody hears of it.
   clock = START + 3 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  const nudged = await desk.work('desk-1', workId)
+  expect(nudged?.work.latestReport).toBeUndefined()
+  expect(nudged?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('model unavailable') })
+  expect(sent.filter(message => message.kind === 'agent-reply')).toEqual([])
+
+  // It stops on the error again: now the Desk records it and tells the person.
+  const again = turn(START + 4 * DESK_METER_MS, START + 4 * DESK_METER_MS + 5_000)
+  const second = again.at(-1)
+  if (second?.type === 'turn/end') second.payload.reason = { kind: 'error', error: { message: 'model unavailable' } }
+  events.push(...again)
+  clock = START + 6 * DESK_METER_MS
   await effects.tick()
   await desk.due()
   await effects.tick()
@@ -174,7 +189,7 @@ it('records a run that stopped without a report, once, and tells the person', as
   expect(notices.map(message => message.text)).toEqual(['A Work failed. Open it to see what it needs from you.'])
 
   // The next reading finds the report already there.
-  clock = START + 5 * DESK_METER_MS
+  clock = START + 8 * DESK_METER_MS
   await effects.tick()
   expect((await desk.work('desk-1', workId))?.work.reports).toHaveLength(1)
 })
@@ -194,6 +209,19 @@ it('keeps a Work that reported progress on its own open pull request as waiting 
   await desk.due()
   await effects.tick()
   expect((await desk.work('desk-1', workId))?.work.latestReport).toMatchObject({ kind: 'progress' })
+
+  // A turn that reported progress and then broke is not waiting: it gets the Desk's nudge.
+  const broke = turn(START + 5 * DESK_METER_MS, START + 5 * DESK_METER_MS + 5_000)
+  clock = START + 5 * DESK_METER_MS + 1_000
+  await desk.report('desk-1', 'thread-1', { kind: 'progress', text: 'Fixing CI next.' })
+  const end = broke.at(-1)
+  if (end?.type === 'turn/end') end.payload.reason = { kind: 'error', error: { message: 'connection reset' } }
+  events.push(...broke)
+  clock = START + 8 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  expect((await desk.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('connection reset') })
 })
 
 it('waits out a run the model refused for lack of credit: no failure, the Desk records the outage once', async () => {

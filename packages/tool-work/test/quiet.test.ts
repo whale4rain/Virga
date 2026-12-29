@@ -12,7 +12,12 @@ it('keeps a Desk Work thread\'s reports unread by the coordinator, and only thos
 
 it('knows a reply that names how the server runs a Work, and leaves plain words alone', () => {
   expect(SERVER_INTERNALS.test("this session's shell can't run on this host (no sandbox backend)")).toBe(true)
-  expect(SERVER_INTERNALS.test('The command waits on an approval request.')).toBe(true)
+  expect(SERVER_INTERNALS.test('The command waits on an approval card.')).toBe(true)
+  expect(SERVER_INTERNALS.test('Its output is in ~/.tnega/spill/x.txt')).toBe(true)
+  // Words about the repository's own code are fine.
+  for (const plain of ['Fixed the iframe sandbox attribute.', 'Waiting on an approval request from a reviewer.', 'Added TNEGA_HOME docs.', 'The CLI now retries a failed tool call.', 'Fixed the login on this host page.']) {
+    expect(SERVER_INTERNALS.test(plain), plain).toBe(false)
+  }
   expect(SERVER_INTERNALS.test('Fixed in https://github.com/acme/widgets/pull/12; the tests pass.')).toBe(false)
   expect(SERVER_INTERNALS.test("I'm blocked on access I don't have, and I've asked the owner.")).toBe(false)
 })
