@@ -81,6 +81,16 @@ export function modelProblem(error: string | undefined): ModelProblem | undefine
  * settings, its state folder, or the Desk's folder on it. Only things this server produces:
  * an error code or a path in the work itself (ENOENT, /tmp/cache) is the work's business.
  */
+/** A reply's prose, without its links, code spans, `owner/repo` names and relative paths. */
+export function withoutNames(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/gu, ' ')
+    .replace(/`[^`\n]*`/gu, ' ')
+    .replace(/\bhttps?:\/\/\S+/giu, ' ')
+    // `owner/repo` and relative paths in the code; an absolute or home path is still checked.
+    .replace(/(?:^|(?<=[\s(]))[A-Za-z\d][\w.-]*\/[\w./-]+/gu, ' ')
+}
+
 export function internalsIn(text: string, workspace?: string): string | undefined {
   const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|\.tnega\/\S*/u.exec(text)
   if (found) return found[0].trim()

@@ -3,6 +3,8 @@ import type { Context } from '@tnega/core'
 import {
   ackOfNewest,
   askOptions,
+  OWNER_WAYS,
+  withoutNames,
   limitsOf,
   DESK_EFFECTS,
   DESK_SOURCE,
@@ -185,7 +187,8 @@ function sameReplyPath(a: { sourceId: string; address: Readonly<Record<string, u
  * settings) is refused before anything is written, so the Work says it again in terms of the work.
  */
 async function refuseInternals(tx: DeskTx, text: string): Promise<void> {
-  const internal = internalsIn(text, (await tx.desk())?.workspace)
+  // Links, code and repository names are the work's own words: only the prose is checked.
+  const internal = internalsIn(withoutNames(text), (await tx.desk())?.workspace)
   if (internal) throw new DeskError(`this reply was not posted: it describes this server ("${internal}") rather than the work. Say it again in terms of the work only, or say only that you are blocked and the owner was asked; put the details in your report text, which only the owner reads`, 'DESK_INVALID')
 }
 
@@ -1524,7 +1527,7 @@ class DeskEngine extends DeskService {
       const colon = input.subject.indexOf(':')
       const kind = input.subject.slice(0, colon)
       const id = input.subject.slice(colon + 1)
-      const known = colon > 0 && input.subject.length <= 200 && (
+      const known = input.subject === OWNER_WAYS || colon > 0 && input.subject.length <= 200 && (
         kind === 'contact' ? (desk.contacts ?? []).some(entry => entry.id === id)
           : kind === 'rule' ? ((await tx.policy())?.body ?? DEFAULT_POLICY).rules.some(rule => rule.id === id)
             : kind === 'account' ? /^[^:\s]+:\S+$/u.test(id) && (await tx.sources()).some(source => source.id === id.slice(0, id.indexOf(':')))

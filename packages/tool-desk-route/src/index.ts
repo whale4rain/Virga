@@ -65,20 +65,53 @@ export function turnBoxIds(events: readonly SessionEvent[]): string[] {
  * their answer), never in a turn an outside signal or a report started.
  */
 export async function personSpokeThisTurn(ctx: Context, agentId: string | undefined): Promise<boolean> {
+  return (await personTurn(ctx, agentId)).spoke
+}
+
+/**
+ * What the person said in the coordinator's current turn: whether they spoke
+ * (see {@link personSpokeThisTurn}), and the words of their messages that are
+ * this turn's own inputs (none in a turn that only picks up after a failure).
+ */
+export async function personTurn(ctx: Context, agentId: string | undefined): Promise<{ spoke: boolean; words: string[] }> {
   const agent = agentId ? ctx.get('agents', false)?.get(agentId) : undefined
   const box = ctx.get('box', false)
-  if (!agent || !box) return false
+  if (!agent || !box) return { spoke: false, words: [] }
   const events = await agent.session.read()
   const ids = turnBoxIds(events)
   const timeline = await box.timeline()
-  const said = new Set(timeline.filter(message => message.sender.kind === 'user' && message.kind === 'user-message').map(message => message.messageId))
-  if (ids.some(id => said.has(id))) return true
+  const theirs = timeline.filter(message => message.sender.kind === 'user' && message.kind === 'user-message')
+  const said = new Set(theirs.map(message => message.messageId))
+  const now = theirs.filter(message => ids.includes(message.messageId)).map(message => message.text)
+  if (now.length) return { spoke: true, words: now }
   // A turn that picks up after an outage or a crash answers the person's last message, if it
-  // still has no answer: the turn that should have answered it never finished.
-  if (!resumedTurn(events, ids, timeline)) return false
+  // still has no answer and was what the broken turn was about.
+  if (!resumedTurn(events, ids, timeline)) return { spoke: false, words: [] }
   const main = timeline.filter(message => message.placement.kind === 'main')
   const last = main.findLastIndex(message => said.has(message.messageId))
-  return last >= 0 && !main.slice(last + 1).some(message => message.kind === 'agent-reply' && message.sender.kind === 'agent' && message.sender.id !== DESK_NOTICE_SENDER)
+  const lastId = main[last]?.messageId
+  const unanswered = last >= 0 && !main.slice(last + 1).some(message => message.kind === 'agent-reply' && message.sender.kind === 'agent' && message.sender.id !== DESK_NOTICE_SENDER)
+  return { spoke: unanswered && lastId !== undefined && brokenTurnIds(events).includes(lastId), words: [] }
+}
+
+/** The Box messages of the turn before the current one, when that turn failed or never ended. */
+export function brokenTurnIds(events: readonly SessionEvent[]): string[] {
+  const starts = events.flatMap((event, index) => event.type === 'turn/start' ? [index] : [])
+  const from = starts.at(-2)
+  const to = starts.at(-1)
+  if (from === undefined || to === undefined) return []
+  const turn = events.slice(from, to)
+  const end = turn.findLast(event => event.type === 'turn/end')
+  const broke = !end || (end.type === 'turn/end' && (end.payload.reason?.kind === 'error' || end.payload.error !== undefined))
+  return broke ? turnBoxIds(events.slice(0, to)) : []
+}
+
+/** Whether a note is the person's own words: most of its words are in what they said. */
+export function inTheirWords(note: string, said: readonly string[]): boolean {
+  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.'-]{2,}/gu) ?? []
+  const theirs = new Set(said.flatMap(words))
+  const mine = words(note)
+  return mine.length > 0 && mine.filter(word => theirs.has(word)).length / mine.length >= 0.6
 }
 
 /** Who sends the Desk's own notices in its conversation (desk-threads). */
@@ -369,7 +402,10 @@ export function deskRouteTools(deskOf: () => DeskService) {
           if (forOwner === Boolean(signalId)) throw new ToolInputError('give either signal_id or owner: true')
           if (typeof value.text !== 'string' || !value.text.trim()) throw new ToolInputError('text must not be empty')
           // Every Work reads the owner's ways: only the owner's own words in this turn may set one.
-          if (forOwner && !await personSpokeThisTurn(ctx, options.agentId)) throw new ToolInputError('only in a turn where the person you work for told you how they want Works done')
+          // Their own message in this turn, and in their words: never a signal's sentence.
+          if (forOwner && !inTheirWords(value.text, (await personTurn(ctx, options.agentId)).words)) {
+            throw new ToolInputError('only in a turn where the person you work for told you how they want Works done, in their own words')
+          }
           const note = await desk.remember(deskId, { subject: forOwner ? OWNER_WAYS : `signal:${signalId}`, text: value.text, by: 'coordinator' })
           return `Kept: ${note.text}`
         },

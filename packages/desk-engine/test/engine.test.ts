@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
-import { DESK_EFFECTS, type DeskService, type SourceRecord } from '@virga/desk'
+import { DESK_EFFECTS, OWNER_WAYS, type DeskService, type SourceRecord } from '@virga/desk'
 import { sourceGithub } from '@virga/source-github'
 import { sourceSlack } from '@virga/source-slack'
 import { sources } from '@virga/sources'
@@ -1399,4 +1399,11 @@ it('shows a request the coordinator could not read again as soon as the model an
   expect(shown).toHaveLength(2)
   expect(shown[1]?.payload).toMatchObject({ assessmentId: shown[0]?.payload.assessmentId, again: expect.any(String) })
   expect(await engine.candidates('desk-1')).toHaveLength(1)
+})
+
+it('keeps how the owner wants Works done under its own subject', async () => {
+  const { engine } = await desk()
+  await engine.remember('desk-1', { subject: OWNER_WAYS, text: 'Never edit CHANGELOG.md in a PR.', by: 'coordinator' })
+  expect((await engine.memory('desk-1', OWNER_WAYS)).map(note => note.text)).toEqual(['Never edit CHANGELOG.md in a PR.'])
+  await expect(engine.remember('desk-1', { subject: 'owner:other', text: 'x', by: 'coordinator' })).rejects.toThrow(/no such subject/)
 })

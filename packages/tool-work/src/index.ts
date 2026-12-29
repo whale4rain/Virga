@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import { internalsIn, isWorkBrief, workFolder, workOfBrief, type DeskService, type ReportKind } from '@virga/desk'
+import { internalsIn, isWorkBrief, withoutNames, workFolder, workOfBrief, type DeskService, type ReportKind } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -64,6 +64,8 @@ export const WORK_HIDDEN_TOOLS: readonly string[] = [
  * How this server runs a Work, which the person who asked never hears about: a reply naming it
  * is refused so the thread says it in plain words (the Desk also holds one that slips through).
  */
+export { withoutNames }
+
 export const SERVER_INTERNALS = /no sandbox backend|\bsandbox(?:ed)? (?:refused|blocked|denied|is unavailable|is not available|won't let)|\bbwrap: |\bapproval (?:card|prompt)s?\b|\bpermission prompts?\b|\b(?:this|my) (?:session|sandbox)\b|(?:^|[\s`'"(])~?\/?\.tnega\/|(?:^|[\s`'"(])\/srv\//iu
 
 /** The answers a waiting report offers, as given (the Desk keeps them only as a closed set of 2 to 4). */
@@ -74,25 +76,21 @@ function optionList(value: unknown): string[] | undefined {
   return value
 }
 
-/** A reply's prose, without its links, code spans, `owner/repo` names and relative paths. */
-export function withoutNames(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```/gu, ' ')
-    .replace(/`[^`\n]*`/gu, ' ')
-    .replace(/\bhttps?:\/\/\S+/giu, ' ')
-    // `owner/repo` and relative paths in the code; an absolute or home path is still checked.
-    .replace(/(?:^|(?<=[\s(]))[A-Za-z\d][\w.-]*\/[\w./-]+/gu, ' ')
-}
 
-/** Pull requests a reply claims to have opened (it links them on GitHub) that are neither `pr` nor followed by the Work. */
-export function unknownPulls(reply: string, pr: string | undefined, detail: { topics: ReadonlyArray<{ externalKey: string }> } | undefined): number[] {
-  const known = new Set((detail?.topics ?? []).flatMap(topic => /^pr\/(\d+)$/u.exec(topic.externalKey)?.[1] ?? []).map(Number))
-  const given = pr ? /(?:\/pull\/|#)(\d+)\s*$/u.exec(pr)?.[1] : undefined
-  if (given) known.add(Number(given))
-  // Linking someone else's pull request in an answer is fine; claiming one as this Work's is not.
-  if (!/\b(?:opened|created|raised|put up|submitted)\b/iu.test(reply)) return []
-  const linked = [...reply.matchAll(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/gu)].map(match => Number(match[1]))
-  return [...new Set(linked)].filter(number => !known.has(number))
+/** Pull requests a reply claims to have opened (`owner/repo#n`) that are neither `pr` nor one the Work opened. */
+export function unknownPulls(reply: string, pr: string | undefined, detail: { follows: ReadonlyArray<{ topicId: string; own: boolean }>; topics: ReadonlyArray<{ id: string; url?: string }> } | undefined): string[] {
+  const pull = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?=[/?#\s).,;:!]|$)/giu
+  const key = (match: RegExpMatchArray) => `${match[1]?.toLowerCase()}#${match[2]}`
+  const own = new Set((detail?.follows ?? []).filter(follow => follow.own).map(follow => follow.topicId))
+  const known = new Set((detail?.topics ?? []).filter(topic => own.has(topic.id)).flatMap(topic => [...(topic.url ?? '').matchAll(pull)].map(key)))
+  for (const match of (pr ?? '').matchAll(pull)) known.add(key(match))
+  const given = pr ? /^\s*(?:[\w.-]+\/[\w.-]+)?#(\d+)\s*$/u.exec(pr)?.[1] : undefined
+  // Claiming a pull request as this Work's ("I opened …") is what is checked; pointing at someone else's is fine.
+  return [...new Set(reply.split(/(?<=[.!?])\s+|\n/u)
+    .filter(sentence => /^(?:I(?:'ve| have)? )?(?:opened|created|raised|put up|submitted)\b/iu.test(sentence.trim()) || /\bI(?:'ve| have)? (?:opened|created|raised|put up|submitted)\b/iu.test(sentence))
+    .flatMap(sentence => [...sentence.matchAll(pull)])
+    .filter(match => !known.has(key(match)) && match[2] !== given)
+    .map(key))]
 }
 
 function refuseInternals(text: string): void {
@@ -177,11 +175,13 @@ export function workTools(deskOf: () => DeskService) {
           // A result that names a pull request the Work never opened or followed would send the
           // asker to someone else's change, or to none.
           const claimed = reply ? unknownPulls(reply, pr, await desk.workDetail(deskId, (await desk.workOfThread(deskId, caller(options.agentId)))?.work.id ?? '')) : []
-          if (claimed.length) throw new ToolInputError(`The reply links pull request ${claimed.map(number => `#${number}`).join(', ')}, which this Work did not open or follow. Name your own pull request with pr (or topic_follow), or leave the link out.`)
+          if (claimed.length) throw new ToolInputError(`The reply says this Work opened ${claimed.join(', ')}, which it did not open. Name the pull request you opened with pr, or do not claim it.`)
           const refused = reply ? internalsNamed(reply) : undefined
           if (refused) {
             // Where it stands still reaches the owner, so a thread that gives up here is not silent.
-            await desk.report(deskId, caller(options.agentId), { kind: 'progress', text, ...(pr ? { pr } : {}) })
+            // No pull request (following a closed one would end the Work) and the open question kept.
+            const ask = (await desk.workOfThread(deskId, caller(options.agentId)))?.work.ask
+            await desk.report(deskId, caller(options.agentId), { kind: 'progress', text, ...(ask ? { question: ask.question, ...(ask.options ? { options: ask.options } : {}) } : {}) })
             throw new ToolInputError(`${refusal(refused)} Your text is kept as progress; call work_report again with kind ${value.kind} and the plain reply.`)
           }
           const view = await desk.report(deskId, caller(options.agentId), {
