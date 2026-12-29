@@ -19,3 +19,5 @@ Once there is credit, run `pnpm desk-eval --out .virga-eval/evalN` once and chec
 | A Work the model refused (402) waits, then resumes on the Desk's notice | 8a5d576, backend 68b5223 | the first eval after the credit returns: Works stuck on 402 continue by themselves |
 | A waiting report may offer 2 to 4 answers | f270007 | the unclear case's question offers options only if the answers are a closed set, with no "Other" |
 | Review fixes: an error after a progress report is noticed; words about a repository's own sandbox pass the reply check | 6743091 | no reply refused for naming the project's own code |
+| The owner's ways (desk_remember with owner: true) are shown to every Work | this commit | ask the owner-side "From now on, never edit CHANGELOG.md in a PR" and check the next Work's brief and diff |
+| Works check their own result before ready; a reply claiming a PR the Work never opened is refused | this commit | ready reports say what was checked; no "reply names pull request … which was not opened" problem |

@@ -176,6 +176,9 @@ export function personSubjects(contacts: readonly Contact[] | undefined, sourceI
   return [`contact:${contact.id}`, ...contact.accounts.map(account => `account:${account.sourceId}:${account.actorId}`)]
 }
 
+/** How the owner wants Works done, in their words as the coordinator kept them: every Work's brief shows the newest. */
+export const OWNER_WAYS = 'owner:ways'
+
 export function ruleSubject(ruleId: string): string {
   return `rule:${ruleId}`
 }

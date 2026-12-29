@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { workMarker } from '@virga/desk'
-import { SERVER_INTERNALS, withoutNames, workTools } from '../src/index.js'
+import { SERVER_INTERNALS, unknownPulls, withoutNames, workTools } from '../src/index.js'
 
 it('keeps a Desk Work thread\'s reports unread by the coordinator, and only those', () => {
   const tools = workTools(() => { throw new Error('the Desk is not needed here') })
@@ -35,4 +35,13 @@ it('checks only a reply\'s prose: links, code and repository names pass', () => 
   expect(named('Fixed `this session` handling in whale4rain/virga-sandbox and src/sandbox/roots.ts.')).toBe(false)
   expect(named('No sandbox backend here, so I stopped.')).toBe(true)
   expect(named('The log is in /srv/alice/works/w1/out.txt')).toBe(true)
+})
+
+it('knows a reply that claims a pull request the Work never opened or followed', () => {
+  const detail = { topics: [{ externalKey: 'issue/7' }, { externalKey: 'pr/12' }] }
+  expect(unknownPulls('Opened https://github.com/acme/widgets/pull/12.', undefined, detail)).toEqual([])
+  expect(unknownPulls('Opened https://github.com/acme/widgets/pull/13.', undefined, detail)).toEqual([13])
+  expect(unknownPulls('Opened https://github.com/acme/widgets/pull/13.', 'https://github.com/acme/widgets/pull/13', detail)).toEqual([])
+  // Pointing at someone else's pull request in an answer is fine.
+  expect(unknownPulls('This was fixed in https://github.com/acme/widgets/pull/45 last week.', undefined, detail)).toEqual([])
 })

@@ -84,6 +84,17 @@ export function withoutNames(text: string): string {
     .replace(/(?:^|(?<=[\s(]))[A-Za-z\d][\w.-]*\/[\w./-]+/gu, ' ')
 }
 
+/** Pull requests a reply claims to have opened (it links them on GitHub) that are neither `pr` nor followed by the Work. */
+export function unknownPulls(reply: string, pr: string | undefined, detail: { topics: ReadonlyArray<{ externalKey: string }> } | undefined): number[] {
+  const known = new Set((detail?.topics ?? []).flatMap(topic => /^pr\/(\d+)$/u.exec(topic.externalKey)?.[1] ?? []).map(Number))
+  const given = pr ? /(?:\/pull\/|#)(\d+)\s*$/u.exec(pr)?.[1] : undefined
+  if (given) known.add(Number(given))
+  // Linking someone else's pull request in an answer is fine; claiming one as this Work's is not.
+  if (!/\b(?:opened|created|raised|put up|submitted)\b/iu.test(reply)) return []
+  const linked = [...reply.matchAll(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/gu)].map(match => Number(match[1]))
+  return [...new Set(linked)].filter(number => !known.has(number))
+}
+
 function refuseInternals(text: string): void {
   const named = internalsNamed(text)
   if (named) throw new ToolInputError(refusal(named))
@@ -163,6 +174,10 @@ export function workTools(deskOf: () => DeskService) {
           const answers = optionList(value.options)
           const reply = optionalText(value, 'reply')
           const pr = optionalText(value, 'pr')
+          // A result that names a pull request the Work never opened or followed would send the
+          // asker to someone else's change, or to none.
+          const claimed = reply ? unknownPulls(reply, pr, await desk.workDetail(deskId, (await desk.workOfThread(deskId, caller(options.agentId)))?.work.id ?? '')) : []
+          if (claimed.length) throw new ToolInputError(`The reply links pull request ${claimed.map(number => `#${number}`).join(', ')}, which this Work did not open or follow. Name your own pull request with pr (or topic_follow), or leave the link out.`)
           const refused = reply ? internalsNamed(reply) : undefined
           if (refused) {
             // Where it stands still reaches the owner, so a thread that gives up here is not silent.

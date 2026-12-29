@@ -2,7 +2,7 @@ import type { Context } from '@tnega/core'
 import { RECOVERY_NUDGE_NAME } from '@tnega/agent'
 import type { BoxEnvelope } from '@tnega/box'
 import type { SessionEvent } from '@tnega/session'
-import { quotedField, quotedLines, type Candidate, type DeskService, type RouteDecision, type RuleJudgement, type WorkEndOutcome, type WorkStage, type WorkView } from '@virga/desk'
+import { OWNER_WAYS, quotedField, quotedLines, type Candidate, type DeskService, type RouteDecision, type RuleJudgement, type WorkEndOutcome, type WorkStage, type WorkView } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -253,7 +253,7 @@ When the person asks what you do, speak about their Desk, not about projects or 
 
 Work threads do not report to you: the Desk records each Work's result on its page and itself tells the person when a Work needs them. Here every piece of work is a Work, so the general rules about spawning threads, the last report, re-briefing failed threads and answering a thread's messages do not apply. A decision only the person can make goes in your reply to them, in one plain sentence. A Work thread's approval request does reach you: find its Work with desk_read (by thread) and decide it with decide_thread_approval, allowing what that Work's scope needs and refusing the rest. When the person asks about Works, read them with desk_read; never post a roundup of finished Works.
 
-With the person: answer what came in, what is running and what needs them from desk_read, in a sentence or two that link the Works' threads; put the key words in bold. Anything else they ask that needs looking something up, reading code or the web, or doing something becomes a Work with work_start: a short title, a scope that says what done means, and their words as they wrote them. It runs on its own thread with a budget, and its result comes back to them here. You have no web or shell tools, Works do, so never answer that you cannot. After work_start, end your turn with one short line such as "I've started on that." Pass what they say about a running Work on with work_note. When they tell you how someone works or what they prefer, keep it with desk_remember on one of that person's signals.`
+With the person: answer what came in, what is running and what needs them from desk_read, in a sentence or two that link the Works' threads; put the key words in bold. Anything else they ask that needs looking something up, reading code or the web, or doing something becomes a Work with work_start: a short title, a scope that says what done means, and their words as they wrote them. It runs on its own thread with a budget, and its result comes back to them here. You have no web or shell tools, Works do, so never answer that you cannot. After work_start, end your turn with one short line such as "I've started on that." Pass what they say about a running Work on with work_note. When they tell you how someone works or what they prefer, keep it with desk_remember on one of that person's signals; when they say how they want Works done from now on (or correct a Work in a way that should hold for later ones), keep it with desk_remember and owner: true, in their words, and every Work will see it.`
 
 /**
  * The extension: `new ProjectHost({ …, extensions: [deskRouteTools(() => ctx.get('desk'))] })`.
@@ -348,25 +348,29 @@ export function deskRouteTools(deskOf: () => DeskService) {
         approval: deskOnly,
         schema: {
           name: 'desk_remember',
-          description: 'Keep a short note about the person who wrote a signal, for later requests from them. You see the newest notes with each request. Write facts you learned, such as what someone usually means or prefers; never permissions.',
+          description: 'Keep a short note for later. With signal_id: about the person who wrote that signal, shown with their later requests (what they usually mean or prefer; never permissions). With owner: how the person you work for wants Works done from now on, in their words, shown to every Work; only in a turn where they said it.',
           parameters: {
             type: 'object',
             properties: {
               signal_id: { type: 'string', description: 'The note is about the person who wrote this signal.' },
+              owner: { type: 'boolean', description: 'The note is how the person you work for wants Works done (for example "Never edit CHANGELOG.md in a PR").' },
               text: { type: 'string', minLength: 1, maxLength: 500 },
             },
-            required: ['signal_id', 'text'],
+            required: ['text'],
             additionalProperties: false,
           },
         },
-        async execute(input) {
+        async execute(input, options) {
           const value = record(input)
           // Notes on rules come only from the Desk's own record and the owner: a note the
           // coordinator wrote could otherwise widen what a rule covers.
           const signalId = typeof value.signal_id === 'string' ? value.signal_id.trim() : ''
-          if (!signalId) throw new ToolInputError('signal_id must name a signal')
+          const forOwner = value.owner === true
+          if (forOwner === Boolean(signalId)) throw new ToolInputError('give either signal_id or owner: true')
           if (typeof value.text !== 'string' || !value.text.trim()) throw new ToolInputError('text must not be empty')
-          const note = await desk.remember(deskId, { subject: `signal:${signalId}`, text: value.text, by: 'coordinator' })
+          // Every Work reads the owner's ways: only the owner's own words in this turn may set one.
+          if (forOwner && !await personSpokeThisTurn(ctx, options.agentId)) throw new ToolInputError('only in a turn where the person you work for told you how they want Works done')
+          const note = await desk.remember(deskId, { subject: forOwner ? OWNER_WAYS : `signal:${signalId}`, text: value.text, by: 'coordinator' })
           return `Kept: ${note.text}`
         },
       })
