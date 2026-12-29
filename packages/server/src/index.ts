@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@tnega/core'
 import type { ServerExtension, ServerExtensionHost } from '@tnega/host'
 import type { SqlClient } from '@virga/desk-store-pg'
-import { GITHUB_TOKEN_SECRET, deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
+import { GITHUB_TOKEN_SECRET, deskCapability, deskProjectExtensions, deskSourcesFrom, serverSecrets, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
+import { withoutServerKeys } from './child-env.js'
 import { resolveTnegaHome } from '@tnega/home'
 import { defaultServerDir } from '@tnega/cli/server-command'
 import { systemConfigPath } from '@tnega/config'
@@ -108,6 +109,11 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         commands: commandsStatus(name => host.setting(name)),
         probeModel: () => probeModel(),
         serverSecrets: settingSecrets(name => host.setting(name)),
+      }
+      // Works' commands on this machine start without the server's own keys, unless VIRGA_COMMAND_ENV=all.
+      if (host.setting('VIRGA_COMMAND_ENV') !== 'all') {
+        const held = [...serverSecrets(process.env), ...spec.serverSecrets ?? []]
+        ctx.fiber.effect(() => withoutServerKeys(() => held), 'commands without server keys')
       }
       // A backup a day of everything the server keeps, unless VIRGA_BACKUP=off.
       if (host.databaseUrl && !options.sql && host.setting('VIRGA_BACKUP') !== 'off') {

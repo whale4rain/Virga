@@ -34,6 +34,8 @@ describe('github signals', () => {
     expect(short?.topics[0]?.summary).toBe('The test fails one run in ten.')
     const [long] = signalsFromEvent(source, 'issue_comment', comment('@tnega-bot look', 'alice', { body: 'x'.repeat(5_000) }))
     expect(long?.topics[0]?.summary).toHaveLength(2_001)
+    const [emoji] = signalsFromEvent(source, 'issue_comment', comment('@tnega-bot look', 'alice', { body: `${'x'.repeat(1_999)}😀😀` }))
+    expect(emoji?.topics[0]?.summary).toBe(`${'x'.repeat(1_999)}😀…`)
     const [none] = signalsFromEvent(source, 'issue_comment', comment('@tnega-bot look', 'alice', { body: '' }))
     expect(none?.topics[0]).not.toHaveProperty('summary')
   })

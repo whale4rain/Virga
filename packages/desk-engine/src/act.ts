@@ -21,7 +21,7 @@ export function personWork(work: Work): boolean {
  * Whether a Work's latest Assignment holds a slot: launching or running, also
  * while it waits for an answer, since an answer goes straight to its thread.
  * Not one that finished its part and only follows its own open pull request
- * (it said ready or where it stands): reviews come back to it, but meanwhile
+ * (it said ready): reviews come back to it and run at once, but meanwhile
  * nothing runs, and holding the slot would keep new asks waiting for days.
  */
 function holdsSlot(work: Work, latest: Assignment | undefined, onOwnPull: boolean): boolean {
@@ -29,7 +29,8 @@ function holdsSlot(work: Work, latest: Assignment | undefined, onOwnPull: boolea
   if (latest.status === 'running' && onOwnPull) {
     const report = work.latestReport
     const pending = work.inputs.some(input => input.deliveredAt === undefined || (report !== undefined && input.at > report.at))
-    if (report && (report.kind === 'ready' || report.kind === 'progress') && !pending) return false
+    // Only `ready`: `progress` comes in the middle of a turn, which still runs.
+    if (report && report.kind === 'ready' && !pending) return false
   }
   return latest.status === 'pending' || latest.status === 'running'
 }
