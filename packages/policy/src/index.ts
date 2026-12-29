@@ -215,11 +215,14 @@ function whole(value: unknown, what: string, min: number, max: number): number {
   return value
 }
 
+/** The most Work slots a Policy may set. */
+export const MAX_SLOTS = 50
+
 function limitsInput(value: unknown): Partial<DeskLimits> | undefined {
   if (value === undefined) return undefined
   const input = record(value, 'limits')
   const out: Partial<DeskLimits> = {}
-  if (input.slots !== undefined) out.slots = whole(input.slots, 'limits.slots', 1, 50)
+  if (input.slots !== undefined) out.slots = whole(input.slots, 'limits.slots', 1, MAX_SLOTS)
   if (input.dailyWorks !== undefined) out.dailyWorks = whole(input.dailyWorks, 'limits.dailyWorks', 0, 1000)
   if (input.monthlyTokens !== undefined) out.monthlyTokens = whole(input.monthlyTokens, 'limits.monthlyTokens', 100_000, 100_000_000_000)
   if (input.tokenPrice !== undefined) {

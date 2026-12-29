@@ -16,6 +16,8 @@ import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
+import type { ProjectExtension } from '@tnega/project-host'
+import { MAX_SLOTS } from '@virga/policy'
 import type { BackupStatus } from './backup.js'
 import { coordinatorFailure, deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
 
@@ -318,8 +320,19 @@ function deskKeys(
  * Hand them to the hosts before mounting {@link deskCapability}: a Desk effect
  * left from before a restart may make a host as soon as the engine starts.
  */
-export function deskProjectExtensions(deskOf: () => DeskService) {
-  return [deskRouteTools(deskOf), workTools(deskOf)]
+export function deskProjectExtensions(deskOf: () => DeskService): ProjectExtension[] {
+  return [deskRouteTools(deskOf), workTools(deskOf), deskThreadLimit]
+}
+
+/**
+ * The Desk counts its own slots (a Policy's `limits.slots`, plus one for
+ * people's asks), so its Project never stops a Work's launch at the host's
+ * smaller default.
+ */
+export const deskThreadLimit: ProjectExtension = {
+  name: 'desk-thread-limit',
+  maxChildren: record => record.kind === 'desk' ? MAX_SLOTS + 1 : undefined,
+  apply: () => undefined,
 }
 
 /** The values in the server's environment that are keys: a name ending in KEY, TOKEN, SECRET or PASSWORD. */
