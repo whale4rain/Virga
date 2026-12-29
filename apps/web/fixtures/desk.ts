@@ -106,7 +106,7 @@ function busyWorks(now: number): DeskWorkDetail[] {
         id: 'w-cert', title: 'Renew the staging certificate', createdAt: now - 3 * HOUR, inputs: [],
         mandate: { askedBy: { sourceId: slack, actor: { id: 'U02DANA', name: 'Dana', bot: false } }, topicId: 't-cert', strength: 'explicit', scope: 'Renew the TLS certificate for staging.acme.dev and reply in Dana\'s thread.', rules: [], policyVersion: 7, budget: { tokens: 400_000, minutes: 60 } },
         origin: { signalId: 'sig-cert', topicId: 't-cert' },
-        ask: { question: 'The DNS provider needs an API key to prove we own staging.acme.dev. Can you add it as DNS_API_KEY in the secrets, or should I ask Dana for it?', at: now - 2 * HOUR },
+        ask: { question: 'The DNS provider needs an API key to prove we own staging.acme.dev. Can you add it as DNS_API_KEY in the secrets, or should I ask Dana for it?', at: now - 2 * HOUR, options: ['I will add it to the secrets', 'Ask Dana for it'] },
         latestReport: { kind: 'waiting', text: 'The renewal is ready to run. It only needs the DNS key.', at: now - 2 * HOUR },
         spent: { tokens: 38_200, minutes: 6, at: now - 2 * HOUR },
       },

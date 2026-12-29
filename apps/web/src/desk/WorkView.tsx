@@ -5,6 +5,7 @@ import type { DeskInput, DeskReport, DeskWorkDetail } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import { Menu, type MenuEntry } from '../ui/Menu'
+import { AnswerBox } from './Answer'
 import { markWorkSeen, newsAt, workSeenAt } from '../lib/seen'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
@@ -137,7 +138,6 @@ export function useWorkDetail(workId: string, now: number) {
  */
 export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const { detail, missing, error: loadError, load } = useWorkDetail(workId, data.now)
-  const [answer, setAnswer] = useState('')
   const [busy, setBusy] = useState(false)
   const [allNow, setAllNow] = useState(false)
   const [error, setError] = useState<string | undefined>()
@@ -200,12 +200,6 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   if (!ended && kind !== 'working') menu.push({ kind: 'item', label: 'Stop this work', danger: true, onSelect: () => void stop() })
   if (where?.url) menu.push({ kind: 'item', label: `Open ${topicLabel(where)}`, onSelect: () => window.open(where.url, '_blank', 'noopener') })
 
-  const send = async () => {
-    const text = answer.trim()
-    if (!text) return
-    if (await act(() => api.deskTellWork(workId, text))) setAnswer('')
-  }
-
   return (
     <article className="d-work" aria-labelledby="d-work-title">
       <header className="d-work-head">
@@ -232,17 +226,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
               <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskStopWork(workId, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped instead of run again'))}>Stop it</button>
             </div>
           )}
-          {work.ask && (
-            <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
-              <label htmlFor="d-work-answer" className="visually-hidden">Your answer</label>
-              <textarea id="d-work-answer" className="d-field" rows={2} value={answer} placeholder="Your answer"
-                onChange={event => setAnswer(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} />
-              <div className="d-actions">
-                <button type="submit" className="d-btn primary" disabled={!answer.trim() || busy}>Send answer</button>
-              </div>
-            </form>
-          )}
+          {work.ask && <AnswerBox view={detail} id="d-work-answer" rows={2} next={data.works.find(view => view.group === 'you' && view.work.id !== workId)} onSent={async () => { await Promise.all([load(), data.reload()]) }} />}
         </section>
       )}
 

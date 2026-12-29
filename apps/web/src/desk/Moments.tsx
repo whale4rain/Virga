@@ -1,3 +1,4 @@
+import { AnswerBox } from './Answer'
 import { useEffect, useState } from 'react'
 import type { DeskRelay, DeskWorkView } from '@virga/client/desk'
 import { api } from '../lib/api'
@@ -80,7 +81,6 @@ function RelayMoment({ relay, data, onDone }: { relay: DeskRelay; data: DeskData
 }
 
 function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
-  const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const step = nextStep(view)
@@ -91,21 +91,6 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
     setError(undefined)
     try {
       await run()
-      await data.reload()
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const send = async () => {
-    const answer = text.trim()
-    if (!answer) return
-    setBusy(true)
-    setError(undefined)
-    try {
-      await api.deskTellWork(view.work.id, answer)
-      setText('')
       await data.reload()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
@@ -126,16 +111,7 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
         </div>
       )}
       {error && <p className="d-error" role="alert">{error}</p>}
-      {view.work.ask && <form className="d-inline-answer" onSubmit={event => { event.preventDefault(); void send() }}>
-        <label className="visually-hidden" htmlFor={id}>Answer: {view.work.title}</label>
-        <textarea id={id} className="d-field" rows={1} value={text} placeholder="Your answer"
-          onChange={event => setText(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} />
-        <div className="d-actions">
-          <button type="submit" className="d-btn primary" disabled={busy || !text.trim()} aria-label={`Send answer: ${view.work.title}`}>Send answer</button>
-          <a className="d-btn quiet" href={deskHash({ page: 'work', workId: view.work.id })} aria-label={`Open ${view.work.title}`}>Open</a>
-        </div>
-      </form>}
+      {view.work.ask && <AnswerBox view={view} id={id} compact onSent={data.reload} />}
     </article>
   )
 }

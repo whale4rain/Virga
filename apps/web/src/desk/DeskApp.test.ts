@@ -69,8 +69,8 @@ it('answers a Work\'s question on the panel, and talks to the open Work from the
   expect(await screen.findByRole('heading', { name: 'Bump Playwright to 1.58' })).toBeTruthy()
   expect(screen.getByText('@tnega-bot bump Playwright')).toBeTruthy()
   expect(screen.getByText('They asked Virga by name')).toBeTruthy()
-  fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Pin them.' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
+  fireEvent.change(screen.getByLabelText('Answer: Bump Playwright to 1.58'), { target: { value: 'Pin them.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send answer: Bump Playwright to 1.58' }))
   await waitFor(() => expect(tell).toHaveBeenCalledWith('w1', 'Pin them.'))
   fireEvent.change(screen.getByRole('textbox', { name: 'Message Bump Playwright to 1.58' }), { target: { value: 'Also bump the docs.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
@@ -350,4 +350,24 @@ it('marks what came while you were away, and a Work with news you have not opene
   const panel = within(screen.getByRole('complementary', { name: 'Work' }))
   expect(panel.getByText(', new')).toBeTruthy()
   localStorage.clear()
+})
+
+it('answers with one of the answers a Work offered, then shows the answer and where it is', async () => {
+  const offering: DeskWorkView = { ...asking, work: { ...asking.work, ask: { question: 'Hold the bump, or pin the two tests?', at: 10, options: ['Pin the two tests', 'Hold the bump'] } } }
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [offering] })
+  const tell = vi.spyOn(api, 'deskTellWork').mockResolvedValue({ work: offering })
+  show({ page: 'today' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Answer Bump Playwright to 1.58: Pin the two tests' }))
+  await waitFor(() => expect(tell).toHaveBeenCalledWith('w1', 'Pin the two tests'))
+})
+
+it('shows an answer already sent instead of an empty box', async () => {
+  const answered: DeskWorkView = { ...asking, work: { ...asking.work, ask: { question: 'Hold the bump?', at: 10 }, inputs: [{ id: 'i1', kind: 'note', text: 'Pin them.', at: 20, deliveredAt: 21 }] } }
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [answered] })
+  show({ page: 'today' })
+  expect(await screen.findByText('Pin them.')).toBeTruthy()
+  expect(screen.getByText('Delivered to the Work')).toBeTruthy()
+  expect(screen.queryByLabelText('Answer: Bump Playwright to 1.58')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Add to your answer: Bump Playwright to 1.58' }))
+  expect(screen.getByLabelText('Answer: Bump Playwright to 1.58')).toBeTruthy()
 })

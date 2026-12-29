@@ -93,6 +93,17 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 - **People**: people you know first, sharing the Desk last.
 - A Work says when a reply on its thread is not getting through, or was given up.
 
+## Answering
+
+One answer box (`Answer.tsx`) in the conversation and on a Work's page:
+
+- When the Work offered a few answers (`ask.options`, two to four, in the owner's words), each is
+  a button and one press sends it; the first is the filled one. The box below says "Or say it in
+  your own words".
+- Once sent, the box gives way to **You answered** and where the answer is (on its way,
+  delivered, read), with **Add to it**. On a Work's page it also offers **Next: …**, the next
+  Work that needs you, as an inbox moves on.
+
 ## While you were away
 
 Like a mail client or a chat app, Virga keeps what you have seen (in this browser, per Desk,

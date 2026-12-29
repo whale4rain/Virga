@@ -73,7 +73,8 @@ export interface DeskWork {
   }
   origin: { signalId: string; topicId: string }
   inputs: DeskInput[]
-  ask?: { question: string; at: number }
+  /** Its open question; `options` are the few answers it offered, when the answers are a short closed set. */
+  ask?: { question: string; at: number; options?: string[] }
   latestReport?: DeskReport
   /** Every report, oldest first (the newest 50); absent on Works from before history was kept. */
   reports?: DeskReport[]
