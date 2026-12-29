@@ -128,9 +128,6 @@ importers:
       '@virga/desk':
         specifier: workspace:*
         version: link:../desk
-      '@virga/desk-push':
-        specifier: workspace:*
-        version: link:../desk-push
       '@virga/desk-store':
         specifier: workspace:*
         version: link:../desk-store

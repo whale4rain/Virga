@@ -287,10 +287,14 @@ Each person can turn on pushes in the Desk screen on a phone or a computer
 (the browser asks first; up to ten devices each). When a Work needs someone,
 because it asks a question, waits for Go or is stuck, every device of the
 Desk's people gets one push that opens that Work. Devices that the browser
-has dropped are forgotten the next time a push goes out. The keys that sign
-pushes (VAPID) are made once per Desk and kept with its saved keys.
-`VIRGA_PUSH_SUBJECT` (a `mailto:` or `https:` address) is the contact sent
-with them; the default is the server's public URL.
+has dropped, and those of someone who no longer shares the Desk, are
+forgotten the next time a push goes out. Pushes go only to the browsers' own
+push services (Google, Mozilla, Apple, Microsoft); `VIRGA_PUSH_HOSTS` adds
+others, comma-separated (`.name` for any host under it). The keys that sign
+pushes (VAPID) are made once for the server and kept in its database, and a
+reply never carries them. `VIRGA_PUSH_SUBJECT` (a `mailto:` or `https:`
+address) is the contact sent with them; the default is the server's public
+URL.
 
 The owner can also get one mail a day, at an hour they pick in Rules (UTC).
 It lists what needs them, what finished in the last day, what waits to start

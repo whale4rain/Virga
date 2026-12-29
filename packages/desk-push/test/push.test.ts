@@ -40,7 +40,11 @@ async function setup(status = 201) {
   // Who is signed in: the header says, as the server's sign-in would.
   fibers.push(await ctx.plugin(deskPush, {
     deskFor: async (req: IncomingMessage) => { const who = req.headers['x-who']; return typeof who === 'string' ? { deskId: 'desk-1', accountId: who } : undefined },
-    vapid: async () => keys, subject: 'mailto:owner@example.com', send,
+    vapid: async () => keys, subject: 'mailto:owner@example.com', send, hosts: ['push.example'],
+  }))
+  await ctx.get('deskStore').atomic('desk-1', tx => tx.putDesk({
+    id: 'desk-1', workspace: '/srv/a', owner: 'alice', createdAt: 0,
+    members: ['bob', 'carol'].map(accountId => ({ accountId, name: accountId, addedAt: 0, addedBy: 'alice' })),
   }))
   const web = ctx.get('webServer')
   const server: Server = createServer((req, res) => {
@@ -69,6 +73,12 @@ it('keeps each person\'s devices, sends a Work\'s need to all of them, and forge
   expect((await call('POST', '/api/desk/push/subscriptions', 'alice', { subscription: SUBSCRIPTION(1), device: 'Phone' })).body).toEqual(phone.body)
   await call('POST', '/api/desk/push/subscriptions', 'bob', { subscription: { ...SUBSCRIPTION(2), endpoint: 'https://push.example/send/gone' } })
   expect((await call('POST', '/api/desk/push/subscriptions', 'alice', { subscription: { endpoint: 'http://insecure', keys: {} } })).status).toBe(400)
+  // The server posts to a device's endpoint: only to a push service, never an inside address.
+  for (const endpoint of ['https://169.254.169.254/latest', 'https://127.0.0.1/x', 'https://push.example.evil.test/x', 'https://push.example:8443/x', 'https://user:pw@push.example/x']) {
+    expect((await call('POST', '/api/desk/push/subscriptions', 'alice', { subscription: { ...SUBSCRIPTION(3), endpoint } })).status).toBe(400)
+  }
+  // Alice's browser stays hers.
+  expect((await call('POST', '/api/desk/push/subscriptions', 'carol', { subscription: SUBSCRIPTION(1) })).status).toBe(409)
   expect((await call('GET', '/api/desk/push/subscriptions', 'alice')).body).toEqual({ subscriptions: [{ id: expect.any(String), device: 'Phone', createdAt: expect.any(Number) }] })
   // Bob cannot take Alice's device off.
   const id = String(Reflect.get(Object(phone.body), 'id'))
@@ -86,4 +96,29 @@ it('keeps each person\'s devices, sends a Work\'s need to all of them, and forge
   expect(left.map(device => device.accountId)).toEqual(['alice'])
   expect((await call('DELETE', `/api/desk/push/subscriptions/${id}`, 'alice')).status).toBe(200)
   expect((await call('GET', '/api/desk/push/subscriptions', 'alice')).body).toEqual({ subscriptions: [] })
+})
+
+it('stops pushing to someone who no longer shares the Desk', async () => {
+  const { ctx, call, sent } = await setup()
+  await call('POST', '/api/desk/push/subscriptions', 'alice', { subscription: SUBSCRIPTION(1) })
+  await call('POST', '/api/desk/push/subscriptions', 'bob', { subscription: SUBSCRIPTION(2) })
+  const store = ctx.get('deskStore')
+  await store.atomic('desk-1', async tx => {
+    const record = await tx.desk()
+    if (record) await tx.putDesk({ ...record, members: [] })
+  })
+  await ctx.get('effects').enqueue({ kind: DESK_EFFECTS.push, key: 'p2', payload: { deskId: 'desk-1', workId: 'w-1', title: 'T', body: 'B' } })
+  await ctx.get('effects').tick()
+  expect(sent.map(entry => entry.device.accountId)).toEqual(['alice'])
+  expect((await store.atomic('desk-1', tx => tx.pushDevices())).map(device => device.accountId)).toEqual(['alice'])
+})
+
+it('keeps one key pair for the whole server, whoever makes it first', async () => {
+  const ctx = new Context()
+  const fiber = await ctx.plugin(deskStorePg, { sql: db })
+  cleanups.push(async () => { await fiber.dispose() })
+  const store = ctx.get('deskStore')
+  const [one, two] = await Promise.all([store.pushKeys(makeVapidKeys()), store.pushKeys(makeVapidKeys())])
+  expect(two).toEqual(one)
+  expect(await store.pushKeys(makeVapidKeys())).toEqual(one)
 })

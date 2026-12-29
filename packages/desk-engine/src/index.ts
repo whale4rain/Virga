@@ -252,6 +252,8 @@ class DeskEngine extends DeskService {
   private readonly sourceKinds: SourcesService
   private readonly modelCurrency: string
   private readonly pushes: boolean
+  /** Signals read from a Topic's status that were already taken in (`<sourceId>:<externalId>`). */
+  private readonly statusSignalsSeen = new Set<string>()
   private readonly statusCache = new Map<string, { at: number; status: TopicStatus }>()
   private pullsReadAt = 0
   private readonly effects: EffectService
@@ -482,6 +484,11 @@ class DeskEngine extends DeskService {
   // Intake ---------------------------------------------------------------------
 
   async receive(deskId: string, sourceId: string, input: SignalInput): Promise<ReceiveResult> {
+    return await this.receiveSignal(deskId, sourceId, input, true)
+  }
+
+  /** `heard`: it came from the Source (a webhook, a poll, a listener), not from the Desk reading a Topic's status. */
+  private async receiveSignal(deskId: string, sourceId: string, input: SignalInput, heard: boolean): Promise<ReceiveResult> {
     if (input.topics.length === 0) throw new DeskError('a Signal needs at least one Topic', 'DESK_INVALID')
     const result = await this.store.atomic(deskId, async tx => {
       await this.requireDesk(tx)
@@ -489,7 +496,7 @@ class DeskEngine extends DeskService {
       if (!source) throw new DeskError(`Source ${sourceId} not found`, 'DESK_NOT_FOUND')
       if (!source.enabled) return { status: 'filtered', reason: 'source_off' } satisfies ReceiveResult
       // Reached: by arrival, since a platform's event time can be days old (a poll, a redelivery).
-      await tx.sourceHeard(sourceId, this.now())
+      if (heard) await tx.sourceHeard(sourceId, this.now())
       const known = await tx.signalByExternal(sourceId, input.externalId)
       if (known) return { status: 'duplicate', signalId: known.id } satisfies ReceiveResult
       const topics: Topic[] = []
@@ -2022,9 +2029,16 @@ class DeskEngine extends DeskService {
     this.statusCache.set(key, { at: this.now(), status })
     if (this.statusCache.size > 500) this.statusCache.delete(this.statusCache.keys().next().value ?? key)
     for (const signal of fresh?.signals ?? []) {
-      await this.receive(source.deskId, source.id, signal).catch((error: unknown) => {
+      // A failed run is read again every few minutes: taken in once per process, then skipped without a write.
+      const seen = `${source.id}:${signal.externalId}`
+      if (this.statusSignalsSeen.has(seen)) continue
+      try {
+        await this.receiveSignal(source.deskId, source.id, signal, false)
+        this.statusSignalsSeen.add(seen)
+        if (this.statusSignalsSeen.size > 2000) this.statusSignalsSeen.delete(this.statusSignalsSeen.values().next().value ?? seen)
+      } catch (error) {
         this.log({ level: 'warn', deskId: source.deskId, text: `a check read from ${source.name} was not taken in: ${errorText(error)}` })
-      })
+      }
     }
     return status
   }
@@ -2051,7 +2065,10 @@ class DeskEngine extends DeskService {
           }
         }
         return out
-      }, { lock: false }).catch(() => [])
+      }, { lock: false }).catch((error: unknown) => {
+        this.log({ level: 'warn', deskId: desk.id, text: `could not read which pull requests to watch: ${errorText(error)}` })
+        return []
+      })
       for (const pull of watched) await this.pullStatus(pull.source, pull.externalKey)
     }
   }
