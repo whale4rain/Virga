@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
-import type { DeskReply, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
+import type { DeskReply, DeskReport, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
 import { age, budgetLine, originLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
+import { activityOf } from './WorkView'
 
 function view(stage: DeskWorkStage, extra: Partial<DeskWorkView['work']> = {}, at = 1): DeskWorkView {
   return {
@@ -104,7 +105,17 @@ it('shortens a long report at a sentence, and says setup and messages wait too',
 it('says a Work asked for in the Desk came from you, not a repository', () => {
   const base = view('tnega.working')
   const asked = { ...base, work: { ...base.work, mandate: { ...base.work.mandate, askedBy: { sourceId: 'desk', actor: { id: 'acct-mia', bot: false } } } } }
-  expect(originLine(asked)).toBe('You asked the Desk')
-  expect(whyLine(asked)).toBe('You asked the Desk')
+  expect(originLine(asked)).toBe('You asked Virga')
+  expect(whyLine(asked)).toBe('You asked Virga')
   expect(originLine(base)).toBe('alice on issue #212')
+})
+
+it('leaves a running Work\'s latest report out of its story, since Now already says it', () => {
+  const first: DeskReport = { kind: 'progress', text: 'Listed the extensions.', at: 2 }
+  const last: DeskReport = { kind: 'progress', text: 'Testing on a copy.', at: 3 }
+  const running = view('tnega.working', { reports: [first, last], latestReport: last })
+  const detail = { ...running, topics: running.topics ?? [] }
+  expect(activityOf(detail).map(entry => entry.id)).toEqual(['r0-2'])
+  const ended = view('ended', { reports: [first, last], latestReport: last, ended: { at: 4, by: 'tnega', outcome: 'completed' } })
+  expect(activityOf({ ...ended, topics: ended.topics ?? [] })).toHaveLength(2)
 })

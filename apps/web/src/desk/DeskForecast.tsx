@@ -63,7 +63,7 @@ export function DeskForecast({ data }: { data: DeskData }) {
 
   return (
     <div className="d-page">
-      <p className="d-lede">What Virga would have taken on by itself, and how often it was right. A rule only watches and records until you let the Desk act.</p>
+      <p className="d-lede">What Virga would have taken on by itself, and how often it was right. A rule only watches and records until you let it act.</p>
       {error && <div className="d-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
 
       <section className="d-card" aria-labelledby="desk-mode-label">

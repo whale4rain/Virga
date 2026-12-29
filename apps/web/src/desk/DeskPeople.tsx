@@ -84,7 +84,7 @@ export function DeskPeople({ data }: { data: DeskData }) {
   })
 
   const forget = (note: DeskMemoryNote) => (
-    <button type="button" className="d-btn quiet small" aria-label={`Forget the note: ${note.text}`} disabled={busy} onClick={() => void run(async () => { await api.deskForget(note.id) })}>Forget</button>
+    <button type="button" className="d-btn quiet small" aria-label={`Forget note: ${note.text}`} disabled={busy} onClick={() => void run(async () => { await api.deskForget(note.id) })}>Forget note</button>
   )
 
   return (

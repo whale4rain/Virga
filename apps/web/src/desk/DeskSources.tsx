@@ -281,16 +281,17 @@ export function DeskSources({ data }: { data: DeskData }) {
           })}
         </div>
       )}
-      {owner && <Keys reload={data.reload} />}
+      {owner && <Keys reload={data.reload} kinds={data.snapshot.sources.map(source => source.kind)} />}
     </div>
   )
 }
 
 /**
  * Keys: the tokens Sources use to answer (GitHub, Slack, Feishu, mail,
- * calendar). A saved key is never shown back; it can be replaced or forgotten.
+ * calendar), for the sources this Desk has. A saved key is never shown back;
+ * it can be replaced or forgotten.
  */
-function Keys({ reload }: { reload: () => Promise<void> }) {
+function Keys({ reload, kinds }: { reload: () => Promise<void>; kinds: readonly string[] }) {
   const [keys, setKeys] = useState<DeskKey[] | undefined>()
   const [editing, setEditing] = useState<string | undefined>()
   const [value, setValue] = useState('')
@@ -315,14 +316,16 @@ function Keys({ reload }: { reload: () => Promise<void> }) {
     reload().catch(() => undefined)
   }
 
-  if (keys === undefined || (keys.length === 0 && !error)) return null
+  // Only the keys this Desk's sources use, and any already saved: a new Desk is not asked for every token there is.
+  const shown = keys?.filter(key => key.saved || key.kinds.some(kind => kinds.includes(kind)))
+  if (shown === undefined || (shown.length === 0 && !error)) return null
   return (
     <section className="d-part" aria-label="Keys">
       <div className="d-part-head"><h2>Keys</h2></div>
       <p className="d-part-note">What Virga answers with on each source. A saved key is kept on this server and never shown again.</p>
       {error && <div className="d-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
       <div className="d-stack">
-        {keys.map(key => (
+        {shown.map(key => (
           <div key={key.name} className="d-card">
             <div className="d-card-head">
               <span className="d-card-title">{key.title}</span>

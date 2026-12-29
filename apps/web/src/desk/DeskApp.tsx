@@ -208,7 +208,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
   if (!snapshot) {
     if (error) {
       return (
-        <Standalone title={signedOut ? 'You are signed out' : 'The Desk did not answer'}>
+        <Standalone title={signedOut ? 'You are signed out' : 'Virga did not answer'}>
           <p className="d-hello-line">{error}</p>
           <p>{signedOut ? <a className="d-btn primary" href="/">Sign in</a> : <button type="button" className="d-btn primary" onClick={() => void reload()}>Try again</button>}</p>
         </Standalone>

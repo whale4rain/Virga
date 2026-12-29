@@ -160,7 +160,7 @@ export function askedInDesk(view: DeskWorkView): boolean {
 
 /** Where a Work came from, in a few words: "You asked the Desk", or "Dana on issue #212". */
 export function originLine(view: DeskWorkView): string {
-  return askedInDesk(view) ? 'You asked the Desk' : `${askerName(view)} on ${topicLabel(originTopic(view))}`
+  return askedInDesk(view) ? 'You asked Virga' : `${askerName(view)} on ${topicLabel(originTopic(view))}`
 }
 
 export function askerName(view: DeskWorkView): string {
@@ -180,7 +180,7 @@ export function whyLine(view: DeskWorkView, rules: DeskPolicy['body']['rules'] =
     const under = named.length === 1 ? `Rule ${named[0]}` : named.length > 1 ? `Rules ${named.join(', ')}` : 'A rule'
     return `${under} · ${askerName(view)} on ${where}`
   }
-  if (askedInDesk(view)) return 'You asked the Desk'
+  if (askedInDesk(view)) return 'You asked Virga'
   if (mandate.grantedBy) return `You took it up · ${askerName(view)} on ${where}`
   return `${askerName(view)} asked on ${where}`
 }

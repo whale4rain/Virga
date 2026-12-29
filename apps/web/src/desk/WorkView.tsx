@@ -13,7 +13,7 @@ import { askedInDesk, askerName, budgetLine, originLine, nextStep, shortened, or
 const INPUT_WHO: Record<DeskInput['kind'], string> = {
   signal: 'New message',
   note: 'You',
-  notice: 'The Desk',
+  notice: 'Virga',
 }
 
 /** What a note, a notice or a quoted message says, without the Desk's frame line. */
@@ -37,7 +37,10 @@ type ActivityEntry =
 /** What tnega reported and what came in, oldest first: the Work's own story. */
 export function activityOf(detail: DeskWorkDetail): ActivityEntry[] {
   const work = detail.work
-  const reports = work.reports ?? (work.latestReport ? [work.latestReport] : [])
+  const all = work.reports ?? (work.latestReport ? [work.latestReport] : [])
+  // While it runs, its latest report is already the Now line: the story starts before it.
+  const latest = work.latestReport
+  const reports = !work.ended && latest ? all.filter(report => !(report.at === latest.at && report.text === latest.text)) : all
   const entries: ActivityEntry[] = [
     ...reports.map((report, index): ActivityEntry => ({ kind: 'report', id: `r${index}-${report.at}`, at: report.at, report })),
     ...work.inputs.filter(input => input.signalId !== work.origin.signalId).map((input): ActivityEntry => ({ kind: 'input', id: input.id, at: input.at, input })),
@@ -150,7 +153,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
     return (
       <div className="d-empty">
         <p className="d-empty-title">This work is gone</p>
-        <p>It may have been removed from the Desk. <a href="#desk/work">See all work</a></p>
+        <p>It may have been removed. <a href="#desk/work">See all work</a></p>
       </div>
     )
   }
@@ -287,7 +290,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         )}
         <dl className="d-facts">
           <dt>Asked by</dt>
-          <dd>{askedInDesk(detail) ? 'You, in the Desk' : <>{askerName(detail)}{source ? <>, in {source.name}</> : null}</>}</dd>
+          <dd>{askedInDesk(detail) ? 'You, here' : <>{askerName(detail)}{source ? <>, in {source.name}</> : null}</>}</dd>
           <dt>Allowed by</dt>
           <dd>{mandate.strength === 'explicit'
             ? (mandate.grantedBy ? 'You took it up after it was set aside' : 'They asked Virga by name')
