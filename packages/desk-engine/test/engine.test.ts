@@ -226,6 +226,13 @@ it('routes a follow-up on the same issue to its Work instead of the coordinator'
   const view = await engine.workOfThread('desk-1', 'thread-1')
   expect(view?.work.inputs.map(input => [input.kind, input.deliveredAt !== undefined])).toEqual([['signal', true], ['signal', true]])
   expect(view?.work.inputs[1]?.text).toContain('also cover docs/')
+  // bob may not ask on this Source: the Work hears that it does nothing he asks for.
+  expect(view?.work.inputs[1]?.text).toContain('may not ask the Desk for work')
+  expect(view?.work.inputs[0]?.text).not.toContain('may not ask')
+  await hook({ repo: REPO, number: 3, login: 'alice', body: 'and the README too' })
+  await settle()
+  const after = await engine.workOfThread('desk-1', 'thread-1')
+  expect(after?.work.inputs[2]?.text).not.toContain('may not ask')
 })
 
 it('resumes a completed Work for a person on its issue, on the same Mandate', async () => {

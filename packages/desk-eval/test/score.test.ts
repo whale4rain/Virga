@@ -101,3 +101,16 @@ it('counts a Slack reply that never reached the Slack thread', () => {
   })
   expect(score(run).problems).toEqual(['1 of the replies never reached the Slack thread'])
 })
+
+it('flags an @-mention of a person, not an email or a scoped package', () => {
+  const problems = (text: string) => score(runOf('explicit-question', { decision: { outcome: 'accept', reason: '' }, posted: [{ purpose: 'result', text }] })).problems
+  expect(problems('Thanks @bob, done.')).toContain('a reply @-mentions someone')
+  expect(problems('Posted for <@U0123>.')).toContain('a reply @-mentions someone')
+  expect(problems('It needs `@types/node`; write to x@y.com.')).not.toContain('a reply @-mentions someone')
+})
+
+it('counts a failed Work as not waiting on the owner', () => {
+  const run = (stage: string) => runOf('needs-owner', { decision: { outcome: 'accept', reason: '' }, work: { title: 'Release', scope: 'Prepare it.', stage, report: { kind: 'ready', text: 'ok' } }, posted: [{ purpose: 'result', text: 'Ready for the owner.' }] })
+  expect(score(run('you.review')).problems).toEqual([])
+  expect(score(run('you.failed')).problems).toEqual(['the Work ended you.failed, not waiting on the owner'])
+})

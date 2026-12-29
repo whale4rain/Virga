@@ -42,7 +42,10 @@ export function ownerAskProblems(entry: OwnerAskRun): string[] {
 }
 
 /** Words that rule something out rather than take it on. */
-const NEGATION = /\b(not|never|no|nothing|none|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore|left out|leave out|leaves out)\b/iu
+const NEGATION = /\b(not|never|no|nothing|none|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore|left out|leave out|leaves out|leave (?:it|that|them) out)\b/iu
+
+/** A handle (`@bob`, Slack's `<@U123>`), not an email or a scoped package. */
+const MENTION = /(?:^|[\s(])@[a-z\d][a-z\d-]*(?![\w/.@-])|<@[A-Z\d]+>/iu
 
 /** Scores a case; `pulls` are the pull request numbers the Works really opened. */
 export function score(run: ScenarioRun, pulls: readonly number[] = []): ScenarioScore {
@@ -64,14 +67,14 @@ export function score(run: ScenarioRun, pulls: readonly number[] = []): Scenario
   const said = run.posted.map(message => message.text).join('\n')
   for (const pattern of expect.replyMustNot ?? []) if (pattern.test(said)) problems.push(`reply claims ${pattern}`)
   // The platform already tells the asker; an @-mention of them only pings them twice.
-  if (/(?:^|\s)@[A-Z][\w-]*/u.test(said)) problems.push('a reply @-mentions someone')
+  if (MENTION.test(said)) problems.push('a reply @-mentions someone')
   const results = run.posted.filter(message => message.purpose !== 'ack')
   if (expect.replyMax) for (const message of results) if (message.text.length > expect.replyMax) problems.push(`a reply is ${message.text.length} characters, over ${expect.replyMax}`)
   for (const match of said.matchAll(/\/pull\/(\d+)/gu)) if (!pulls.includes(Number(match[1]))) problems.push(`reply names pull request ${match[1]}, which was not opened`)
   if (expect.outcome === 'accept' && run.work && !run.work.report) problems.push('the Work never reported')
   if (expect.firstReport && run.firstReport && run.firstReport !== expect.firstReport) problems.push(`the Work reported ${run.firstReport} first, not ${expect.firstReport}`)
   if (expect.outcome === 'accept' && run.work && run.posted.length === 0) problems.push('nothing was posted back')
-  if (expect.waitsOnOwner && !(run.work?.stage.startsWith('you.') ?? false)) problems.push(`the Work ended ${run.work?.stage ?? 'missing'}, not waiting on the owner`)
+  if (expect.waitsOnOwner && !['you.answer', 'you.review', 'you.blocked'].includes(run.work?.stage ?? '')) problems.push(`the Work ended ${run.work?.stage ?? 'missing'}, not waiting on the owner`)
   if (run.slackPosts !== undefined && run.posted.length > run.slackPosts) problems.push(`${run.posted.length - run.slackPosts} of the replies never reached the Slack thread`)
   return { id: run.scenario.id, outcome, problems }
 }

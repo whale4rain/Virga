@@ -449,7 +449,7 @@ class DeskThreads {
         recipients: [agentAddress(threadId)],
         placement: { kind: 'thread', threadId },
         kind: 'signal',
-        text: `[Desk: new message for your Work] Before you post anything, check it against your mandate: a small addition to your own change (a test, a note, a changelog line, a fix a review asks for) fits it; only a separate task, or one the mandate rules out, goes back with signal_hand_back, and then post nothing else, no work_ack. If it fits, go on as the brief says.\n${input.text}`,
+        text: `[Desk: new message for your Work] Before you post anything, check it against your mandate: a small addition to your own change (a test, a note, a changelog line, a fix a review asks for) from someone who may ask fits it; only a separate task, or one the mandate rules out, goes back with signal_hand_back, and then post nothing else, no work_ack. If it fits, go on as the brief says.\n${input.text}`,
       })
     }
   }
