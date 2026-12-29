@@ -205,26 +205,26 @@ A Virga server keeps its state in these places (defaults shown):
   (`workspaces/`);
 - the model settings, `~/.config/tnega/config.json`, if you made one.
 
-Back up all of them, the database first:
+The server backs all of them up once a day by itself into `VIRGA_BACKUP_DIR`
+(default `~/.tnega/backups`, left out of its own copy) and keeps the newest
+`VIRGA_BACKUP_KEEP` (default 7). One file holds the database (`pg_dump -Fc`,
+which must be installed: `pnpm virga doctor` checks), the members folder, the
+server folder with `server.env` and the rest of `~/.tnega`. Because it holds
+`TNEGA_MASTER_KEY`, keep backup files private, and copy them off the machine.
+`VIRGA_BACKUP=off` turns the daily backup off. With several servers on one
+database, one of them makes it.
 
 ```sh
-. ~/.tnega/server/server.env                          # for DATABASE_URL
-pg_dump -Fc "$DATABASE_URL" -f virga-$(date +%F).dump
-tar czf tnega-home-$(date +%F).tgz -C ~ .tnega .config/tnega   # keep it private
+pnpm virga backup                   # one now; --to <folder> for elsewhere
+pnpm virga backup check             # restores the newest into a scratch database, counts, drops it
+pnpm virga restore <file>           # into an empty database and empty folders only
+pnpm virga restore <file> --database-url postgres://… --home /srv/tnega
 ```
 
-The archive holds `server.env`: without it the dump's saved keys cannot be
-read, so keep the two together, and keep them private. A members folder
-outside `~/.tnega` goes in the archive too.
-
-To restore, stop the server, make an empty database and load the dump, unpack
-the archive in your home folder, and start:
-
-```sh
-createdb virga && pg_restore --no-owner -d virga virga-2026-12-28.dump
-tar xzf tnega-home-2026-12-28.tgz -C ~
-pnpm virga doctor && pnpm virga server start
-```
+A restore never overwrites: a database that holds tables or a folder that
+holds files is refused. Stop the server, restore, then `pnpm virga doctor &&
+pnpm virga server start`. The Desk's health says when backups fail, or when
+none was made for two days.
 
 An upgrade is `git pull && git submodule update && pnpm install && pnpm build`,
 then a restart. On start the Desk brings its tables to the version the code
@@ -232,9 +232,35 @@ expects (`desk_schema`), in one transaction, while other servers on the same
 database wait. `pnpm virga doctor` says beforehand which version the database
 is at and where it will move. A database that a newer Virga already moved on
 is refused rather than misread: run the newer Virga, or restore the backup
-taken before it. Take a backup before every upgrade.
+taken before it. Before the tables move, the server makes a backup and does
+not start if it cannot (fix that, or start once with `VIRGA_BACKUP=off`).
 
 A server stopped at any moment (even `kill -9`) loses no work: every Desk
 write is one transaction, and what it asks of Projects and platforms waits in
 the effects queue until a server has done it. After a restart, a running
 Work's thread picks up where it was, and a reply that was owed is posted.
+
+## Usage, logs and keys
+
+Every five minutes the server adds what each Desk's coordinator and Works used
+to a day-by-day count (tokens, and minutes of running turns).
+`GET /api/desk/usage?month=2026-12` shows the month, by day and by side. A
+Policy's `limits.monthlyTokens` caps a month: past it no new Work starts (a
+Work that waits says it waits for the cap), running Works finish, and the
+owner is told once. `limits.tokenPrice`, such as
+`{"perMillion": 2, "currency": "CNY"}`, adds a cost to the count; it is your
+price, not a bill.
+
+The Desk writes one line to the server's log for each thing an owner may need
+to explain later: a failed effect or reply (and its try), the model going
+away and coming back, a cap reached, a Work's end and what it needs. The same
+failure repeating is written once every ten minutes.
+
+A reply that carries a key is never posted: the Desk's saved keys, its
+Sources' webhook secrets, the server's own keys and anything shaped like a
+token (`ghp_…`, `github_pat_…`, `sk-…`, `xox…`, a private key). The Work is
+told why, and the owner gets a notice. Commands a Work runs on the server's
+own machine start without the server's environment keys (names ending in
+`KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `_PAT`, and database URLs); keys the
+person saved still reach them. `VIRGA_COMMAND_ENV=all` gives commands the
+whole environment again.
