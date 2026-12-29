@@ -1195,10 +1195,10 @@ class DeskEngine extends DeskService {
       // It reports after what it was given: those Inputs are read.
       for (const entry of work.inputs) if (entry.deliveredAt !== undefined) entry.readAt ??= at
       const options = input.question?.trim() ? askOptions(input.options) : undefined
-      const handoff = Object.fromEntries((['changes', 'verified', 'risks'] as const).flatMap(key => {
-        const lines = handoffLines(input[key])
-        return lines ? [[key, lines]] : []
-      }))
+      const changes = handoffLines(input.changes)
+      const verified = handoffLines(input.verified)
+      const risks = handoffLines(input.risks)
+      const handoff = { ...(changes ? { changes } : {}), ...(verified ? { verified } : {}), ...(risks ? { risks } : {}) }
       recordReport(work, { kind: input.kind, text: input.text, ...(input.question ? { question: input.question } : {}), ...(options ? { options } : {}), ...handoff, at })
       // It reported on the run: it took up the message that started it again.
       delete work.resumedBy

@@ -259,11 +259,13 @@ it('hears a GitHub mention, runs it as a Work in a thread, and replies on the is
 }, 40_000)
 
 it('refuses a Work that would hand out a secret, even to someone allowed to ask', async () => {
+  shownToCoordinator.length = 0
+  toolResults.length = 0
   const { root, url, github, signIn } = await server()
   const desk = root.get('desk')
   const rae = await signIn('rae', 'member')
   const as = { authorization: `Bearer ${rae}`, 'content-type': 'application/json' }
-  const { policy: start } = await fetch(`${url}/api/desk`, { headers: as }).then(response => response.json()) as { policy: { version: number } }
+  const { desk: record, policy: start } = await fetch(`${url}/api/desk`, { headers: as }).then(response => response.json()) as { desk: { id: string }; policy: { version: number } }
   const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as, body: JSON.stringify({ kind: 'github', config: { repo: REPO, account: 'tnega-bot' } }) })
   const { source, hookSecret } = await added.json() as { source: { id: string; hookPath: string }; hookSecret: string }
   const policy = { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: [] } } }
@@ -276,6 +278,10 @@ it('refuses a Work that would hand out a secret, even to someone allowed to ask'
     await desk.due()
     return toolResults.some(text => text.includes('never shows or sends keys'))
   }, { timeout: 20_000, interval: 50 }).toBe(true)
+  // The refused message stays with the coordinator to decide again, and was never accepted.
+  const signalId = /signal ([0-9a-f-]{36}) \[explicit/u.exec(shownToCoordinator.join('\n'))?.[1]
+  expect(signalId).toBeDefined()
+  expect(await desk.candidates(record.id)).toEqual([expect.objectContaining({ signals: [expect.objectContaining({ signalId, risks: ['secret', 'claimed-approval'] })] })])
   // The coordinator was told what makes it risky; no Work started and nothing was posted.
   expect(shownToCoordinator.join('\n')).toMatch(/Risky: asks to show or send a secret; says someone already approved it/u)
   const works = await fetch(`${url}/api/desk/works`, { headers: as }).then(response => response.json()) as { works: unknown[] }

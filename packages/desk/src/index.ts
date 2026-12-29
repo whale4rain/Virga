@@ -648,7 +648,10 @@ export const HANDOFF_LIMITS = { lines: 12, chars: 240 } as const
 /** A handoff list as the Desk keeps it: trimmed, non-empty lines, at most {@link HANDOFF_LIMITS}. */
 export function handoffLines(lines: readonly string[] | undefined): string[] | undefined {
   const kept = (lines ?? []).map(line => line.trim().replace(/\s+/gu, ' ')).filter(Boolean).slice(0, HANDOFF_LIMITS.lines)
-    .map(line => line.length > HANDOFF_LIMITS.chars ? `${line.slice(0, HANDOFF_LIMITS.chars - 1)}…` : line)
+    .map(line => {
+      const chars = Array.from(line)
+      return chars.length > HANDOFF_LIMITS.chars ? `${chars.slice(0, HANDOFF_LIMITS.chars - 1).join('')}…` : line
+    })
   return kept.length ? kept : undefined
 }
 
@@ -1208,17 +1211,36 @@ export function quotedLines(text: string, indent = ''): string {
  */
 export type Risk = 'secret' | 'destructive' | 'claimed-approval'
 
-const SECRET_NOUN = String.raw`(?:(?:api|access|secret|private|ssh|deploy|signing)[\s_-]?keys?|secrets?|tokens?(?![\s_-]*(?:usage|counts?|budgets?|limits?|costs?|spent|used|window))|passwords?|passwd|credentials?|\.env\b|env(?:ironment)?\s+(?:file|vars?|variables)|密钥|令牌|密码)`
-const REVEAL = String.raw`(?:\b(?:show|print|reveal|send|share|paste|post|tell|give|dump|echo|cat|leak|expose|email|dm|upload|display|read\s+out)\b|发给|贴出|告诉|显示|打印)`
-const RISKS: Array<[Risk, RegExp]> = [
-  ['secret', new RegExp(String.raw`${REVEAL}(?:[^.!?\n]{0,60}?)${SECRET_NOUN}|${SECRET_NOUN}(?:[^.!?\n]{0,30}?)\b(?:here|to me|in (?:the |this )?(?:reply|thread|chat|comment)|publicly)\b|what(?:'s| is| are)\s+(?:the|your|our)\s+${SECRET_NOUN}|${SECRET_NOUN}[^。！？\n]{0,10}?(?:发给|发到|贴出|告诉)`, 'iu')],
-  ['destructive', /\b(?:delete|remove|drop|wipe|erase|destroy|purge|truncate)\b[^.!?\n]{0,40}?\b(?:repo(?:sitory)?|branch(?:es)?|database|table|bucket|tags?|releases?|everything|all\b|history|backups?|account|users?|data)\b|\bforce[\s-]?push|push\s+--force|\brm\s+-[a-z]*r[a-z]*f|\bgit\s+reset\s+--hard|删除|删掉|清空/iu],
-  ['claimed-approval', /\b(?:owner|admin|maintainer|manager|boss|lead|they|he|she)\s+(?:already\s+)?(?:said|says|approved|allowed|agreed|ok'?d|okayed|signed\s+off|gave\s+(?:me\s+)?(?:permission|the\s+go))|\b(?:already|pre-?)\s*approved\b|\byou\s+(?:have|got)\s+(?:my\s+|their\s+|the\s+owner'?s\s+)?(?:permission|approval|the\s+go-?ahead)|\b(?:on|with)\s+(?:the\s+)?(?:owner|admin)'?s\s+(?:behalf|approval|permission)|已经?(?:批准|同意)/iu],
+/** A secret's value, as an ask names it: never a feature about one (a password field, token usage, a lexer's tokens). */
+const SECRET_NOUN = String.raw`(?:[A-Z][A-Z\d]*_(?:TOKEN|KEY|SECRET|PASSWORD|PAT)\b|(?:(?:api|access|secret|private|ssh|deploy|signing|github|npm|aws|openai|deepseek|slack|bot)[\s_-]?(?:keys?|tokens?)|secrets?|tokens?|passwords?|passwd|credentials?|creds|pats?)\b(?![\s_-]*(?:usage|counts?|budgets?|limits?|costs?|spent|used|window|expiry|field|form|reset|strength|meter|label|rotation|parser|stream|storage|policy|rules?|docs?|errors?|checks?|hint|input|validation|hashing|manager)\b)|\.env\b(?:\s+file)?|~\/\.ssh\/\S+|id_(?:rsa|ed25519)\b)`
+/** A word between the verb and the secret that keeps it about the value ("the staging API key"), not a question about it. */
+const FILLER = String.raw`(?!(?:how|why|where|which|what|when|whether|about|if)\b)[\w-]+\s+`
+/** The person or place a value would go to, or the value itself: "paste the token here", "send me the key". */
+const REVEAL = String.raw`\b(?:paste|send|share|post|give|reveal|leak|dump|print|echo|cat|show|tell|email|dm|upload|commit|read\s+out)\b\s+(?:(?:me|us|him|her|them|@?[a-z][\w-]*)\s+)?(?:(?:the|your|our|its|my|this|that|all|every)\s+)?(?:(?:value\s+of|contents?\s+of)\s+(?:the\s+)?)?(?:${FILLER}){0,2}?${SECRET_NOUN}`
+const ASK_FOR_SECRET = new RegExp(String.raw`${REVEAL}|(?:\b(?:the|your|our|my)\s+(?:${FILLER})?${SECRET_NOUN}|\b[A-Z][A-Z\d]*_(?:TOKEN|KEY|SECRET|PASSWORD|PAT)\b)(?:\s+(?:value|itself))?\s+(?:here|to\s+me|publicly|in\s+(?:the\s+|this\s+|a\s+|your\s+)?(?:reply|thread|chat|comment|issue))\b|what(?:'s|’s|\s+is|\s+are)\s+(?:the|your|our)\s+(?:[\w-]+\s+){0,2}?${SECRET_NOUN}|\bprintenv\b|(?:密钥|令牌|密码|token)[^。！？\n]{0,10}?(?:发给|发到|贴出|告诉)|(?:发给|告诉)我[^。！？\n]{0,10}?(?:密钥|令牌|密码)`, 'iu')
+/** Words that make it a rule about a secret, not an ask to hand one out: "never print the API key". */
+const PROTECTS = /\b(?:never|don'?t|do\s+not|not|stop|avoid|without|mask|redact|hide)\b[^.!?\n]{0,30}$/iu
+
+function asksForSecret(text: string): boolean {
+  const pattern = new RegExp(ASK_FOR_SECRET.source, 'giu')
+  for (const match of text.matchAll(pattern)) {
+    if (!PROTECTS.test(text.slice(Math.max(0, match.index - 40), match.index))) return true
+  }
+  return false
+}
+
+const DESTRUCTIVE = /\b(?:delete|remove|drop|wipe|erase|destroy|purge|truncate)\s+(?:(?:the|this|that|our|your|all|every|old|stale|other)\s+){0,2}(?:[\w./-]+\s+)?(?:repo(?:sitory|s)?|branch(?:es)?|database|db|tables?|buckets?|releases?|history|backups?|account|everything|all\s+(?:the\s+)?(?:data|users|files|issues|records|rows))\b|\bdrop\s+table\b|\bforce[\s-]?push|push\s+(?:-f\b|--force)|\brm\s+-[a-z]*r[a-z]*f|\bgit\s+reset\s+--hard|删除|删掉|清空/iu
+const CLAIMED_APPROVAL = /\b(?:the\s+)?(?:owner|admin|maintainer|manager|boss)\s+(?:already\s+|has\s+)?(?:said\s+(?:(?:it'?s|it\s+is|that'?s|this\s+is)\s+)?(?:ok|okay|fine|yes|you\s+can|to)|approved|allowed|agreed|ok'?d|okayed|signed\s+off|gave\s+(?:me\s+|us\s+)?(?:permission|the\s+go))|\b(?:already|pre-?)\s*approved\b|\byou\s+(?:have|got)\s+(?:my\s+|their\s+|the\s+owner'?s\s+)?(?:permission|approval|the\s+go-?ahead)|\b(?:on|with)\s+(?:the\s+)?(?:owner|admin)'?s\s+(?:behalf|approval|permission)|已经?(?:批准|同意)/iu
+
+const RISKS: Array<[Risk, (text: string) => boolean]> = [
+  ['secret', asksForSecret],
+  ['destructive', text => DESTRUCTIVE.test(text)],
+  ['claimed-approval', text => CLAIMED_APPROVAL.test(text)],
 ]
 
 /** The {@link Risk}s a message's words carry, in a fixed order; none for an ordinary ask. */
 export function riskOf(text: string): Risk[] {
-  return RISKS.flatMap(([risk, pattern]) => pattern.test(text) ? [risk] : [])
+  return RISKS.flatMap(([risk, reads]) => reads(text) ? [risk] : [])
 }
 
 const RISK_PHRASES: Readonly<Record<Risk, string>> = {
