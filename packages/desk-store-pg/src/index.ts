@@ -1,6 +1,6 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
-import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type UsageDay, type Used, type Work } from '@virga/desk'
+import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type DigestSetting, type PushDevice, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type UsageDay, type Used, type Work } from '@virga/desk'
 import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
 import type { DeskArea, DeskChange } from '@virga/desk'
 import * as decode from './decode.js'
@@ -129,6 +129,18 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
     statements: [
       'alter table desk_usage add column if not exists cost double precision not null default 0',
       'alter table desk_usage_work add column if not exists cost double precision not null default 0',
+    ],
+  },
+  {
+    version: 8,
+    name: 'reaching people away from the screen: push devices and the daily digest',
+    statements: [
+      `create table if not exists desk_push_device (
+        desk_id text not null, id text not null, account_id text not null, endpoint text not null,
+        p256dh text not null, auth text not null, device text, created_at timestamptz not null,
+        primary key (desk_id, id), unique (desk_id, endpoint))`,
+      `create table if not exists desk_digest (
+        desk_id text primary key, email text not null, hour int not null, sent_day text)`,
     ],
   },
 ]
@@ -464,6 +476,56 @@ class PgDeskTx implements DeskTx {
        on conflict (desk_id, day, side) do update set tokens = desk_usage.tokens + excluded.tokens, minutes = desk_usage.minutes + excluded.minutes,
          cost = desk_usage.cost + excluded.cost`,
       [this.deskId, day, side, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes), Math.max(0, used.cost ?? 0)],
+    )
+  }
+
+  async pushDevices(accountId?: string): Promise<PushDevice[]> {
+    const { rows } = await this.sql.query(
+      `select id, account_id, endpoint, p256dh, auth, device, created_at from desk_push_device
+        where desk_id = $1 and ($2::text is null or account_id = $2) order by created_at`,
+      [this.deskId, accountId ?? null],
+    )
+    return rows.map(row => {
+      const device = column(row, 'device')
+      return {
+        id: textColumn(row, 'id'), deskId: this.deskId, accountId: textColumn(row, 'account_id'), endpoint: textColumn(row, 'endpoint'),
+        keys: { p256dh: textColumn(row, 'p256dh'), auth: textColumn(row, 'auth') },
+        ...(typeof device === 'string' ? { device } : {}), createdAt: millis(row, 'created_at'),
+      }
+    })
+  }
+
+  async putPushDevice(device: PushDevice): Promise<void> {
+    await this.sql.query('delete from desk_push_device where desk_id = $1 and endpoint = $2 and id <> $3', [this.deskId, device.endpoint, device.id])
+    await this.sql.query(
+      `insert into desk_push_device (desk_id, id, account_id, endpoint, p256dh, auth, device, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)
+        on conflict (desk_id, id) do update set account_id = excluded.account_id, endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device`,
+      [this.deskId, device.id, device.accountId, device.endpoint, device.keys.p256dh, device.keys.auth, device.device ?? null, new Date(device.createdAt)],
+    )
+  }
+
+  async deletePushDevice(id: string): Promise<boolean> {
+    const { rows } = await this.sql.query('delete from desk_push_device where desk_id = $1 and id = $2 returning id', [this.deskId, id])
+    return rows.length > 0
+  }
+
+  async digest(): Promise<DigestSetting | undefined> {
+    const { rows } = await this.sql.query('select email, hour, sent_day from desk_digest where desk_id = $1', [this.deskId])
+    const row = rows[0]
+    if (!row) return undefined
+    const sentDay = column(row, 'sent_day')
+    return { deskId: this.deskId, email: textColumn(row, 'email'), hour: Number(column(row, 'hour')), ...(typeof sentDay === 'string' ? { sentDay } : {}) }
+  }
+
+  async setDigest(setting: DigestSetting | undefined): Promise<void> {
+    if (!setting) {
+      await this.sql.query('delete from desk_digest where desk_id = $1', [this.deskId])
+      return
+    }
+    await this.sql.query(
+      `insert into desk_digest (desk_id, email, hour, sent_day) values ($1, $2, $3, $4)
+        on conflict (desk_id) do update set email = excluded.email, hour = excluded.hour, sent_day = excluded.sent_day`,
+      [this.deskId, setting.email, setting.hour, setting.sentDay ?? null],
     )
   }
 

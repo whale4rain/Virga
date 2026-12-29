@@ -1,0 +1,24 @@
+{
+  "name": "@virga/desk-digest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/effects": "workspace:*",
+    "@tnega/web-kit": "workspace:*",
+    "@virga/desk": "workspace:*",
+    "@virga/desk-push": "workspace:*",
+    "@virga/desk-store": "workspace:*",
+    "nodemailer": "^11.4.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/effects-pg": "workspace:*",
+    "@types/nodemailer": "^8.0.2",
+    "@virga/desk-store-pg": "workspace:*"
+  }
+}

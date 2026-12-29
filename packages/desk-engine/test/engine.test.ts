@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { deskEngine } from '../src/index.js'
 import { commentWebhook, eventWebhook, mockGithub } from './mock-github.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_usage_work', 'desk_revision', 'desk_schema', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_usage_work', 'desk_push_device', 'desk_digest', 'desk_revision', 'desk_schema', 'effect', 'schedule']
 const REPO = 'acme/widgets'
 
 let db: PGlite
@@ -76,7 +76,7 @@ async function desk() {
     await ctx.plugin(sources),
     await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
     await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', fetch: slackFetch, now: () => clock }),
-    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, log: (entry: DeskLog) => { logged.push(entry) }, coordinatorError: async () => failedTurn(), probeModel: async () => { probes += 1; return probeAnswer } }),
+    await ctx.plugin(deskEngine, { passMs: 0, pushes: true, now: () => clock, log: (entry: DeskLog) => { logged.push(entry) }, coordinatorError: async () => failedTurn(), probeModel: async () => { probes += 1; return probeAnswer } }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
   const engine: DeskService = ctx.get('desk')
@@ -84,7 +84,7 @@ async function desk() {
   const asked: Effect[] = []
   // The executor adapter's part: a launch puts the Work on thread `thread-<n>`.
   let threads = 0
-  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.usage, DESK_EFFECTS.resume]) {
+  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.usage, DESK_EFFECTS.resume, DESK_EFFECTS.push]) {
     effects.handle(kind, async effect => {
       asked.push(effect)
       const { deskId, workId, assignmentId, assessmentId } = effect.payload
@@ -1284,6 +1284,8 @@ it('posts one result per message from outside, and tells the owner when a Work n
   await engine.report('desk-1', 'thread-1', { kind: 'blocked', text: 'The push was refused.' })
   await settle()
   expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text)).toContain('A Work is stuck. Open it to see what it needs from you.')
+  // And the same once to people's devices, opening that Work.
+  expect(ofKind(asked, DESK_EFFECTS.push).map(effect => effect.payload)).toEqual([{ deskId: 'desk-1', workId: expect.any(String), title: 'Fix typo', body: 'It is stuck.' }])
 })
 
 it('waits out a model that refuses for lack of credit, tells the owner once, and carries on when it answers', async () => {

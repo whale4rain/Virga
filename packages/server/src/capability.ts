@@ -6,6 +6,8 @@ import type { Context, Plugin } from '@tnega/core'
 import { deskRole, formatDeskLog, type DeskLog, type DeskRecord, type ModelPrice, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
+import { deskPush, makeVapidKeys, type VapidKeys } from '@virga/desk-push'
+import { deskDigest, type MailSender } from '@virga/desk-digest'
 import { sourceCalendar } from '@virga/source-calendar'
 import { sourceFeishu } from '@virga/source-feishu'
 import { sourceGithub } from '@virga/source-github'
@@ -87,6 +89,10 @@ export interface DeskCapabilitySpec {
   /** The model provider's balance, when it tells one; and below how much to warn. */
   balance?: () => Promise<ModelBalance | undefined>
   balanceWarn?: number
+  /** Who pushes come from, for the push services (`VIRGA_PUSH_SUBJECT`): `mailto:` or https. */
+  pushSubject?: string
+  /** Sends the daily digest's mail (`VIRGA_SMTP_URL`); absent, the digest cannot be turned on. */
+  mail?: MailSender
   /** The model's own price, when known (DeepSeek's API): usage then carries its cost. */
   modelPrice?: ModelPrice
   /** Where the Desk's log lines go; default: the server's stdout and stderr. */
@@ -185,6 +191,7 @@ export const deskCapability: Plugin = {
     await ctx.plugin(deskEngine, {
       log,
       ...(spec.modelPrice ? { modelCurrency: spec.modelPrice.currency } : {}),
+      pushes: Boolean(spec.secret && spec.rememberSecret),
       // Never posted outside: the Desk's saved keys, and the server's own from its environment.
       secrets: async (record: DeskRecord, sources: readonly SourceRecord[]) => {
         const names = new Set<string>([GITHUB_TOKEN_SECRET])
@@ -229,22 +236,23 @@ export const deskCapability: Plugin = {
       }
       return await pending
     }
+    const deskFor = async (req: IncomingMessage): Promise<{ deskId: string; accountId: string; role: DeskRole } | undefined> => {
+      const owner = spec.owner(req)
+      if (!owner) return undefined
+      // A Desk shared with this account, when the request names one.
+      const asked = req.headers['x-virga-desk']
+      const wanted = typeof asked === 'string' ? asked.trim() : ''
+      if (wanted) {
+        const shared = await ctx.get('desk').desk(wanted)
+        const role = shared ? deskRole(shared, owner.accountId) : undefined
+        if (shared && role) return { deskId: shared.id, accountId: owner.accountId, role }
+        throw new HttpError(404, 'no such Desk for this account')
+      }
+      return { deskId: await ownDesk(owner.accountId, owner.workspace), accountId: owner.accountId, role: 'owner' as const }
+    }
     await ctx.plugin(deskRoutes, {
       available: (req: IncomingMessage) => spec.owner(req) !== undefined,
-      deskFor: async (req: IncomingMessage) => {
-        const owner = spec.owner(req)
-        if (!owner) return undefined
-        // A Desk shared with this account, when the request names one.
-        const asked = req.headers['x-virga-desk']
-        const wanted = typeof asked === 'string' ? asked.trim() : ''
-        if (wanted) {
-          const shared = await ctx.get('desk').desk(wanted)
-          const role = shared ? deskRole(shared, owner.accountId) : undefined
-          if (shared && role) return { deskId: shared.id, accountId: owner.accountId, role }
-          throw new HttpError(404, 'no such Desk for this account')
-        }
-        return { deskId: await ownDesk(owner.accountId, owner.workspace), accountId: owner.accountId, role: 'owner' as const }
-      },
+      deskFor,
       desksFor: async (req: IncomingMessage) => {
         const owner = spec.owner(req)
         if (!owner) return []
@@ -273,6 +281,7 @@ export const deskCapability: Plugin = {
           ...(spec.backups ? { backups: spec.backups } : {}),
           ...(spec.balance ? { balance: spec.balance } : {}),
           ...(spec.balanceWarn !== undefined ? { balanceWarn: spec.balanceWarn } : {}),
+          away: { push: Boolean(spec.secret && spec.rememberSecret), mail: spec.mail !== undefined },
         })
         healthCache.set(deskId, { at: Date.now(), checks })
         void checks.catch(() => healthCache.delete(deskId))
@@ -280,8 +289,61 @@ export const deskCapability: Plugin = {
       },
       ...(spec.rememberSecret && spec.forgetSecret && spec.secret ? { keys: deskKeys(ctx, deskId => healthCache.delete(deskId), spec.secret, spec.rememberSecret, spec.forgetSecret) } : {}),
     })
+    // Away from the screen: pushes to people's devices, and the owner's daily mail.
+    const secret = spec.secret
+    const remember = spec.rememberSecret
+    if (secret && remember) {
+      await ctx.plugin(deskPush, {
+        deskFor,
+        vapid: async (deskId: string) => {
+          const record = await ctx.get('desk').desk(deskId)
+          if (!record) throw new Error(`no Desk ${deskId}`)
+          return await vapidKeys(record.workspace, secret, remember)
+        },
+        subject: spec.pushSubject ?? (spec.publicUrl?.startsWith('https://') ? spec.publicUrl : 'mailto:virga@localhost.invalid'),
+        log,
+      })
+    }
+    const base = spec.publicUrl?.replace(/\/+$/u, '')
+    await ctx.plugin(deskDigest, {
+      deskFor,
+      ...(spec.mail ? { send: spec.mail } : {}),
+      ...(base ? { screenUrl: `${base}/virga/` } : {}),
+      log,
+    })
   },
 }
+
+/** A Desk's VAPID keys, made once and kept sealed in its folder's remembered secrets. */
+const vapidMade = new Map<string, Promise<VapidKeys>>()
+async function vapidKeys(
+  workspace: string,
+  secret: (workspace: string, name: string) => Promise<string | undefined>,
+  remember: (workspace: string, name: string, value: string) => Promise<void>,
+): Promise<VapidKeys> {
+  const saved = await secret(workspace, VAPID_SECRET)
+  if (saved) {
+    const parsed: unknown = JSON.parse(saved)
+    const publicKey: unknown = typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'publicKey') : undefined
+    const privateKey: unknown = typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'privateKey') : undefined
+    if (typeof publicKey === 'string' && typeof privateKey === 'string') return { publicKey, privateKey }
+  }
+  // Two first uses at once make one pair.
+  let making = vapidMade.get(workspace)
+  if (!making) {
+    making = (async () => {
+      const keys = makeVapidKeys()
+      await remember(workspace, VAPID_SECRET, JSON.stringify(keys))
+      return keys
+    })()
+    vapidMade.set(workspace, making)
+    void making.finally(() => vapidMade.delete(workspace)).catch(() => undefined)
+  }
+  return await making
+}
+
+/** Where a Desk's push keys are kept, among its folder's secrets. */
+export const VAPID_SECRET = 'VIRGA_PUSH_VAPID'
 
 /** The keys `GET`/`PUT`/`DELETE /api/desk/keys` show and keep, in the Desk's folder, for the kinds this server has. */
 function deskKeys(

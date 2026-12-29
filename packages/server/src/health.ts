@@ -54,7 +54,21 @@ export interface DeskHealthInput {
   /** What is left on the model provider's account, if it says; and below how much to warn. */
   balance?(): Promise<ModelBalance | undefined>
   balanceWarn?: number
+  /** How the Desk reaches people away from its screen: pushes to devices, the daily mail; absent, nothing is said. */
+  away?: { push: boolean; mail: boolean }
   now?(): number
+}
+
+/** The health line for reaching the owner away from the screen. */
+export function awayCheck(away: { push: boolean; mail: boolean }): DeskCheck {
+  if (!away.push && !away.mail) {
+    return {
+      id: 'away', ok: false, title: 'Virga can tell you things only while this screen is open',
+      fix: 'Whoever runs this server: set VIRGA_SMTP_URL and VIRGA_MAIL_FROM for a daily mail, and keep the Desk\'s keys saved so phones can get pushes.',
+    }
+  }
+  const ways = [away.push ? 'pushes to the devices you turn them on for' : undefined, away.mail ? 'a daily mail, if you set one in Rules' : undefined].filter(way => way !== undefined)
+  return { id: 'away', ok: true, title: 'Virga can reach you away from this screen', detail: ways.join('; ') }
 }
 
 /** The health line for the model provider's balance: warned while there is still some left. */
@@ -174,6 +188,7 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
   const backups = await input.backups?.().catch(() => undefined)
   const backup = backups ? backupCheck(backups, input.now?.() ?? Date.now()) : undefined
   if (backup) checks.push(backup)
+  if (input.away) checks.push(awayCheck(input.away))
 
   if (input.commands) {
     const commands = await input.commands()

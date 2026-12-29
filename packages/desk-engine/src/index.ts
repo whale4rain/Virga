@@ -121,6 +121,8 @@ export interface DeskEngineConfig {
   coordinatorError?: (deskId: string) => Promise<CoordinatorFailure | undefined>
   /** One cheap request to the model: `undefined` when it answers. Asked while an outage lasts. */
   probeModel?: () => Promise<string | undefined>
+  /** Whether a Work that needs its people also goes to their devices ({@link DESK_EFFECTS.push}). */
+  pushes?: boolean
   /** The currency of the model's own prices, when readings carry a cost (default USD). */
   modelCurrency?: string
   /** How often the model is asked while it refuses; default 5 minutes. */
@@ -229,6 +231,7 @@ class DeskEngine extends DeskService {
   private readonly store: DeskStore
   private readonly sourceKinds: SourcesService
   private readonly modelCurrency: string
+  private readonly pushes: boolean
   private readonly statusCache = new Map<string, { at: number; status: TopicStatus }>()
   private pullsReadAt = 0
   private readonly effects: EffectService
@@ -254,6 +257,7 @@ class DeskEngine extends DeskService {
     this.store = ctx.get('deskStore')
     this.sourceKinds = ctx.get('sources')
     this.modelCurrency = config.modelCurrency ?? 'USD'
+    this.pushes = config.pushes === true
     this.effects = ctx.get('effects')
     this.now = config.now ?? Date.now
     this.capabilitiesOf = config.capabilities ?? (async () => ({}))
@@ -1362,6 +1366,10 @@ class DeskEngine extends DeskService {
     this.log({ level: 'info', deskId: tx.deskId, workId: work.id, text: `a Work ${what}; it waits for the owner` })
     const at = work.latestReport?.at ?? this.now()
     await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `needs:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, text: `A Work ${what}. Open it to see what it needs from you.` } })
+    // And on their devices, away from the screen, when the server sends pushes.
+    if (this.pushes) {
+      await tx.enqueue({ kind: DESK_EFFECTS.push, key: deskEffectKey(tx.deskId, 'push', `needs:${work.id}:${at}`), payload: { deskId: tx.deskId, workId: work.id, title: work.title, body: `It ${what}.` } })
+    }
   }
 
   async follow(deskId: string, threadId: string, input: FollowInput): Promise<Follow> {

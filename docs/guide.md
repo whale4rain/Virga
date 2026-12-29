@@ -280,3 +280,22 @@ server's own machine start without the server's environment keys (names ending i
 `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `_PAT`, and database URLs); keys the
 person saved still reach a Work's commands. `VIRGA_COMMAND_ENV=all` gives
 both the whole environment again.
+
+## Away from the screen
+
+Each person can turn on pushes in the Desk screen on a phone or a computer
+(the browser asks first; up to ten devices each). When a Work needs someone,
+because it asks a question, waits for Go or is stuck, every device of the
+Desk's people gets one push that opens that Work. Devices that the browser
+has dropped are forgotten the next time a push goes out. The keys that sign
+pushes (VAPID) are made once per Desk and kept with its saved keys.
+`VIRGA_PUSH_SUBJECT` (a `mailto:` or `https:` address) is the contact sent
+with them; the default is the server's public URL.
+
+The owner can also get one mail a day, at an hour they pick in Rules (UTC).
+It lists what needs them, what finished in the last day, what waits to start
+and what is running, with a link to each Work. It needs the server to send
+mail: set `VIRGA_SMTP_URL` (such as `smtps://user:pass@smtp.example.com:465`)
+and `VIRGA_MAIL_FROM` in server.env. A mail that fails is tried again the
+next hour; a day with nothing to say sends nothing. The Desk's health says
+whether it can reach anyone away from the screen.

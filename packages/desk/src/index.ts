@@ -512,6 +512,33 @@ export interface WorkUsage {
   cost?: { amount: number; currency: string }
 }
 
+/** One device a person on a Desk takes Web Push notices on (a browser's PushSubscription). */
+export interface PushDevice {
+  id: string
+  deskId: string
+  accountId: string
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+  device?: string
+  createdAt: number
+}
+
+/** Where and when a Desk's daily digest goes: an address, an hour (UTC), and the last day it went. */
+export interface DigestSetting {
+  deskId: string
+  email: string
+  hour: number
+  sentDay?: string
+}
+
+/** What a push says: shown as a notification, opening `url`; one `tag` replaces the last of its kind. */
+export interface PushMessage {
+  title: string
+  body: string
+  url: string
+  tag: string
+}
+
 /** How many Works a month's usage lists. */
 export const USAGE_TOP_WORKS = 10
 
@@ -1074,6 +1101,8 @@ export const DESK_EFFECTS = {
   halt: 'desk.halt',
   /** Tell the Desk's owner something in the Desk's own conversation, once. Payload: `deskId`, `text`. */
   notify: 'desk.notify',
+  /** Tell the Desk's people on their devices (Web Push) that a Work needs them. Payload: `deskId`, `workId`, `title`, `body`. */
+  push: 'desk.push',
 } as const
 
 /** A Signal whose Gate answer a changed Policy would change. */
