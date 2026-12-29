@@ -1315,3 +1315,17 @@ it('asks the model now and then while it refuses, and ends the outage when it an
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
   expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
 })
+
+it('refuses a Work\'s reply that describes the server, so it says it again, and posts nothing', async () => {
+  const { engine, accepted, settle, github } = await desk()
+  const workId = await accepted(91, '@tnega-bot add a test', 'Add a test')
+  const before = github.comments.length
+  await expect(engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'no shell', reply: 'I can\'t: no sandbox backend is usable on this host.' })).rejects.toThrow(/not posted/)
+  await expect(engine.ack('desk-1', 'thread-1', 'Looking: spawnSync bwrap ENOENT')).rejects.toThrow(/not posted/)
+  await settle()
+  expect(github.comments).toHaveLength(before)
+  expect((await engine.work('desk-1', workId))?.work.ended).toBeUndefined()
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'done', reply: 'Added the test.' })
+  await settle()
+  expect(github.comments.length).toBeGreaterThan(before)
+})
