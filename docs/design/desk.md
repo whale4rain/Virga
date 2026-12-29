@@ -277,3 +277,17 @@ round dot, never a filled status pill.
 
 `pnpm --filter @virga/web preview:fixtures` runs the screen on made-up data (`fixtures/`), no
 server needed; `node apps/web/scripts/shots.mjs` takes the screenshots used in PRs.
+
+## Away from the screen
+
+When the Desk is not in front of you, it still says what needs you, in the browser's own places:
+
+- The tab's title starts with the count of what needs you, "(2) Virga", the same count as Work
+  in the title bar. The tab's icon is the cloud with a rust bead while that count is above zero,
+  coloured from the current theme's tokens.
+- Notifications are opt-in, per browser (How I work, "Notifications"). The browser asks only when
+  you choose them. Once on, a Work that newly needs you while the tab is hidden shows one
+  notification (at most three at once), titled with the Work and its line, and pressing it opens
+  that Work. Nothing is told for what was already waiting when the page loaded.
+- The Desk installs as an app (a manifest and a service worker that caches nothing: the Desk is
+  live data). On a phone, add it to the home screen and it opens straight to the conversation.
