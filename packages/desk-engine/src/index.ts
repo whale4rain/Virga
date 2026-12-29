@@ -25,6 +25,9 @@ import {
   ruleSubject,
   type Decision,
   type DeskCapabilities,
+  type ModelOutage,
+  MODEL_PROBLEM_TEXT,
+  modelProblem,
   type DeskChange,
   type DeskRecord,
   type DeskMember,
@@ -99,6 +102,8 @@ export interface DeskEngineConfig {
   now?: () => number
   /** Whether Works' threads can run commands here; the composition layer knows. */
   capabilities?: () => Promise<DeskCapabilities>
+  /** The error of the Desk coordinator's last turn, if it failed: an expired Assessment checks it. */
+  coordinatorError?: (deskId: string) => Promise<string | undefined>
 }
 
 const ASSESSMENT_TIMEOUT_MS = 10 * 60_000
@@ -173,6 +178,7 @@ class DeskEngine extends DeskService {
   private closed = false
 
   private readonly capabilitiesOf: () => Promise<DeskCapabilities>
+  private readonly coordinatorError: (deskId: string) => Promise<string | undefined>
   constructor(ctx: Context, config: DeskEngineConfig) {
     super(ctx)
     this.store = ctx.get('deskStore')
@@ -180,6 +186,7 @@ class DeskEngine extends DeskService {
     this.effects = ctx.get('effects')
     this.now = config.now ?? Date.now
     this.capabilitiesOf = config.capabilities ?? (async () => ({}))
+    this.coordinatorError = config.coordinatorError ?? (async () => undefined)
     this.timeoutMs = config.assessmentTimeoutMs ?? ASSESSMENT_TIMEOUT_MS
     this.maxExpiries = config.maxExpiries ?? MAX_EXPIRIES
   }
@@ -628,6 +635,9 @@ class DeskEngine extends DeskService {
     const results = await this.store.atomic(deskId, async tx => {
       const policy = await tx.policy()
       if (!policy) throw new DeskError(`Desk ${deskId} not found`, 'DESK_NOT_FOUND')
+      // The coordinator decided: its model answers.
+      const record = await tx.desk()
+      if (record?.modelOutage) await this.endOutage(tx, record)
       const out: RouteResult[] = []
       for (const decision of decisions) {
         try {
@@ -702,6 +712,37 @@ class DeskEngine extends DeskService {
     if (assessment.signalIds.length === 0) delete topic.assessment
     await tx.putTopic(topic)
     return { signalId: signal.id, ok: true, decisionId: decision.id, ...(workId ? { workId } : {}) }
+  }
+
+  async modelOutage(deskId: string, outage: ModelOutage | undefined): Promise<void> {
+    await this.store.atomic(deskId, async tx => {
+      const desk = await this.requireDesk(tx)
+      if (outage) await this.startOutage(tx, desk, outage)
+      else await this.endOutage(tx, desk)
+    })
+    this.kick()
+  }
+
+  private async startOutage(tx: DeskTx, desk: DeskRecord, outage: ModelOutage): Promise<void> {
+    if (desk.modelOutage?.problem === outage.problem) return
+    desk.modelOutage = outage
+    await tx.putDesk(desk)
+    const { title, fix } = MODEL_PROBLEM_TEXT[outage.problem]
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:${outage.problem}:${outage.since}`), payload: { deskId: tx.deskId, text: `${title}. ${fix} Requests wait meanwhile, and nothing is posted outside.` } })
+  }
+
+  /** The model answers again: Works whose thread stopped on it are told to carry on. */
+  private async endOutage(tx: DeskTx, desk: DeskRecord): Promise<void> {
+    const outage = desk.modelOutage
+    if (!outage) return
+    delete desk.modelOutage
+    await tx.putDesk(desk)
+    for (const work of await tx.works({ open: true })) {
+      const latest = (await tx.assignmentsOf(work.id)).at(-1)
+      if (latest?.status !== 'running') continue
+      await this.addInput(tx, work, { kind: 'notice', text: 'The model answers again after it refused for a while. Carry on with this Work where you stopped.' })
+    }
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:back:${outage.since}`), payload: { deskId: tx.deskId, text: 'Virga\'s model answers again: waiting requests and Work go on.' } })
   }
 
   async capabilities(): Promise<DeskCapabilities> {
@@ -1681,10 +1722,22 @@ class DeskEngine extends DeskService {
   private async assess(tx: DeskTx): Promise<void> {
     await this.fillSlots(tx)
     const now = this.now()
+    // Asked once a pass, only when an Assessment ran out: did the model refuse the coordinator?
+    let refused: boolean | undefined
+    const modelRefuses = async (): Promise<boolean> => {
+      if (refused !== undefined) return refused
+      const desk = await tx.desk()
+      const error = await this.coordinatorError(tx.deskId).catch(() => undefined)
+      const problem = modelProblem(error)
+      if (desk && problem) await this.startOutage(tx, desk, { problem, detail: error ?? '', since: now })
+      refused = problem !== undefined || desk?.modelOutage !== undefined
+      return refused
+    }
     for (const topic of await tx.activeTopics()) {
       const current = topic.assessment
       if (current?.deadline !== undefined && now > current.deadline) {
-        const expiries = current.expiries + 1
+        // While the model refuses, waiting costs a request nothing: it keeps its tries.
+        const expiries = await modelRefuses() ? current.expiries : current.expiries + 1
         const back = []
         for (const signalId of current.signalIds) {
           const disposition = await tx.disposition(signalId)

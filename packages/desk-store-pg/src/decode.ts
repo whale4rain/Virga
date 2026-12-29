@@ -1,4 +1,6 @@
 import type {
+  ModelOutage,
+  ModelProblem,
   Contact,
   MemoryNote,
   Assessment,
@@ -111,11 +113,22 @@ const EVENTS: readonly SignalEvent[] = ['opened', 'comment', 'review', 'check']
 const STRENGTHS: readonly Strength[] = ['explicit', 'inferred']
 const ADDRESSED: readonly SignalAddressed[] = ['mention', 'direct']
 
+const MODEL_PROBLEMS: readonly ModelProblem[] = ['credit', 'key']
+
+function outage(value: unknown): ModelOutage {
+  const o = obj(value, 'modelOutage')
+  return { problem: oneOf(o, 'problem', MODEL_PROBLEMS), detail: str(o, 'detail'), since: num(o, 'since') }
+}
+
 export function desk(value: unknown): DeskRecord {
   const o = obj(value, 'desk')
   const contacts = Array.isArray(o.contacts) ? o.contacts.map(contact) : undefined
   const members = Array.isArray(o.members) ? o.members.map(member) : undefined
-  return { id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'), ...(contacts ? { contacts } : {}), ...(members ? { members } : {}) }
+  const modelOutage = o.modelOutage === undefined || o.modelOutage === null ? undefined : outage(o.modelOutage)
+  return {
+    id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'),
+    ...(contacts ? { contacts } : {}), ...(members ? { members } : {}), ...(modelOutage ? { modelOutage } : {}),
+  }
 }
 
 function member(value: unknown): DeskMember {

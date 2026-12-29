@@ -1,6 +1,6 @@
 import type { Context } from '@tnega/core'
 import type { SessionEvent } from '@tnega/session'
-import { REPLY_FAILURES_NOTICE, type SourceRecord } from '@virga/desk'
+import { MODEL_PROBLEM_TEXT, REPLY_FAILURES_NOTICE, modelProblem, type SourceRecord } from '@virga/desk'
 import type { DeskHost } from './capability.js'
 
 /** One line of the Desk's setup and health list: what is wrong and what to do. */
@@ -84,6 +84,20 @@ export function unreachable(url: string | undefined): boolean {
   return host.startsWith('[fc') || host.startsWith('[fd') || host.startsWith('[fe80')
 }
 
+/** The error of the Desk coordinator's last turn, if it failed; `undefined` before any turn. */
+export async function coordinatorError(ctx: Context, deskId: string, host: (workspace: string) => Promise<DeskHost>): Promise<string | undefined> {
+  const record = await ctx.get('desk').desk(deskId)
+  if (!record) return undefined
+  try {
+    const project = await host(record.workspace)
+    const found = (await project.list()).find(item => item.id === deskId)
+    return found ? lastTurnError((await project.thread(deskId, found.coordinatorId)).events) : undefined
+  } catch {
+    // No turn yet, or the session is unreadable: nothing to say about the model.
+    return undefined
+  }
+}
+
 /**
  * `GET /api/desk/health`: whether the Desk can work, as a list the screen
  * shows until every line is ok. It reads; it never fixes anything.
@@ -94,18 +108,17 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
   if (!record) return []
   const checks: DeskCheck[] = []
 
-  // The model: the coordinator's last turn.
-  let modelError: string | undefined
-  try {
-    const host = await input.host(record.workspace)
-    const project = (await host.list()).find(item => item.id === deskId)
-    if (project) modelError = lastTurnError((await host.thread(deskId, project.coordinatorId)).events)
-  } catch {
-    // No turn yet, or the session is unreadable: nothing to say about the model.
+  // The model: the coordinator's last turn, or the refusal a Work's thread met.
+  const modelError = await coordinatorError(ctx, deskId, input.host)
+  const problem = modelProblem(modelError) ?? record.modelOutage?.problem
+  if (problem) {
+    const { title, fix } = MODEL_PROBLEM_TEXT[problem]
+    checks.push({ id: 'model', ok: false, title, detail: modelError ?? record.modelOutage?.detail ?? '', fix })
+  } else {
+    checks.push(modelError
+      ? { id: 'model', ok: false, title: 'Virga could not reach its model', detail: modelError, fix: 'This is often brief: ask Virga again. If it keeps failing, whoever runs this server needs to check the model settings.' }
+      : { id: 'model', ok: true, title: 'The model answers' })
   }
-  checks.push(modelError
-    ? { id: 'model', ok: false, title: 'The Desk could not reach its model', detail: modelError, fix: 'Whoever runs this server needs to check its model key; then ask the Desk again.' }
-    : { id: 'model', ok: true, title: 'The model answers' })
 
   if (input.commands) {
     const commands = await input.commands()

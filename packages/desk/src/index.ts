@@ -49,6 +49,35 @@ export interface DeskRecord {
    * its Works, relays and forecasts; Sources, rules and members stay the owner's.
    */
   members?: DeskMember[]
+  /** The model refuses this Desk's turns (out of credit, key refused): Work waits until it answers again. */
+  modelOutage?: ModelOutage
+}
+
+/** Why the model refuses: `credit` (the account has no balance), `key` (the key is refused). */
+export type ModelProblem = 'credit' | 'key'
+
+export interface ModelOutage {
+  problem: ModelProblem
+  /** The provider's own words. */
+  detail: string
+  since: number
+}
+
+/**
+ * Whether a turn's error is the model provider refusing the account, rather than a passing
+ * failure: then retrying only spends attempts, and Work should wait instead.
+ */
+export function modelProblem(error: string | undefined): ModelProblem | undefined {
+  if (!error) return undefined
+  if (/\b402\b|insufficient[ _-]?(balance|credit|funds|quota)|out of credit|credit balance|billing|payment required|exceeded your current quota/iu.test(error)) return 'credit'
+  if (/\b401\b|invalid[ _-]?api[ _-]?key|incorrect api key|authentication (failed|error)|unauthori[sz]ed/iu.test(error)) return 'key'
+  return undefined
+}
+
+/** One sentence for the owner, and what to do. */
+export const MODEL_PROBLEM_TEXT: Record<ModelProblem, { title: string; fix: string }> = {
+  credit: { title: 'Virga\'s model account is out of credit', fix: 'Add credit with the model provider, then ask Virga again.' },
+  key: { title: 'The model provider refuses Virga\'s key', fix: 'Whoever runs this server needs to check its model key, then ask Virga again.' },
 }
 
 /** Someone the owner shares the Desk with: an account on the same server. */
@@ -876,6 +905,12 @@ export abstract class DeskService extends Service {
   abstract route(deskId: string, decisions: readonly RouteDecision[]): Promise<RouteResult[]>
   /** What Works can do on this server: whether their threads can run commands (git, tests, pull requests). */
   abstract capabilities(): Promise<DeskCapabilities>
+  /**
+   * The model refuses the Desk's turns (`outage`), or answers again (`undefined`). While it
+   * refuses, Assessments wait instead of running out of tries, and the owner hears once. When it
+   * answers again, Works whose thread stopped are told to carry on.
+   */
+  abstract modelOutage(deskId: string, outage: ModelOutage | undefined): Promise<void>
   /**
    * Work the owner asked the Desk for in its own conversation: a Work like the rest (Mandate,
    * budget, slot, meter, page), asked by the owner, with no outside place to reply to. `text` is
