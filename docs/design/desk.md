@@ -100,9 +100,11 @@ One answer box (`Answer.tsx`) in the conversation and on a Work's page:
 - When the Work offered a few answers (`ask.options`, two to four, in the owner's words), each is
   a button and one press sends it; the first is the filled one. The box below says "Or say it in
   your own words".
-- Once sent, the box gives way to **You answered** and where the answer is (on its way,
-  delivered, read), with **Add to it**. On a Work's page it also offers **Next: …**, the next
-  Work that needs you, as an inbox moves on.
+- Once sent on a Work's page, the box gives way to **You answered** and where the answer is (on
+  its way, delivered, read), with **Add to it**, and focus moves to it. The Desk clears the
+  question when you write, so the page keeps the answer it sent; a newer question opens the box
+  again. It also offers **Next: …**, the next Work with a question for you, as an inbox moves on.
+  In the conversation the Moment is done once answered and leaves.
 
 ## While you were away
 

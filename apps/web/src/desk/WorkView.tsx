@@ -5,7 +5,7 @@ import type { DeskInput, DeskReport, DeskWorkDetail } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import { Menu, type MenuEntry } from '../ui/Menu'
-import { AnswerBox } from './Answer'
+import { AnswerBox, type SentAnswer } from './Answer'
 import { markWorkSeen, newsAt, workSeenAt } from '../lib/seen'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
@@ -140,6 +140,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const { detail, missing, error: loadError, load } = useWorkDetail(workId, data.now)
   const [busy, setBusy] = useState(false)
   const [allNow, setAllNow] = useState(false)
+  const [sent, setSent] = useState<SentAnswer | undefined>()
   const [error, setError] = useState<string | undefined>()
   // When you last looked, held for this visit; the record moves on while the Work is open.
   const deskId = data.snapshot.desk.id
@@ -200,6 +201,9 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   if (!ended && kind !== 'working') menu.push({ kind: 'item', label: 'Stop this work', danger: true, onSelect: () => void stop() })
   if (where?.url) menu.push({ kind: 'item', label: `Open ${topicLabel(where)}`, onSelect: () => window.open(where.url, '_blank', 'noopener') })
 
+  // Your answer from this page, while you stay on this Work and it has not ended.
+  const answered = sent?.workId === workId && !ended ? sent : undefined
+
   return (
     <article className="d-work" aria-labelledby="d-work-title">
       <header className="d-work-head">
@@ -216,17 +220,18 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         </p>
       </header>
 
-      {(work.ask || step) && (
-        <section className="d-moment" aria-label={work.ask ? 'Its question' : 'Its next step'}>
-          <p className="d-moment-head">{work.ask ? 'It asks you' : step === 'rerun' ? 'It stopped' : 'Its budget ran out'}</p>
-          {work.ask && <p className="d-moment-text">{work.ask.question}</p>}
+      {(work.ask || step || answered) && (
+        <section className="d-moment" aria-label={work.ask || answered ? 'Its question' : 'Its next step'}>
+          {(work.ask || step) && <p className="d-moment-head">{work.ask ? 'It asks you' : step === 'rerun' ? 'It stopped' : 'Its budget ran out'}</p>}
+          {(work.ask ?? answered) && <p className="d-moment-text">{work.ask?.question ?? answered?.question}</p>}
           {step && (
             <div className="d-actions">
               <button type="button" className="d-btn primary" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>
               <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskStopWork(workId, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped instead of run again'))}>Stop it</button>
             </div>
           )}
-          {work.ask && <AnswerBox view={detail} id="d-work-answer" rows={2} next={data.works.find(view => view.group === 'you' && view.work.id !== workId)} onSent={async () => { await Promise.all([load(), data.reload()]) }} />}
+          {(work.ask || answered) && <AnswerBox view={detail} id="d-work-answer" rows={2} sent={answered} next={data.works.find(view => view.group === 'you' && view.work.ask && view.work.id !== workId)}
+            onSent={async answer => { setSent(answer); await Promise.all([load(), data.reload()]) }} />}
         </section>
       )}
 

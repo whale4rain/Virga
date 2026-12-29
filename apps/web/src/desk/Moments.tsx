@@ -1,8 +1,8 @@
-import { AnswerBox } from './Answer'
 import { useEffect, useState } from 'react'
 import type { DeskRelay, DeskWorkView } from '@virga/client/desk'
 import { api } from '../lib/api'
 import { Bead } from '../ui/Signal'
+import { AnswerBox } from './Answer'
 import type { DeskData } from './DeskApp'
 import { askedInDesk, deskHash, nextStep, originTopic, shortened, topicLabel } from './model'
 
@@ -111,7 +111,7 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
         </div>
       )}
       {error && <p className="d-error" role="alert">{error}</p>}
-      {view.work.ask && <AnswerBox view={view} id={id} compact onSent={data.reload} />}
+      {view.work.ask && <AnswerBox view={view} id={id} compact onSent={async () => { await data.reload() }} />}
     </article>
   )
 }
