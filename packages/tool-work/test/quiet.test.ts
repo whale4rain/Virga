@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { workMarker } from '@virga/desk'
-import { workTools } from '../src/index.js'
+import { SERVER_INTERNALS, workTools } from '../src/index.js'
 
 it('keeps a Desk Work thread\'s reports unread by the coordinator, and only those', () => {
   const tools = workTools(() => { throw new Error('the Desk is not needed here') })
@@ -8,4 +8,18 @@ it('keeps a Desk Work thread\'s reports unread by the coordinator, and only thos
   expect(tools.quietReports({ kind: 'desk' }, { goal: brief })).toBe('unread')
   expect(tools.quietReports({ kind: 'desk' }, { goal: 'Look into the flaky test' })).toBe(false)
   expect(tools.quietReports({ kind: 'coding' }, { goal: brief })).toBe(false)
+})
+
+it('knows a reply that names how the server runs a Work, and leaves plain words alone', () => {
+  expect(SERVER_INTERNALS.test("this session's shell can't run on this host (no sandbox backend)")).toBe(true)
+  expect(SERVER_INTERNALS.test('The command waits on an approval request.')).toBe(true)
+  expect(SERVER_INTERNALS.test('Fixed in https://github.com/acme/widgets/pull/12; the tests pass.')).toBe(false)
+  expect(SERVER_INTERNALS.test("I'm blocked on access I don't have, and I've asked the owner.")).toBe(false)
+})
+
+it('starts a Desk Work\'s thread in its checkout', () => {
+  const tools = workTools(() => { throw new Error('the Desk is not needed here') })
+  expect(tools.threadFolder({ kind: 'desk' }, { goal: `${workMarker('w1')} Fix the typo` })).toBe('works/w1')
+  expect(tools.threadFolder({ kind: 'desk' }, { goal: 'Look into it' })).toBeUndefined()
+  expect(tools.threadFolder({ kind: 'coding' }, { goal: `${workMarker('w1')} Fix the typo` })).toBeUndefined()
 })
