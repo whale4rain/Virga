@@ -115,3 +115,9 @@ select.d-field {
 .desk-dialog p { margin: 0 0 18px; color: var(--d-text-2); }
 .desk-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+
+/* On a phone a choice stays one row: the words tighten before anything wraps. */
+@media (max-width: 520px) {
+  .d-seg { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .d-seg button { padding: 0 9px; white-space: nowrap; }
+}

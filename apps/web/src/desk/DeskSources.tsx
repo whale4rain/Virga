@@ -281,7 +281,7 @@ export function DeskSources({ data }: { data: DeskData }) {
           })}
         </div>
       )}
-      {owner && <Keys reload={data.reload} kinds={data.snapshot.sources.map(source => source.kind)} />}
+      {owner && <Keys reload={data.reload} kinds={[...data.snapshot.sources.map(source => source.kind), ...(adding ? [adding] : [])]} />}
     </div>
   )
 }
