@@ -102,7 +102,7 @@ const RUN_AGAIN = 'Your last turn stopped on an error'
  * its latest report other than progress): the run stopped and nobody would
  * hear of it. Gives the error the turn ended with, if any.
  */
-export function stalledRun(events: readonly SessionEvent[], since: number, reportedAt: number | undefined, now: number): { error?: string; at?: number } | undefined {
+export function stalledRun(events: readonly SessionEvent[], since: number, reportedAt: number | undefined, now: number, waitingSince?: number): { error?: string; at?: number } | undefined {
   let start: number | undefined
   let end: SessionEvent | undefined
   for (const event of events) {
@@ -120,6 +120,8 @@ export function stalledRun(events: readonly SessionEvent[], since: number, repor
   if (settled) return undefined
   const reason = end.payload.reason
   const error = reason?.kind === 'error' ? reason.error.message : end.payload.error?.message
+  // Said where it stands and waits (on its pull request's review): fine, unless the turn then broke.
+  if (!error && waitingSince !== undefined && waitingSince >= start) return undefined
   return error ? { error, at: end.ts } : { at: end.ts }
 }
 
@@ -247,8 +249,9 @@ class DeskThreads {
     // A Work with an open pull request of its own that said where it stands waits on that review:
     // its reviews and checks come back to it, so even a progress report ends its turn well.
     const onOwnPull = view.follows.some(follow => follow.own && !follow.closed)
-    const answered = report && (report.kind !== 'progress' || onOwnPull) ? report.at : undefined
-    const stalled = waiting ? undefined : stalledRun(events, since, answered, this.now())
+    const answered = report && report.kind !== 'progress' ? report.at : undefined
+    const waitsOnPull = report && report.kind === 'progress' && onOwnPull ? report.at : undefined
+    const stalled = waiting ? undefined : stalledRun(events, since, answered, this.now(), waitsOnPull)
     // The provider refusing the account (no credit, a bad key) is the Desk's outage, not this Work's
     // failure: the Work waits, its asker hears nothing, and the Desk's notice resumes it.
     const problem = modelProblem(stalled?.error)
@@ -256,7 +259,8 @@ class DeskThreads {
     // A passing error (a dropped connection, a provider hiccup) gets one more go on the same thread
     // before anyone is told: most such runs then finish on their own.
     if (stalled?.error && !view.work.inputs.some(input => input.kind === 'notice' && input.at >= since && input.text.startsWith(RUN_AGAIN))) {
-      return await desk.nudge(deskId, workId, `${RUN_AGAIN} (${stalled.error}). Carry on where you stopped; if the same error comes back, report it with work_report.`)
+      // Not running any more (the nudge found nothing to tell): recorded below instead.
+      if (await desk.nudge(deskId, workId, `${RUN_AGAIN} (${stalled.error}). Carry on where you stopped; if the same error comes back, report it with work_report.`)) return
     }
     if (stalled) {
       await desk.report(deskId, assignment.threadId, stalled.error

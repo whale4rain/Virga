@@ -257,7 +257,7 @@ export function deskRouteTools(deskOf: () => DeskService) {
         },
         async execute() {
           const since = Date.now() - DAY_MS
-          const [candidates, works, forecasts] = await Promise.all([desk.candidates(deskId), desk.works(deskId, { ended: since }), desk.forecasts(deskId, { since, limit: 20 })])
+          const [candidates, works, forecasts] = await Promise.all([desk.candidates(deskId), desk.works(deskId), desk.forecasts(deskId, { since, limit: 20 })])
           const open = works.filter(view => view.group !== 'done')
           const ended = works.filter(view => view.group === 'done' && (view.work.ended?.at ?? 0) >= since)
           return [

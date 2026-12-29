@@ -64,7 +64,7 @@ export const WORK_HIDDEN_TOOLS: readonly string[] = [
  * How this server runs a Work, which the person who asked never hears about: a reply naming it
  * is refused so the thread says it in plain words (the Desk also holds one that slips through).
  */
-export const SERVER_INTERNALS = /\b(?:sandbox(?:ed|ing)?|bwrap|bubblewrap|landlock|seatbelt|approval (?:request|card|prompt)s?|tool (?:call|approval)s?|this (?:session|host)|permission prompts?|TNEGA_[A-Z_]+|\/srv\/|\.tnega\/)/iu
+export const SERVER_INTERNALS = /no sandbox backend|\bsandbox(?:ed)? (?:refused|blocked|denied|is unavailable|is not available|won't let)|\bbwrap: |\bapproval (?:card|prompt)s?\b|\bpermission prompts?\b|\b(?:this|my) (?:session|sandbox)\b|(?:^|[\s`'"(])~?\/?\.tnega\/|(?:^|[\s`'"(])\/srv\//iu
 
 function refuseInternals(text: string): void {
   const named = SERVER_INTERNALS.exec(text)?.[0] ?? internalsIn(text)

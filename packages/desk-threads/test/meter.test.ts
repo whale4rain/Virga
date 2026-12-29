@@ -209,6 +209,19 @@ it('keeps a Work that reported progress on its own open pull request as waiting 
   await desk.due()
   await effects.tick()
   expect((await desk.work('desk-1', workId))?.work.latestReport).toMatchObject({ kind: 'progress' })
+
+  // A turn that reported progress and then broke is not waiting: it gets the Desk's nudge.
+  const broke = turn(START + 5 * DESK_METER_MS, START + 5 * DESK_METER_MS + 5_000)
+  clock = START + 5 * DESK_METER_MS + 1_000
+  await desk.report('desk-1', 'thread-1', { kind: 'progress', text: 'Fixing CI next.' })
+  const end = broke.at(-1)
+  if (end?.type === 'turn/end') end.payload.reason = { kind: 'error', error: { message: 'connection reset' } }
+  events.push(...broke)
+  clock = START + 8 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  expect((await desk.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('connection reset') })
 })
 
 it('waits out a run the model refused for lack of credit: no failure, the Desk records the outage once', async () => {

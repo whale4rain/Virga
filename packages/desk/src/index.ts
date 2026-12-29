@@ -966,9 +966,9 @@ export abstract class DeskService extends Service {
   /**
    * The Desk itself tells a running Work's thread something (a notice), such
    * as to carry on after its turn stopped on a passing error. Does nothing for
-   * a Work that is not running.
+   * a Work that is not running; says whether it told the thread.
    */
-  abstract nudge(deskId: string, workId: string, text: string): Promise<void>
+  abstract nudge(deskId: string, workId: string, text: string): Promise<boolean>
   /**
    * Tells a Work something, as an Input to its thread. From the person, an
    * ended Work (not a stopped one) resumes; from the coordinator, the Work must be open.
