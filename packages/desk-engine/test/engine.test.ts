@@ -1237,3 +1237,15 @@ it('asks the model now and then while it refuses, and ends the outage when it an
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
   expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
 })
+
+it('holds a Work\'s reply that describes the server, tells the thread to say it again, and the owner', async () => {
+  const { engine, accepted, asked, settle, github } = await desk()
+  const workId = await accepted(91, '@tnega-bot add a test', 'Add a test')
+  const before = github.comments.length
+  await engine.report('desk-1', 'thread-1', { kind: 'blocked', text: 'no shell', reply: 'I can\'t: this session\'s shell can\'t run on this host (no sandbox backend is usable).' })
+  await settle()
+  expect(github.comments).toHaveLength(before)
+  expect((await engine.outbox('desk-1', workId)).map(message => message.purpose)).not.toContain('answer')
+  expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('was not posted') })
+  expect(ofKind(asked, DESK_EFFECTS.notify).at(-1)?.payload).toMatchObject({ workId, text: expect.stringContaining('held back') })
+})

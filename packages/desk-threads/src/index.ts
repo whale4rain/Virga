@@ -182,6 +182,29 @@ class DeskThreads {
     return await host.mount(deskId)
   }
 
+  /**
+   * The model answers again: if the coordinator's last turn failed (the person's message then
+   * got no answer), ask it to answer now. A turn that went through needs nothing.
+   */
+  async resume(deskId: string, key: string): Promise<void> {
+    const desk = await this.ctx.get('desk').desk(deskId)
+    if (!desk) return
+    const host = await this.config.host(desk.workspace)
+    const project = await this.project(deskId)
+    if (!project) return
+    const { events } = await host.thread(deskId, project.record.coordinatorId)
+    const last = [...events].reverse().find(event => event.type === 'turn/end')
+    if (last?.type !== 'turn/end' || !last.payload.error) return
+    await project.box.send({
+      messageId: messageId('resume', key),
+      sender: agentAddress(DESK_SENDER),
+      recipients: [agentAddress(project.record.coordinatorId)],
+      placement: { kind: 'main' },
+      kind: 'signal',
+      text: '[Desk: the model answers again]\nYour last turn failed because the model refused for a while. If the person\'s last message has no answer yet, answer it now; otherwise there is nothing to do.',
+    })
+  }
+
   async candidate(deskId: string, assessmentId: string): Promise<void> {
     const desk = this.ctx.get('desk')
     const candidate = await desk.candidate(deskId, assessmentId)
@@ -340,6 +363,9 @@ export const deskThreads = {
       }),
       effects.handle(DESK_METER, async effect => {
         await adapter.meter(text(effect.payload, 'deskId'), text(effect.payload, 'workId'), text(effect.payload, 'assignmentId'))
+      }),
+      effects.handle(DESK_EFFECTS.resume, async effect => {
+        await adapter.resume(text(effect.payload, 'deskId'), effect.key)
       }),
       effects.handle(DESK_EFFECTS.notify, async effect => {
         const workId = effect.payload.workId
