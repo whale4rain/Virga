@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { HttpError } from '@tnega/web-kit'
 import { GITHUB_TOKEN_SECRET } from '@tnega/runtime'
 import type { Context, Plugin } from '@tnega/core'
-import { deskRole, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
+import { deskRole, formatDeskLog, type DeskLog, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
 import { sourceCalendar } from '@virga/source-calendar'
@@ -76,6 +76,8 @@ export interface DeskCapabilitySpec {
   passMs?: number
   /** The Project host of a folder: the same one the HTTP routes use. */
   host(workspace: string): Promise<DeskHost>
+  /** Where the Desk's log lines go; default: the server's stdout and stderr. */
+  log?: (entry: DeskLog) => void
   /** An account on this server by login or id: to share a Desk, and to name a shared Desk's owner. */
   findAccount?(loginOrId: string): Promise<{ id: string; name: string; disabled: boolean } | undefined>
   /** The signed-in person's account and the folder their Desk lives in; `undefined` signed out. */
@@ -161,13 +163,20 @@ export const deskCapability: Plugin = {
     if (extra.includes('mail')) await ctx.plugin(sourceMail, { password: (source: SourceRecord) => folderSecret(source, MAIL_PASSWORD_SECRET), allowPrivateHosts })
     if (extra.includes('calendar')) await ctx.plugin(sourceCalendar, { password: (source: SourceRecord) => folderSecret(source, CALDAV_PASSWORD_SECRET), allowPrivateHosts })
     const commands = spec.commands
+    // One line each in the server's log (journalctl for a systemd unit): what failed and why.
+    const log = spec.log ?? ((entry: DeskLog) => {
+      const line = formatDeskLog(entry, Date.now())
+      if (entry.level === 'info') console.log(line)
+      else console.warn(line)
+    })
     await ctx.plugin(deskEngine, {
+      log,
       ...(spec.passMs !== undefined ? { passMs: spec.passMs } : {}),
       ...(commands ? { capabilities: async () => ({ commands: await commands() }) } : {}),
       coordinatorError: (deskId: string) => coordinatorFailure(ctx, deskId, spec.host),
       ...(spec.probeModel ? { probeModel: spec.probeModel } : {}),
     })
-    await ctx.plugin(deskThreads, { host: spec.host })
+    await ctx.plugin(deskThreads, { host: spec.host, log })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.
     await ctx.plugin(sourceListeners, {
       report: (problem: string, source?: SourceRecord) => console.warn(source ? `[virga] ${source.kind} Source ${source.name}: ${problem}` : `[virga] Source listeners: ${problem}`),

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { internalsIn, modelProblem } from '../src/index.js'
+import { formatDeskLog, internalsIn, modelProblem, onceEvery, type DeskLog } from '../src/index.js'
 
 it('tells a provider refusing the account from a passing failure', () => {
   expect(modelProblem('LLM request failed with status 402')).toBe('credit')
@@ -24,4 +24,19 @@ it('catches a reply that describes this server, and lets one about the work thro
   expect(internalsIn('The script fails with ENOENT when /tmp/cache is missing; fixed in /home/runner setup.', '/srv/alice')).toBeUndefined()
   expect(internalsIn('Updated /etc/nginx/nginx.conf and the landlocked-country list; seatbelt warning added.')).toBeUndefined()
   expect(internalsIn('    at run (/app/index.js:10:5)')).toBeUndefined()
+})
+
+it('writes a log line on one line, and the same one at most once in a window', () => {
+  expect(formatDeskLog({ level: 'warn', deskId: 'd1', workId: 'w1', text: 'a reply failed:\nbad gateway' }, Date.UTC(2026, 11, 29, 12))).toBe('[virga] 2026-12-29T12:00:00.000Z warn desk=d1 work=w1 a reply failed: bad gateway')
+  expect(formatDeskLog({ level: 'info', text: 'started' }, 0)).toBe('[virga] 1970-01-01T00:00:00.000Z info started')
+  const lines: DeskLog[] = []
+  let at = 0
+  const log = onceEvery(entry => { lines.push(entry) }, 60_000, () => at)
+  log({ level: 'error', deskId: 'd1', text: 'the pass failed' })
+  at = 30_000
+  log({ level: 'error', deskId: 'd1', text: 'the pass failed' })
+  log({ level: 'error', deskId: 'd2', text: 'the pass failed' })
+  at = 61_000
+  log({ level: 'error', deskId: 'd1', text: 'the pass failed' })
+  expect(lines.map(line => line.deskId)).toEqual(['d1', 'd2', 'd1'])
 })
