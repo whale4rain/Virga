@@ -225,9 +225,12 @@ export const deskRoutes = {
       return base && source.hookId ? { ...view, hookUrl: `${base}${HOOKS}${source.hookId}` } : view
     }
     /** A Source as a member sees it: what it is, not where its hook is or how it is set up; those are the owner's. */
-    const shownTo = (req: IncomingMessage) => (source: SourceRecord): Record<string, unknown> => {
-      if (access.get(req)?.role === 'owner') return shown(source)
-      return { id: source.id, kind: source.kind, name: source.name, config: {}, enabled: source.enabled, createdAt: source.createdAt }
+    const shownTo = (req: IncomingMessage, heard: Readonly<Record<string, number>> = {}) => (source: SourceRecord): Record<string, unknown> => {
+      // When it last heard something: the first thing to check after connecting one.
+      const last = heard[source.id]
+      const when = last !== undefined ? { lastSignalAt: last } : {}
+      if (access.get(req)?.role === 'owner') return { ...shown(source), ...when }
+      return { id: source.id, kind: source.kind, name: source.name, config: {}, enabled: source.enabled, createdAt: source.createdAt, ...when }
     }
     const access = new WeakMap<IncomingMessage, DeskAccess>()
     /** The request's Desk; with `owner`, only its owner may do this (Sources, rules, members). */
@@ -255,13 +258,13 @@ export const deskRoutes = {
     })
     handle('GET', '/api/desk', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
-      const [record, sources, policy] = await Promise.all([desk.desk(deskId), desk.sources(deskId), desk.policy(deskId)])
+      const [record, sources, policy, heard] = await Promise.all([desk.desk(deskId), desk.sources(deskId), desk.policy(deskId), desk.sourcesHeard(deskId)])
       if (!record) throw new HttpError(404, 'no Desk for this account')
       // The Source kinds this server has, so the screen offers only those.
       const kinds = (ctx.get('sources', false)?.kinds() ?? []).map(kind => ({ kind: kind.kind, title: kind.title, hookSecret: kind.webhooks ? kind.hookSecret ?? 'generated' : undefined }))
       const role = access.get(req)?.role ?? 'owner'
       const desks = config.desksFor ? await config.desksFor(req) : [{ id: record.id, role: 'owner' as const, name: '' }]
-      sendJson(res, 200, { desk: record, role, you: actor(req), desks, sources: sources.map(shownTo(req)), policy, kinds })
+      sendJson(res, 200, { desk: record, role, you: actor(req), desks, sources: sources.map(shownTo(req, heard)), policy, kinds })
     })
     handle('POST', '/api/desk/members', 'exact', async (req, res) => {
       const deskId = await signedIn(req, 'owner')
@@ -508,7 +511,8 @@ export const deskRoutes = {
     })
     handle('GET', '/api/desk/sources', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
-      sendJson(res, 200, { sources: (await desk.sources(deskId)).map(shownTo(req)) })
+      const [list, heard] = await Promise.all([desk.sources(deskId), desk.sourcesHeard(deskId)])
+      sendJson(res, 200, { sources: list.map(shownTo(req, heard)) })
     })
     handle('PUT', SOURCES, 'prefix', async (req, res, url) => {
       const deskId = await signedIn(req, 'owner')

@@ -55,6 +55,8 @@ export interface DeskRecord {
   modelBackAt?: number
   /** The month and cap the owner was last told were used up (`2026-12:5000000`): told once each. */
   capNotice?: string
+  /** The monthly cap as each Policy save left it, by month (`0` for none): a past month reads its own. */
+  monthCaps?: Record<string, number>
 }
 
 /** Why the model refuses: `credit` (the account has no balance), `key` (the key is refused). */
@@ -101,6 +103,26 @@ export function internalsIn(text: string, workspace?: string): string | undefine
   if (!folder || folder.split(/[\\/]/u).filter(Boolean).length < 2) return undefined
   const escaped = folder.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
   return new RegExp(`(?:^|[\\s\`'"(])${escaped}(?=$|[\\s\`'")/\\\\:,.;])`, 'u').test(text) ? folder : undefined
+}
+
+const TOKEN_SHAPES: ReadonlyArray<{ pattern: RegExp; what: string }> = [
+  { pattern: /\bgh[pousr]_[A-Za-z0-9]{30,}/u, what: 'a GitHub token' },
+  { pattern: /\bgithub_pat_[A-Za-z0-9_]{40,}/u, what: 'a GitHub token' },
+  { pattern: /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}/u, what: 'an API key' },
+  { pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
+  { pattern: /\bxapp-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
+  { pattern: /\bAKIA[0-9A-Z]{16}\b/u, what: 'an AWS key' },
+  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/u, what: 'a private key' },
+]
+
+/**
+ * Whether a message for outside readers carries a secret: one of the Desk's own saved values
+ * (a key, a webhook secret), or something shaped like a token. Answers what it is, never the
+ * value, so the answer can go in a notice or a log.
+ */
+export function secretIn(text: string, known: readonly string[] = []): string | undefined {
+  for (const value of known) if (value.length >= 8 && text.includes(value)) return 'one of this Desk\'s saved keys'
+  return TOKEN_SHAPES.find(shape => shape.pattern.test(text))?.what
 }
 
 /** One sentence for the owner, and what to do. */
@@ -278,7 +300,19 @@ export interface TopicRef {
   externalKey: string
   title?: string
   url?: string
+  /** What the Topic is about, in the Source's own words (an issue's or pull request's body), clipped to {@link TOPIC_SUMMARY_CHARS}. Outside words: quote them. */
+  summary?: string
   replyPath?: ReplyPath
+}
+
+/** The most of a Topic's summary the Desk keeps. */
+export const TOPIC_SUMMARY_CHARS = 2_000
+
+/** A summary as the Desk keeps it: trimmed, at most {@link TOPIC_SUMMARY_CHARS}. */
+export function topicSummary(text: string | undefined): string | undefined {
+  const trimmed = text?.trim()
+  if (!trimmed) return undefined
+  return trimmed.length > TOPIC_SUMMARY_CHARS ? `${trimmed.slice(0, TOPIC_SUMMARY_CHARS)}…` : trimmed
 }
 
 /** What a Source hands to {@link DeskService.receive}. */
@@ -336,6 +370,8 @@ export interface Topic {
   externalKey: string
   title?: string
   url?: string
+  /** See {@link TopicRef.summary}; the latest one heard. */
+  summary?: string
   replyPaths: ReplyPath[]
   /** Gated Signals waiting for an Assessment, with their strength. */
   queued: QueuedSignal[]
@@ -716,6 +752,8 @@ export interface Assignment {
   endReason?: string
   /** A waiting Assignment's previous thread, whose turn its launch stops first. */
   replaces?: string
+  /** Why a waiting Assignment waits: every slot is taken, or this month's token cap is used up. */
+  waitingFor?: 'slot' | 'cap'
 }
 
 /** A Work following a Topic: the only thing that routes. */
@@ -1061,6 +1099,8 @@ export abstract class DeskService extends Service {
   abstract removeMember(deskId: string, accountId: string): Promise<void>
   abstract addSource(deskId: string, input: SourceInput): Promise<SourceRecord>
   abstract sources(deskId: string): Promise<SourceRecord[]>
+  /** When the last Signal from each Source arrived, by Source id; a Source never heard is left out. */
+  abstract sourcesHeard(deskId: string): Promise<Record<string, number>>
   /** Every Desk's Sources, for listeners that run once in the cluster. */
   abstract allSources(): Promise<SourceRecord[]>
   abstract policy(deskId: string): Promise<PolicyRecord>

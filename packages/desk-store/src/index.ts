@@ -116,6 +116,8 @@ export interface DeskTx {
   addUsage(day: string, side: 'works' | 'coordinator', used: Used): Promise<void>
   /** Days from `from` to `to` (inclusive, `YYYY-MM-DD`), oldest first; days with no use are left out. */
   usage(from: string, to: string): Promise<UsageDay[]>
+  /** When the last Signal from each Source arrived. */
+  lastSignalBySource(): Promise<Record<string, number>>
   /** Where the last reading of the coordinator's use ended. */
   usageReadAt(): Promise<number | undefined>
   setUsageReadAt(at: number): Promise<void>

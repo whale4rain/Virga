@@ -107,6 +107,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         ...(host.setting('VIRGA_ALLOW_PRIVATE_HOSTS') === '1' ? { allowPrivateHosts: true } : {}),
         commands: commandsStatus(name => host.setting(name)),
         probeModel: () => probeModel(),
+        serverSecrets: settingSecrets(name => host.setting(name)),
       }
       // A backup a day of everything the server keeps, unless VIRGA_BACKUP=off.
       if (host.databaseUrl && !options.sql && host.setting('VIRGA_BACKUP') !== 'off') {
@@ -147,6 +148,23 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
       console.log(`[virga] the Desk is on: ${['GitHub', ...extraSources.map(kind => SOURCE_TITLES[kind])].join(', ')} webhooks reach /hooks/<id>; the Desk screen is at /virga/`)
     },
   }
+}
+
+/** The server's own secrets among its settings: the master key and the database password. */
+export function settingSecrets(setting: (name: string) => string | undefined): string[] {
+  const out: string[] = []
+  const master = setting('TNEGA_MASTER_KEY')
+  if (master) out.push(master)
+  for (const name of ['DATABASE_URL', 'TNEGA_GATEWAY_DATABASE_URL']) {
+    const url = setting(name)
+    try {
+      const password = url ? decodeURIComponent(new URL(url).password) : ''
+      if (password.length >= 8) out.push(password)
+    } catch {
+      // Not a URL: nothing to take from it.
+    }
+  }
+  return out
 }
 
 /** What a backup takes on this server, from its settings: `VIRGA_BACKUP_DIR`, default `<tnega home>/backups`. */

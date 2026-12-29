@@ -120,6 +120,13 @@ function outage(value: unknown): ModelOutage {
   return { problem: oneOf(o, 'problem', MODEL_PROBLEMS), detail: str(o, 'detail'), since: num(o, 'since') }
 }
 
+function monthCaps(value: unknown): { monthCaps?: Record<string, number> } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const out: Record<string, number> = {}
+  for (const [month, cap] of Object.entries(value)) if (/^\d{4}-\d{2}$/u.test(month) && typeof cap === 'number') out[month] = cap
+  return Object.keys(out).length ? { monthCaps: out } : {}
+}
+
 export function desk(value: unknown): DeskRecord {
   const o = obj(value, 'desk')
   const contacts = Array.isArray(o.contacts) ? o.contacts.map(contact) : undefined
@@ -130,6 +137,7 @@ export function desk(value: unknown): DeskRecord {
     ...(contacts ? { contacts } : {}), ...(members ? { members } : {}), ...(modelOutage ? { modelOutage } : {}),
     ...(typeof o.modelBackAt === 'number' ? { modelBackAt: o.modelBackAt } : {}),
     ...(typeof o.capNotice === 'string' ? { capNotice: o.capNotice } : {}),
+    ...(monthCaps(o.monthCaps)),
   }
 }
 
@@ -207,9 +215,10 @@ export function topic(value: unknown): Topic {
   const o = obj(value, 'topic')
   const title = optStr(o, 'title')
   const url = optStr(o, 'url')
+  const summary = optStr(o, 'summary')
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), sourceId: str(o, 'sourceId'), externalKey: str(o, 'externalKey'),
-    ...(title !== undefined ? { title } : {}), ...(url !== undefined ? { url } : {}),
+    ...(title !== undefined ? { title } : {}), ...(url !== undefined ? { url } : {}), ...(summary !== undefined ? { summary } : {}),
     replyPaths: list(o, 'replyPaths', replyPath), queued: list(o, 'queued', queued),
     ...(o.assessment ? { assessment: assessment(o.assessment) } : {}),
     ...(o.closed ? { closed: closed(o.closed) } : {}),
@@ -388,7 +397,9 @@ export function assignment(value: unknown): Assignment {
   const endedAt = optNum(o, 'endedAt')
   const endReason = optStr(o, 'endReason')
   const replaces = optStr(o, 'replaces')
+  const waitingFor = o.waitingFor === 'slot' || o.waitingFor === 'cap' ? o.waitingFor : undefined
   return {
+    ...(waitingFor ? { waitingFor } : {}),
     id: str(o, 'id'), deskId: str(o, 'deskId'), workId: str(o, 'workId'),
     ...(threadId !== undefined ? { threadId } : {}), status: oneOf(o, 'status', ASSIGNMENT_STATUS), createdAt: num(o, 'createdAt'),
     ...(startedAt !== undefined ? { startedAt } : {}), ...(endedAt !== undefined ? { endedAt } : {}),

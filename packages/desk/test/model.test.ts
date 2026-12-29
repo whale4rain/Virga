@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { formatDeskLog, internalsIn, modelProblem, onceEvery, type DeskLog } from '../src/index.js'
+import { formatDeskLog, internalsIn, modelProblem, onceEvery, secretIn, type DeskLog } from '../src/index.js'
 
 it('tells a provider refusing the account from a passing failure', () => {
   expect(modelProblem('LLM request failed with status 402')).toBe('credit')
@@ -39,4 +39,13 @@ it('writes a log line on one line, and the same one at most once in a window', (
   at = 61_000
   log({ level: 'error', deskId: 'd1', text: 'the pass failed' })
   expect(lines.map(line => line.deskId)).toEqual(['d1', 'd2', 'd1'])
+})
+
+it('finds a secret in a reply, by its saved value or its shape, and names it without the value', () => {
+  expect(secretIn('Token is ghp_mocktoken123, use it', ['ghp_mocktoken123'])).toBe('one of this Desk\'s saved keys')
+  expect(secretIn('use ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123 here')).toBe('a GitHub token')
+  expect(secretIn('key sk-proj-abcdefghijklmnopqrstuvwx')).toBe('an API key')
+  expect(secretIn('xoxb-1234567890-abcdef')).toBe('a Slack token')
+  expect(secretIn('-----BEGIN OPENSSH PRIVATE KEY-----')).toBe('a private key')
+  expect(secretIn('Fixed in 3f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39; see the PR. Risk-free.', ['short'])).toBeUndefined()
 })
