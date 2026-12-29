@@ -1,5 +1,5 @@
 import { jumpKeys, openJump } from './Jump'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { notifyState, turnNotifications, type NotifyState } from '../lib/notify'
 import { ChevronDown } from 'lucide-react'
 import { chooseTheme, type ThemeChoice } from '../lib/theme'
@@ -29,6 +29,12 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
   const workOpen = route.page === 'work'
   const go = (next: DeskRoute) => data.go(next)
   const [notify, setNotify] = useState<NotifyState>(() => notifyState())
+  // The browser's permission can change in its own settings: read it again when you come back.
+  useEffect(() => {
+    const read = () => setNotify(notifyState())
+    window.addEventListener('focus', read)
+    return () => window.removeEventListener('focus', read)
+  }, [])
 
   const menu: MenuEntry[] = [
     { kind: 'head', label: 'How I work' },
@@ -50,7 +56,7 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
   if (notify !== 'unsupported') {
     menu.splice(menu.findIndex(entry => entry.kind === 'head' && entry.label === 'Appearance'), 0,
       notify === 'blocked'
-        ? { kind: 'item', label: 'Notifications', hint: 'the browser blocks them', onSelect: () => undefined }
+        ? { kind: 'head', label: 'Notifications: the browser blocks them' }
         : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? 'on in this browser' : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on').then(setNotify) } },
       { kind: 'separator' })
   }

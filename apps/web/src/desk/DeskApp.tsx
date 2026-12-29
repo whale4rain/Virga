@@ -199,7 +199,13 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     const title = work ? `${work.work.title} · Virga` : route.page === 'today' ? 'Virga' : `${PAGE_TITLE[route.page]} · Virga`
     document.title = titleWithCount(title, needing.length)
     setTabIcon(needing.length)
-  }, [route.page, route.workId, works, needing.length])
+    // The icon takes the theme's colours, so draw it again when the theme or the system's changes.
+    const dark = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const redraw = () => requestAnimationFrame(() => setTabIcon(needing.length))
+    redraw()
+    dark?.addEventListener('change', redraw)
+    return () => dark?.removeEventListener('change', redraw)
+  }, [route.page, route.workId, works, needing.length, theme])
   const told = useRef<{ seen: Set<string>; first: boolean }>({ seen: new Set(), first: true })
   const needKey = needing.map(view => `${view.work.id}:${view.work.ask?.at ?? view.stage}`).join(',')
   useEffect(() => {

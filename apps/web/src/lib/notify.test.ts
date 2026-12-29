@@ -33,3 +33,23 @@ it('tells the browser only about what is new, only when turned on, and never on 
   await notifyNew([...first, { id: 'b', title: 'B asks you', body: 'y', hash: '#desk/work/b' }], seen, false)
   expect(shown).toEqual(['B asks you'])
 })
+
+it('tells again about a Work that needs you a second time', async () => {
+  const shown: string[] = []
+  class FakeNotification {
+    static permission = 'granted'
+    onclick: (() => void) | null = null
+    constructor(title: string) { shown.push(title) }
+    close() { return undefined }
+  }
+  vi.stubGlobal('Notification', FakeNotification)
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+  localStorage.setItem('virga.notify', 'on')
+  const seen = new Set<string>()
+  const failed = { id: 'w:you.failed', title: 'W needs you', body: 'x', hash: '#desk/work/w' }
+  await notifyNew([], seen, true)
+  await notifyNew([failed], seen, false)
+  await notifyNew([], seen, false)
+  await notifyNew([failed], seen, false)
+  expect(shown).toEqual(['W needs you', 'W needs you'])
+})

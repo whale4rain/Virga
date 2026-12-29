@@ -5,7 +5,7 @@ import { Bead } from '../ui/Signal'
 import { confirmDialog } from '../lib/dialogs'
 import { AnswerBox } from './Answer'
 import type { DeskData } from './DeskApp'
-import { askedInDesk, deskHash, needsYou, nextStep, originTopic, rowLine, shortened, topicLabel } from './model'
+import { askedInDesk, deskHash, needsYou, failingPulls, nextStep, originTopic, rowLine, shortened, topicLabel } from './model'
 
 const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu', mail: 'Mail', calendar: 'Calendar' }
 
@@ -100,7 +100,8 @@ function AskRow({ view, data, open, onOpen }: { view: DeskWorkView; data: DeskDa
   const step = nextStep(view) ?? (!ask && view.stage === 'you.delivery' ? 'rerun' : undefined)
   // A blocked or failed Work without a question says what stopped it, briefly; its page has the rest.
   const held = view.work.heldReply
-  const line = shortened(held ? rowLine(view) : ask?.question ?? rowLine(view), 200).text
+  // A red pull request says so first, as on every row (rowLine); else its question.
+  const line = shortened(held || failingPulls(view).length > 0 || !ask ? rowLine(view) : ask.question, 200).text
   const options = open || held ? [] : [...new Set((ask?.options ?? []).map(option => option.trim()).filter(Boolean))].slice(0, 4)
   const act = async (run: () => Promise<unknown>) => {
     setBusy(true)

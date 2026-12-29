@@ -8,6 +8,7 @@ const KEY = 'virga.notify'
 /** The service worker, for notifications that open the Desk and for installing it. */
 export function registerWorker(): void {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !import.meta.env.PROD) return
+  followNotifications()
   void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => undefined)
 }
 
@@ -63,16 +64,40 @@ export interface NeedsYou { id: string; title: string; body: string; hash: strin
  */
 export async function notifyNew(items: readonly NeedsYou[], seen: Set<string>, first: boolean): Promise<void> {
   const fresh = items.filter(item => !seen.has(item.id))
+  // Only what needs you now stays seen, so a Work that needs you again later is told again.
+  seen.clear()
   for (const item of items) seen.add(item.id)
   if (first || fresh.length === 0 || notifyState() !== 'on' || document.visibilityState === 'visible') return
-  const registration = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration().catch(() => undefined) : undefined
+  const registration = await activeWorker()
   for (const item of fresh.slice(0, 3)) {
     const url = `${import.meta.env.BASE_URL}${item.hash}`
     const options: NotificationOptions = { body: item.body, tag: `virga-${item.id}`, data: { url }, icon: `${import.meta.env.BASE_URL}icon-192.png` }
     if (registration) await registration.showNotification(item.title, options).catch(() => undefined)
     else {
-      const shown = new Notification(item.title, options)
-      shown.onclick = () => { window.focus(); location.hash = item.hash; shown.close() }
+      try {
+        const shown = new Notification(item.title, options)
+        shown.onclick = () => { window.focus(); location.hash = item.hash; shown.close() }
+      } catch {
+        // Some browsers (Android) show notifications only from a service worker; nothing to show then.
+      }
     }
   }
+}
+
+/** The active service worker, if one becomes ready soon; none in development or without support. */
+async function activeWorker(): Promise<ServiceWorkerRegistration | undefined> {
+  if (!('serviceWorker' in navigator) || !(await navigator.serviceWorker.getRegistration().catch(() => undefined))) return undefined
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 2_000)),
+  ])
+}
+
+/** A notification pressed while the Desk's page is open but not controlled by the worker: open its Work here. */
+export function followNotifications(): void {
+  if (!('serviceWorker' in navigator)) return
+  navigator.serviceWorker.addEventListener('message', event => {
+    const data: unknown = event.data
+    if (data && typeof data === 'object' && 'hash' in data && typeof data.hash === 'string' && data.hash.startsWith('#desk')) location.hash = data.hash
+  })
 }
