@@ -419,6 +419,47 @@ export interface DeskUsage {
   days: UsageDay[]
 }
 
+/**
+ * One line for the server's log: what the Desk did or could not do, in words someone
+ * reading the log later can act on. Never a secret, a message body or a prompt.
+ */
+export interface DeskLog {
+  level: 'info' | 'warn' | 'error'
+  text: string
+  deskId?: string
+  workId?: string
+}
+
+export type DeskLogger = (entry: DeskLog) => void
+
+/** `[virga] 2026-12-29T12:00:00.000Z warn desk=… work=… text`, one line. */
+export function formatDeskLog(entry: DeskLog, at: number): string {
+  const where = [entry.deskId ? `desk=${entry.deskId}` : '', entry.workId ? `work=${entry.workId}` : ''].filter(Boolean).join(' ')
+  return `[virga] ${new Date(at).toISOString()} ${entry.level} ${where ? `${where} ` : ''}${entry.text.replace(/[\r\n]+/gu, ' ')}`
+}
+
+/**
+ * A logger that says the same thing about the same Desk at most once per window: a pass that
+ * fails every two seconds writes one line, not thousands.
+ */
+export function onceEvery(log: DeskLogger, windowMs: number, now: () => number = Date.now): DeskLogger {
+  const said = new Map<string, number>()
+  return entry => {
+    const key = `${entry.level}|${entry.deskId ?? ''}|${entry.workId ?? ''}|${entry.text}`
+    const at = now()
+    const last = said.get(key)
+    if (last !== undefined && at - last < windowMs) return
+    said.set(key, at)
+    if (said.size > 1_000) for (const [old, when] of said) if (at - when >= windowMs) said.delete(old)
+    log(entry)
+  }
+}
+
+/** Why something failed, in one line. */
+export function errorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 300) ?? ''
+}
+
 /** The UTC day and month of a time. */
 export function usageDay(at: number): string {
   return new Date(at).toISOString().slice(0, 10)

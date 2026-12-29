@@ -5,6 +5,12 @@ import type { Context } from '@tnega/core'
 import type { ServerExtension, ServerExtensionHost } from '@tnega/host'
 import type { SqlClient } from '@virga/desk-store-pg'
 import { GITHUB_TOKEN_SECRET, deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
+import { resolveTnegaHome } from '@tnega/home'
+import { defaultServerDir } from '@tnega/cli/server-command'
+import { systemConfigPath } from '@tnega/config'
+import { formatDeskLog } from '@virga/desk'
+import { DESK_SCHEMA_VERSION, probeDeskDatabase } from '@virga/desk-store-pg'
+import { makeBackup, scheduleBackups, type BackupPlan } from './backup.js'
 import { commandsStatus } from './commands.js'
 import { probeModel } from './model-probe.js'
 import { virgaWeb } from './web.js'
@@ -12,6 +18,7 @@ import { virgaWeb } from './web.js'
 export * from './capability.js'
 export * from './web.js'
 export * from './health.js'
+export * from './backup.js'
 
 const SOURCE_TITLES: Record<DeskExtraSource, string> = { slack: 'Slack', feishu: 'Feishu', lark: 'Lark', mail: 'Mail', calendar: 'Calendar' }
 
@@ -101,12 +108,56 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         commands: commandsStatus(name => host.setting(name)),
         probeModel: () => probeModel(),
       }
+      // A backup a day of everything the server keeps, unless VIRGA_BACKUP=off.
+      if (host.databaseUrl && !options.sql && host.setting('VIRGA_BACKUP') !== 'off') {
+        const plan = backupPlan(host.databaseUrl, name => host.setting(name))
+        // An upgrade that moves the Desk's tables starts from a backup taken just before.
+        const { version } = await probeDeskDatabase(host.databaseUrl)
+        if (version !== undefined && version < DESK_SCHEMA_VERSION) {
+          try {
+            const made = await makeBackup(plan)
+            console.log(`[virga] backup before the Desk's tables move from version ${version} to ${DESK_SCHEMA_VERSION}: ${made.file}`)
+          } catch (error) {
+            throw new Error(`could not back up before the Desk's tables move from version ${version} to ${DESK_SCHEMA_VERSION} (${error instanceof Error ? error.message.split('\n')[0] : String(error)}). Fix that (pnpm virga backup shows it), or set VIRGA_BACKUP=off to upgrade without a backup.`, { cause: error })
+          }
+        }
+        const keep = Number(host.setting('VIRGA_BACKUP_KEEP') ?? 7)
+        const backups = scheduleBackups({
+          plan,
+          keep: Number.isInteger(keep) && keep > 0 ? keep : 7,
+          claim: async () => {
+            const leases = ctx.get('leases', false)
+            if (!leases) return async () => undefined
+            const claimed = await leases.claim('virga:backup', { ttlMs: 30 * 60_000 })
+            return claimed.held ? async () => { await leases.release(claimed.grant) } : undefined
+          },
+          log: (level, text) => {
+            const line = formatDeskLog({ level, text }, Date.now())
+            if (level === 'info') console.log(line)
+            else console.warn(line)
+          },
+        })
+        ctx.fiber.effect(() => () => backups.stop(), 'virga backups')
+        spec.backups = () => backups.status()
+      }
       await ctx.plugin(deskCapability, spec)
       const webRoot = options.webRoot ?? defaultWebRoot()
       if (!existsSync(join(webRoot, 'index.html'))) console.warn(`[virga] no Desk screen at ${webRoot}: run pnpm build`)
       await ctx.plugin(virgaWeb, { root: webRoot })
       console.log(`[virga] the Desk is on: ${['GitHub', ...extraSources.map(kind => SOURCE_TITLES[kind])].join(', ')} webhooks reach /hooks/<id>; the Desk screen is at /virga/`)
     },
+  }
+}
+
+/** What a backup takes on this server, from its settings: `VIRGA_BACKUP_DIR`, default `<tnega home>/backups`. */
+export function backupPlan(databaseUrl: string, setting: (name: string) => string | undefined): BackupPlan {
+  const home = resolveTnegaHome()
+  const serverDir = defaultServerDir(process.env)
+  const membersRoot = resolve(setting('TNEGA_MEMBERS_ROOT') ?? join(serverDir, 'members'))
+  return {
+    databaseUrl, home, serverDir, membersRoot,
+    configFile: systemConfigPath(),
+    dir: resolve(setting('VIRGA_BACKUP_DIR') ?? join(home, 'backups')),
   }
 }
 

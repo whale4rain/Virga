@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
-import { DESK_EFFECTS, OWNER_WAYS, type DeskService, type SourceRecord } from '@virga/desk'
+import { DESK_EFFECTS, OWNER_WAYS, type DeskLog, type DeskService, type SourceRecord } from '@virga/desk'
 import { sourceGithub } from '@virga/source-github'
 import { sourceSlack } from '@virga/source-slack'
 import { sources } from '@virga/sources'
@@ -22,6 +22,8 @@ let coordinatorFailure: string | undefined
 /** What a probe of the model answers: `undefined` when it answers. */
 let probeAnswer: string | undefined = 'LLM request failed with status 402'
 let probes = 0
+/** What the Desk wrote to the server's log. */
+const logged: DeskLog[] = []
 /** The coordinator's last turn as its session would show it: a changed error is a new turn. */
 let lastFailure: string | undefined
 let failedAt = 0
@@ -47,6 +49,7 @@ beforeEach(async () => {
   lastFailure = undefined
   probeAnswer = 'LLM request failed with status 402'
   probes = 0
+  logged.length = 0
   await db.exec(TABLES.map(table => `drop table if exists ${table} cascade;`).join('\n'))
 })
 afterEach(async () => {
@@ -73,7 +76,7 @@ async function desk() {
     await ctx.plugin(sources),
     await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
     await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', fetch: slackFetch, now: () => clock }),
-    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, coordinatorError: async () => failedTurn(), probeModel: async () => { probes += 1; return probeAnswer } }),
+    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, log: (entry: DeskLog) => { logged.push(entry) }, coordinatorError: async () => failedTurn(), probeModel: async () => { probes += 1; return probeAnswer } }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
   const engine: DeskService = ctx.get('desk')
@@ -1443,4 +1446,18 @@ it('adds up what Works and the coordinator use by day, and holds new Work once t
   expect((await engine.work('desk-1', held))?.assignment?.status).toBe('running')
   await expect(engine.usage('desk-1', { month: 'last' })).rejects.toThrow(/month/)
   expect((await engine.usage('desk-1', { month: '2026-10' })).tokens).toBe(0)
+})
+
+it('writes what failed to the server\'s log, once in a while rather than every pass', async () => {
+  const { engine, hook, settle, github } = await desk()
+  github.failNext.push(502)
+  await hook({ repo: REPO, number: 930, login: 'alice', body: '@tnega-bot hello' })
+  await settle()
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Hello', scope: 'Say hello.', ack: 'On it.' }])
+  const workId = routed?.ok ? routed.workId : undefined
+  await settle()
+  expect(logged).toContainEqual({ level: 'warn', deskId: 'desk-1', workId, text: expect.stringMatching(/^a ack to github acme\/widgets failed \(try 1\): /) })
+  await engine.report('desk-1', 'thread-1', { kind: 'dropped', text: 'not needed' })
+  expect(logged).toContainEqual({ level: 'info', deskId: 'desk-1', workId, text: 'Work ended (dropped): not needed' })
 })
