@@ -76,7 +76,7 @@ async function desk() {
     await ctx.plugin(sources),
     await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
     await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', fetch: slackFetch, now: () => clock }),
-    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, log: entry => { logged.push(entry) }, coordinatorError: async () => failedTurn(), probeModel: async () => { probes += 1; return probeAnswer } }),
+    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, log: (entry: DeskLog) => { logged.push(entry) }, coordinatorError: async () => failedTurn(), probeModel: async () => { probes += 1; return probeAnswer } }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
   const engine: DeskService = ctx.get('desk')
@@ -1448,8 +1448,9 @@ it('writes what failed to the server\'s log, once in a while rather than every p
   await settle()
   const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
   const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Hello', scope: 'Say hello.', ack: 'On it.' }])
+  const workId = routed?.ok ? routed.workId : undefined
   await settle()
-  expect(logged).toContainEqual({ level: 'warn', deskId: 'desk-1', workId: routed?.workId, text: expect.stringMatching(/^a ack to github acme\/widgets failed \(try 1\): /) })
+  expect(logged).toContainEqual({ level: 'warn', deskId: 'desk-1', workId, text: expect.stringMatching(/^a ack to github acme\/widgets failed \(try 1\): /) })
   await engine.report('desk-1', 'thread-1', { kind: 'dropped', text: 'not needed' })
-  expect(logged).toContainEqual({ level: 'info', deskId: 'desk-1', workId: routed?.workId, text: 'Work ended (dropped): not needed' })
+  expect(logged).toContainEqual({ level: 'info', deskId: 'desk-1', workId, text: 'Work ended (dropped): not needed' })
 })

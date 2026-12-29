@@ -1,3 +1,4 @@
+import { BACKUP_EVERY_MS, type BackupStatus } from './backup.js'
 import type { Context } from '@tnega/core'
 import type { SessionEvent } from '@tnega/session'
 import { MODEL_PROBLEM_TEXT, REPLY_FAILURES_NOTICE, modelProblem, type SourceRecord } from '@virga/desk'
@@ -47,7 +48,20 @@ export interface DeskHealthInput {
   keyFor(source: SourceRecord): string[]
   /** Whether Works can run commands here; absent, nothing is said. */
   commands?(): Promise<CommandsStatus>
+  /** The server's automatic backups; absent, nothing is said. */
+  backups?(): Promise<BackupStatus>
   now?(): number
+}
+
+/** The health line for the server's backups, when they are not being made. */
+export function backupCheck(backups: BackupStatus, now: number): DeskCheck | undefined {
+  if (backups.failed) {
+    return { id: 'backup', ok: false, title: 'The server\'s backup failed', detail: backups.failed.error, fix: 'Whoever runs this server: run pnpm virga backup to see why (pg_dump must be installed and match the database\'s version).' }
+  }
+  if (backups.newest && now - backups.newest.at > 2 * BACKUP_EVERY_MS) {
+    return { id: 'backup', ok: false, title: 'The server has made no backup for two days', detail: `The newest is ${backups.newest.file}.`, fix: 'Whoever runs this server: run pnpm virga backup, and check the server\'s log for "backup failed".' }
+  }
+  return undefined
 }
 
 /** Replies older than this no longer count against the Desk's health. */
@@ -136,6 +150,11 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
       ? { id: 'usage', ok: false, title: 'This month\'s token cap is used up', detail: `${usage.tokens.toLocaleString('en-US')} of ${usage.cap.toLocaleString('en-US')} tokens used in ${usage.month}.`, fix: 'New Work waits until next month. Raise the monthly cap in Rules to go on now.' }
       : { id: 'usage', ok: true, title: `${Math.round(usage.tokens / usage.cap * 100)}% of this month's tokens used` })
   }
+
+  // Backups are the server's: said only when they are not being made.
+  const backups = await input.backups?.().catch(() => undefined)
+  const backup = backups ? backupCheck(backups, input.now?.() ?? Date.now()) : undefined
+  if (backup) checks.push(backup)
 
   if (input.commands) {
     const commands = await input.commands()

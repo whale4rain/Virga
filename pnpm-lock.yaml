@@ -305,6 +305,9 @@ importers:
       '@tnega/core':
         specifier: workspace:*
         version: link:../../tnega/packages/core
+      '@tnega/home':
+        specifier: workspace:*
+        version: link:../../tnega/packages/home
       '@tnega/host':
         specifier: workspace:*
         version: link:../../tnega/packages/host
@@ -387,9 +390,6 @@ importers:
       '@tnega/effects-pg':
         specifier: workspace:*
         version: link:../../tnega/packages/control/effects-pg
-      '@tnega/home':
-        specifier: workspace:*
-        version: link:../../tnega/packages/home
       '@tnega/project-host':
         specifier: workspace:*
         version: link:../../tnega/packages/project/host

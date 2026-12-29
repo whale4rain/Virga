@@ -16,6 +16,7 @@ import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
+import type { BackupStatus } from './backup.js'
 import { coordinatorFailure, deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
 
 /**
@@ -76,6 +77,8 @@ export interface DeskCapabilitySpec {
   passMs?: number
   /** The Project host of a folder: the same one the HTTP routes use. */
   host(workspace: string): Promise<DeskHost>
+  /** The server's automatic backups, for the health list. */
+  backups?: () => Promise<BackupStatus>
   /** Where the Desk's log lines go; default: the server's stdout and stderr. */
   log?: (entry: DeskLog) => void
   /** An account on this server by login or id: to share a Desk, and to name a shared Desk's owner. */
@@ -245,6 +248,7 @@ export const deskCapability: Plugin = {
           keyFor: keysFor,
           ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
           ...(spec.commands ? { commands: spec.commands } : {}),
+          ...(spec.backups ? { backups: spec.backups } : {}),
         })
         healthCache.set(deskId, { at: Date.now(), checks })
         void checks.catch(() => healthCache.delete(deskId))

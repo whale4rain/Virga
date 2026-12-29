@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { SessionEvent } from '@tnega/session'
 import { commandsStatus } from '../src/commands.js'
-import { keysFor, lastTurnError, unreachable } from '../src/index.js'
+import { backupCheck, keysFor, lastTurnError, unreachable } from '../src/index.js'
 import type { SourceRecord } from '@virga/desk'
 
 const end = (seq: number, error?: string): SessionEvent => ({ id: `e${seq}`, seq, ts: seq, type: 'turn/end', payload: { turn: seq, ...(error ? { error: { message: error } } : {}) } })
@@ -34,4 +34,13 @@ it('says Works run commands in boxes without probing, and asks the sandbox once 
   expect(await local()).toEqual({ ok: false, detail: 'bubblewrap cannot make a user namespace' })
   await local()
   expect(probes).toBe(1)
+})
+
+it('says so when the server\'s backups fail or stop, and nothing while they are made', () => {
+  const now = Date.UTC(2026, 11, 29)
+  const newest = (hours: number) => ({ file: '/b/virga-backup-x.tgz', at: now - hours * 3_600_000, bytes: 1 })
+  expect(backupCheck({ dir: '/b', newest: newest(20) }, now)).toBeUndefined()
+  expect(backupCheck({ dir: '/b' }, now)).toBeUndefined()
+  expect(backupCheck({ dir: '/b', newest: newest(50) }, now)).toMatchObject({ id: 'backup', ok: false, title: 'The server has made no backup for two days' })
+  expect(backupCheck({ dir: '/b', newest: newest(1), failed: { at: now, error: 'pg_dump: server version mismatch' } }, now)).toMatchObject({ ok: false, detail: 'pg_dump: server version mismatch' })
 })
