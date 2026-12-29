@@ -214,7 +214,7 @@ export function todaySummary(lanes: Readonly<Record<DeskLane, number>>, more: { 
   const parts: string[] = []
   // Messages for you wait for you as much as Works do; setup problems are said first, as Virga's own.
   const waiting = lanes.needs + (more.messages ?? 0)
-  if (more.setup) parts.push('Virga needs a hand with its setup')
+  if (more.setup) parts.push(`${count(more.setup, 'thing stops', 'things stop')} Virga from working`)
   if (waiting) parts.push(`${count(waiting, 'thing waits', 'things wait', parts.length > 0)} for you`)
   if (lanes.working) parts.push(`${count(lanes.working, 'piece of work is', 'pieces of work are', parts.length > 0)} running`)
   if (lanes.ready) parts.push(`${count(lanes.ready, 'is', 'are', parts.length > 0)} ready to look at`)

@@ -1,4 +1,4 @@
-import type { DeskForecast, DeskRelay, DeskReply, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
+import type { DeskCheck, DeskForecast, DeskRelay, DeskReply, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
 
 /**
  * Made-up Desks for the preview server (`pnpm --filter @virga/web
@@ -13,6 +13,8 @@ const HOUR = 60 * MIN
 
 interface Scene {
   snapshot: DeskSnapshot
+  /** What `/api/desk/health` says; the quiet scene shows a model account out of credit. */
+  health: DeskCheck[]
   works: DeskWorkDetail[]
   relays: DeskRelay[]
   forecast: DeskForecast
@@ -298,6 +300,9 @@ export function scene(name: FixtureName, now: number): Scene {
   const works = name === 'busy' ? busyWorks(now) : name === 'many' ? manyWorks(now) : name === 'quiet' ? busyWorks(now).filter(view => view.group === 'done') : []
   return {
     snapshot: snapshotOf(now, empty),
+    health: name === 'quiet'
+      ? [{ id: 'model', ok: false, title: "Virga's model account is out of credit", fix: 'Add credit with the model provider, then ask Virga again.', detail: 'LLM request failed with status 402: Insufficient Balance' }]
+      : [{ id: 'model', ok: true, title: 'The model answers' }],
     works,
     relays: name === 'busy' || name === 'many' ? [{
       signalId: 'sig-sam', at: now - 35 * MIN, actor: { id: 'U07SAM', name: 'Sam', bot: false }, contact: 'Sam Ortiz', sourceKind: 'slack', sourceName: 'Acme Slack',
@@ -333,6 +338,7 @@ export function answer(scene: Scene, method: string, path: string): { status: nu
       : []
     return { status: 200, body: { work: { ...view, replies } } }
   }
+  if (p === '/api/desk/health') return { status: 200, body: { checks: scene.health } }
   if (p === '/api/desk/relays') return { status: 200, body: { relays: scene.relays } }
   if (p === '/api/desk/forecast') return { status: 200, body: scene.forecast }
   if (p === '/api/desk/contacts') return { status: 200, body: { contacts: [{ id: 'c-sam', name: 'Sam Ortiz', accounts: [{ sourceId: 'src-slack', actorId: 'U07SAM' }] }, { id: 'c-dana', name: 'Dana Kim', accounts: [{ sourceId: 'src-slack', actorId: 'U02DANA' }, { sourceId: 'src-gh', actorId: 'dana' }] }], suggestions: [] } }

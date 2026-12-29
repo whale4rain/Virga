@@ -98,7 +98,7 @@ it('shortens a long report at a sentence, and says setup and messages wait too',
   expect(short.text.endsWith('.')).toBe(true)
   expect(short.text.length).toBeLessThanOrEqual(280)
   expect(shortened('Short.')).toEqual({ text: 'Short.', rest: false })
-  expect(todaySummary({ needs: 1, working: 0, ready: 0, others: 0, done: 0 }, { messages: 1, setup: 2 })).toBe('Virga needs a hand with its setup. Two things wait for you.')
+  expect(todaySummary({ needs: 1, working: 0, ready: 0, others: 0, done: 0 }, { messages: 1, setup: 2 })).toBe('Two things stop Virga from working. Two things wait for you.')
 })
 
 it('says a Work asked for in the Desk came from you, not a repository', () => {

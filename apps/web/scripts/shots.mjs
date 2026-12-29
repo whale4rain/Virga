@@ -22,6 +22,7 @@ const SHOTS = [
   { name: 'work-running', hash: '#desk/work/w-pg', theme: 'light' },
   { name: 'work-running-dark', hash: '#desk/work/w-pg', theme: 'dark' },
   { name: 'first-run', hash: '#desk', theme: 'light', fixture: 'first-run' },
+  { name: 'out-of-credit', hash: '#desk', theme: 'light', fixture: 'quiet' },
   { name: 'sources', hash: '#desk/sources', theme: 'light' },
   { name: 'rules', hash: '#desk/rules', theme: 'light' },
   { name: 'forecast', hash: '#desk/forecast', theme: 'light' },
