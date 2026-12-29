@@ -335,6 +335,9 @@ importers:
       '@tnega/session':
         specifier: workspace:*
         version: link:../../tnega/packages/session
+      '@tnega/terminal-local':
+        specifier: workspace:*
+        version: link:../../tnega/packages/terminal/terminal-local
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../../tnega/packages/web-kit

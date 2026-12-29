@@ -21,6 +21,7 @@
     "@tnega/runtime": "workspace:*",
     "@tnega/sandbox-local": "workspace:*",
     "@tnega/session": "workspace:*",
+    "@tnega/terminal-local": "workspace:*",
     "@tnega/web-kit": "workspace:*",
     "@virga/desk": "workspace:*",
     "@virga/desk-engine": "workspace:*",
