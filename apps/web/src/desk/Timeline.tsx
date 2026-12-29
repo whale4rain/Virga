@@ -101,11 +101,11 @@ function NoticeItem({ text, at, view }: { text: string; at: number; view: DeskWo
  * bubble, tnega's as plain text with markdown, a Work chip where each Work
  * started, a day line when the day changes, and tnega's answer as it comes.
  */
-export function Timeline({ state, works, now }: { state: ConversationState; works: readonly DeskWorkView[]; now: number }) {
+export function Timeline({ state, works, now, since }: { state: ConversationState; works: readonly DeskWorkView[]; now: number; since?: number | undefined }) {
   const byId = new Map(works.map(view => [view.work.id, view]))
-  const since = state.messages[0]?.createdAt ?? now
+  const opening = state.messages[0]?.createdAt ?? now
   // Works older than the conversation's first message stay in Work; the chat starts where its words do.
-  const shown = works.filter(view => view.work.createdAt >= since - 60_000).map(view => ({ id: view.work.id, createdAt: view.work.createdAt }))
+  const shown = works.filter(view => view.work.createdAt >= opening - 60_000).map(view => ({ id: view.work.id, createdAt: view.work.createdAt }))
   const all = conversationItems(state, shown, works.map(view => ({ id: view.work.id, threadId: view.assignment?.threadId })))
   // A long conversation draws its latest part; earlier messages come in pages when asked for.
   const [limit, setLimit] = useState(TIMELINE_PAGE)
@@ -117,6 +117,9 @@ export function Timeline({ state, works, now }: { state: ConversationState; work
     setLimit(value => value + TIMELINE_PAGE)
     if (hidden <= TIMELINE_PAGE) list.current?.focus({ preventScroll: true })
   }
+  // "Since you were here": one line before the first thing that came while you were away (not your own words).
+  const firstNew = since === undefined ? undefined : items.find(item => item.at > since && item.kind !== 'you')
+  const newCount = firstNew === undefined || since === undefined ? 0 : items.filter(item => item.at > since && item.kind !== 'you').length
   let lastDay = ''
   return (
     <ol className="d-timeline" aria-label="Messages" ref={list} tabIndex={-1}>
@@ -137,7 +140,10 @@ export function Timeline({ state, works, now }: { state: ConversationState; work
             : item.kind === 'notice'
               ? <NoticeItem text={item.text} at={item.at} view={item.workId ? byId.get(item.workId) : undefined} />
               : <li className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} />)}</li>
-        return <Fragment key={item.id}>{divider}{body}</Fragment>
+        const away = item === firstNew
+          ? <li className="d-since" aria-label={`Since you were here: ${newCount} new`}><span aria-hidden>Since you were here</span></li>
+          : null
+        return <Fragment key={item.id}>{divider}{away}{body}</Fragment>
       })}
       {state.thinking && (
         <li className="d-msg tnega live">

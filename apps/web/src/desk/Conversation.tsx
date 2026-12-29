@@ -2,6 +2,7 @@ import { Check } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DESK_SENDER } from '@virga/client/conversation'
 import { api } from '../lib/api'
+import { useAwaySince } from '../lib/seen'
 import { DecisionMoment, Timeline } from './Timeline'
 import type { DeskData } from './DeskApp'
 import { Composer, fillComposer, type ComposerScope } from './Composer'
@@ -90,6 +91,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   // The steps stay until each is done or the person hides them; the greeting explains Virga only before anything is.
   const firstRun = !member && !hidden && steps.some(step => !step.done)
   const fresh = firstRun && steps.every(step => !step.done)
+  const since = useAwaySince(desk.id)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
@@ -116,7 +118,16 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   const opened = Boolean(conversation.state)
   useEffect(() => {
     const element = scroller.current
-    if (opened && element) element.scrollTop = element.scrollHeight
+    if (!opened || !element) return
+    // Back after a while: start where the news starts, as a chat app does, when it is more than a screen away.
+    const line = element.querySelector<HTMLElement>('.d-since')
+    const top = line ? line.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop : undefined
+    if (top !== undefined && element.scrollHeight - top > element.clientHeight) {
+      element.scrollTop = Math.max(0, top - 64)
+      pinned.current = false
+      return
+    }
+    element.scrollTop = element.scrollHeight
   }, [opened])
 
   const sendToDesk = async (text: string): Promise<boolean> => {
@@ -157,13 +168,13 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
         <div className="d-chat-column">
           <header className="d-hello">
             <h1 className="d-greeting">{greeting(new Date(data.now).getHours())}</h1>
-            <p className="d-hello-line">{fresh ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts, { messages: relays.length, setup: failingChecks(checks, firstRun && !steps[0]?.done).length })}</p>
+            <p className="d-hello-line">{fresh ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts, { messages: relays.length, setup: failingChecks(checks, firstRun && !steps[0]?.done).length, finished: data.works.filter(view => (view.work.ended?.at ?? 0) > since).length })}</p>
           </header>
           {firstRun && <FirstRun steps={steps} said={said} examples={!openWork} onHide={() => { localStorage.setItem(hideKey(desk.id), '1'); setHidden(true) }} />}
           {conversation.error && !conversation.state && (
             <div className="d-notice err" role="alert"><div className="grow"><strong>Could not read the conversation</strong><span>{conversation.error}</span></div><button type="button" className="d-btn" onClick={() => void conversation.reload()}>Try again</button></div>
           )}
-          {conversation.state && <Timeline key={desk.id} state={conversation.state} works={data.works} now={data.now} />}
+          {conversation.state && <Timeline key={desk.id} state={conversation.state} works={data.works} now={data.now} since={since} />}
           {conversation.state?.decisions.filter(decision => !answered.includes(decision.id)).map(decision => (
             <DecisionMoment key={decision.id} decision={decision} onChoose={async choice => {
               await api.deskDecide(desk.workspace, desk.id, decision.id, choice)

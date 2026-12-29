@@ -156,6 +156,9 @@
 .d-timeline { list-style: none; display: flex; flex-direction: column; gap: 18px; }
 .d-day { display: flex; justify-content: center; padding: 6px 0 0; }
 .d-day span { font-size: var(--d-text-xs); color: var(--d-text-3); font-weight: 500; }
+/* Where the news starts: a quiet line with words, not a colour (desk.md, "While you were away"). */
+.d-since { display: flex; justify-content: center; padding: 6px 0 0; list-style: none; }
+.d-since span { font-size: var(--d-text-xs); font-weight: 600; color: var(--d-text); }
 .d-msg { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .d-msg.you { align-items: flex-end; }
 .d-bubble {

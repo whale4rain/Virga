@@ -334,3 +334,20 @@ it('says who can ask by the names you know them by', async () => {
   show({ page: 'sources' })
   expect(await screen.findByText('Who can ask: Alice Chen.')).toBeTruthy()
 })
+
+it('marks what came while you were away, and a Work with news you have not opened', async () => {
+  const now = Date.now()
+  localStorage.setItem('virga.seen.desk-1', JSON.stringify({ since: now - 10 * 3_600_000, desk: now - 3_600_000, works: {} }))
+  vi.spyOn(api, 'deskConversation').mockResolvedValue({
+    coordinatorId: 'coord', cursor: 0, threads: {}, decisions: [], thinking: false, live: '',
+    messages: [
+      { messageId: 'm1', sender: { kind: 'user', id: 'user' }, recipients: [{ kind: 'agent', id: 'coord' }], placement: 'main', kind: 'user-message', text: 'bump playwright', createdAt: now - 2 * 3_600_000 },
+      { messageId: 'm2', sender: { kind: 'agent', id: 'coord' }, recipients: [{ kind: 'user', id: 'user' }], placement: 'main', kind: 'agent-reply', text: 'Bumped; one test needs you.', createdAt: now - 60_000 },
+    ],
+  })
+  show({ page: 'work' })
+  expect(await screen.findByLabelText(/^Since you were here/)).toBeTruthy()
+  const panel = within(screen.getByRole('complementary', { name: 'Work' }))
+  expect(panel.getByText(', new')).toBeTruthy()
+  localStorage.clear()
+})

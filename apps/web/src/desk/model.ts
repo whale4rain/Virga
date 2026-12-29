@@ -210,7 +210,7 @@ function count(n: number, one: string, many: string, lower = false): string {
 }
 
 /** The line under the greeting: what waits for you, what runs, what is ready. */
-export function todaySummary(lanes: Readonly<Record<DeskLane, number>>, more: { messages?: number; setup?: number } = {}): string {
+export function todaySummary(lanes: Readonly<Record<DeskLane, number>>, more: { messages?: number; setup?: number; finished?: number } = {}): string {
   const parts: string[] = []
   // Messages for you wait for you as much as Works do; setup problems are said first, as Virga's own.
   const waiting = lanes.needs + (more.messages ?? 0)
@@ -218,10 +218,14 @@ export function todaySummary(lanes: Readonly<Record<DeskLane, number>>, more: { 
   if (waiting) parts.push(`${count(waiting, 'thing waits', 'things wait', parts.length > 0)} for you`)
   if (lanes.working) parts.push(`${count(lanes.working, 'piece of work is', 'pieces of work are', parts.length > 0)} running`)
   if (lanes.ready) parts.push(`${count(lanes.ready, 'is', 'are', parts.length > 0)} ready to look at`)
-  if (parts.length === 0) return 'Nothing needs you. Virga is listening.'
+  // While you were away: what finished, said once, after what is still open.
+  const finished = more.finished ? `${count(more.finished, 'piece of work', 'pieces of work', parts.length > 0)} finished since you were here` : undefined
+  if (parts.length === 0) return finished ? `${finished}. Nothing needs you.` : 'Nothing needs you. Virga is listening.'
+  if (finished) parts.push(finished)
   const [first, ...rest] = parts
   if (rest.length === 0) return `${first}.`
-  return `${first}. ${rest.length === 2 ? `${capital(rest[0] ?? '')}, and ${rest[1]}` : capital(rest[0] ?? '')}.`
+  const last = rest.at(-1) ?? ''
+  return `${first}. ${rest.length > 1 ? `${capital(rest.slice(0, -1).join(', '))}, and ${last}` : capital(last)}.`
 }
 
 function capital(text: string): string {

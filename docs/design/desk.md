@@ -93,6 +93,23 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 - **People**: people you know first, sharing the Desk last.
 - A Work says when a reply on its thread is not getting through, or was given up.
 
+## While you were away
+
+Like a mail client or a chat app, Virga keeps what you have seen (in this browser, per Desk,
+`lib/seen.ts`): when the conversation was last on screen, and when you last opened each Work.
+
+- **The conversation** shows a quiet "Since you were here" line before the first thing that came
+  while you were away (not your own words), and opens there when the news is more than a screen
+  long. Back after 15 minutes in another tab counts as being away.
+- **The greeting** adds what finished meanwhile ("Two pieces of work finished since you were
+  here"), after what is still open.
+- **All work**: a Work with news you have not opened (it started, reported, asked, ended or heard
+  something; your own notes are not news) has its title in heavier type, as an unread mail; a
+  screen reader hears ", new". No dot, no count, no colour.
+- **A Work**: "Now" says "new since you last looked" when it is; Activity shows a line where the
+  new part starts and never folds it away.
+- A Desk opened in a browser for the first time starts with nothing new.
+
 ## Stop in plain view
 
 While a Work runs, **Stop** sits at the end of its state line (it still asks first), as on other

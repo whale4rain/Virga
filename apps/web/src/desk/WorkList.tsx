@@ -1,3 +1,4 @@
+import { isNew, useSeen } from '../lib/seen'
 import { useState } from 'react'
 import { api } from '../lib/api'
 import type { DeskWorkView } from '@virga/client/desk'
@@ -6,13 +7,14 @@ import { Signal } from '../ui/Signal'
 import { deskHash, GROUP_TITLE, rowLine, shortTime, signalOf, stageLabel } from './model'
 
 /** One Work as a row: its signal, its title (bold on your turn), one grey line, and a time when it has no bead. */
-export function WorkRow({ view, now, current }: { view: DeskWorkView; now: number; current?: boolean }) {
+export function WorkRow({ view, now, current, fresh = false }: { view: DeskWorkView; now: number; current?: boolean; fresh?: boolean }) {
   const kind = signalOf(view)
   const line = rowLine(view)
   return (
-    <a className={`d-work-row${kind === 'you' ? ' yours' : ''}`} href={deskHash({ page: 'work', workId: view.work.id })} aria-current={current ? 'page' : undefined}>
+    <a className={`d-work-row${kind === 'you' ? ' yours' : ''}${fresh ? ' fresh' : ''}`} href={deskHash({ page: 'work', workId: view.work.id })} aria-current={current ? 'page' : undefined}>
       <span className="d-work-row-text">
-        <span className="d-work-row-title">{view.work.title}</span>
+        {/* News you have not opened yet reads heavier, as an unread mail does (desk.md, "While you were away"). */}
+        <span className="d-work-row-title">{view.work.title}{fresh && <span className="visually-hidden">, new</span>}</span>
         <span className="d-work-row-line">{line}</span>
       </span>
       <Signal kind={kind} label={stageLabel(view)} time={shortTime(deskWorkTouched(view), now)} />
@@ -30,7 +32,8 @@ const OLDER_DONE = 1000
  * All work (desk.md, "Work"): grouped by who has the ball. Your turn first in
  * rust, finished work folded to one line until asked.
  */
-export function WorkList({ works, now, currentId }: { works: readonly DeskWorkView[]; now: number; currentId?: string | undefined }) {
+export function WorkList({ deskId, works, now, currentId }: { deskId: string; works: readonly DeskWorkView[]; now: number; currentId?: string | undefined }) {
+  const seen = useSeen(deskId)
   const [showDone, setShowDone] = useState(false)
   const [query, setQuery] = useState('')
   const [older, setOlder] = useState<{ works: DeskWorkView[]; error?: string; busy: boolean } | undefined>()
@@ -95,7 +98,7 @@ export function WorkList({ works, now, currentId }: { works: readonly DeskWorkVi
                   {GROUP_TITLE[group.group]}<span className="n">{group.works.length}</span>
                 </h3>
               )}
-            {(!done || openDone) && group.works.map(view => <WorkRow key={view.work.id} view={view} now={now} current={view.work.id === currentId} />)}
+            {(!done || openDone) && group.works.map(view => <WorkRow key={view.work.id} view={view} now={now} current={view.work.id === currentId} fresh={view.work.id !== currentId && isNew(seen, view)} />)}
             {done && openDone && olderButton}
           </section>
         )

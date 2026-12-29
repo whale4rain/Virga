@@ -112,6 +112,12 @@ it('says a Work asked for in the Desk came from you, not a repository', () => {
   expect(originLine(base)).toBe('alice on issue #212')
 })
 
+it('says what finished while you were away, after what is still open', () => {
+  const none = { needs: 0, working: 0, ready: 0, others: 0, done: 0 }
+  expect(todaySummary(none, { finished: 2 })).toBe('Two pieces of work finished since you were here. Nothing needs you.')
+  expect(todaySummary({ ...none, needs: 1, working: 2, ready: 1 }, { finished: 1 })).toBe('One thing waits for you. Two pieces of work are running, one is ready to look at, and one piece of work finished since you were here.')
+})
+
 it('leaves a running Work\'s latest report out of its story, since Now already says it', () => {
   const first: DeskReport = { kind: 'progress', text: 'Listed the extensions.', at: 2 }
   const last: DeskReport = { kind: 'progress', text: 'Testing on a copy.', at: 3 }

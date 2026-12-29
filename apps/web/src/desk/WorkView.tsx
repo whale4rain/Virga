@@ -1,10 +1,11 @@
 import { GitPullRequest, MoreHorizontal } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { ConversationThread } from '@virga/client/conversation'
 import type { DeskInput, DeskReport, DeskWorkDetail } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import { Menu, type MenuEntry } from '../ui/Menu'
+import { markWorkSeen, workSeenAt } from '../lib/seen'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
@@ -71,15 +72,18 @@ function Plan({ steps }: { steps: NonNullable<ConversationThread['checklist']> }
 
 const SHOWN = 5
 
-function Activity({ entries }: { entries: readonly ActivityEntry[] }) {
+function Activity({ entries, since }: { entries: readonly ActivityEntry[]; since?: number | undefined }) {
   const [all, setAll] = useState(false)
-  const hidden = all ? 0 : Math.max(0, entries.length - SHOWN)
+  // What came since you last looked is never folded away, however much it is.
+  const firstNew = since === undefined ? -1 : entries.findIndex(entry => entry.at > since && !(entry.kind === 'input' && entry.input.kind === 'note'))
+  const hidden = all ? 0 : Math.max(0, Math.min(entries.length - SHOWN, firstNew > 0 ? firstNew : entries.length))
   return (
     <section className="d-section" aria-labelledby="d-work-activity">
       <h3 id="d-work-activity" className="d-section-head">Activity</h3>
       {hidden > 0 && <button type="button" className="d-btn quiet small d-more" onClick={() => setAll(true)}>Show {hidden} earlier</button>}
       <ol className="d-history">
-        {entries.slice(hidden).map(entry => entry.kind === 'report'
+        {entries.slice(hidden).map((entry, index) => {
+          const item = entry.kind === 'report'
           ? (
             <li key={entry.id} className={`report ${entry.report.kind}`}>
               <p className="d-meta">Virga · {REPORT_WORD[entry.report.kind]} · {when(entry.at)}</p>
@@ -92,7 +96,11 @@ function Activity({ entries }: { entries: readonly ActivityEntry[] }) {
               <p className="d-meta">{INPUT_WHO[entry.input.kind]} · {when(entry.at)}{entry.input.readAt ? ' · read' : entry.input.deliveredAt ? ' · delivered' : ''}</p>
               <p className={entry.input.kind === 'signal' ? 'd-quote-text' : 'd-prose'}>{inputText(entry.input)}</p>
             </li>
-          ))}
+          )
+          return firstNew > 0 && index + hidden === firstNew
+            ? <Fragment key={entry.id}><li className="d-since" aria-label="New since you last looked"><span aria-hidden>New since you last looked</span></li>{item}</Fragment>
+            : item
+        })}
       </ol>
     </section>
   )
@@ -133,6 +141,10 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const [busy, setBusy] = useState(false)
   const [allNow, setAllNow] = useState(false)
   const [error, setError] = useState<string | undefined>()
+  // When you last looked, held for this visit; the record moves on while the Work is open.
+  const deskId = data.snapshot.desk.id
+  const [lastLooked] = useState(() => workSeenAt(deskId, workId))
+  useEffect(() => { if (detail) markWorkSeen(deskId, workId) }, [deskId, workId, detail])
 
   const act = async (run: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
@@ -244,7 +256,10 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
 
       {(work.latestReport || work.ended) && (
         <section className="d-section" aria-labelledby="d-work-now">
-          <h3 id="d-work-now" className="d-section-head">{ended ? 'How it ended' : 'Now'}</h3>
+          <h3 id="d-work-now" className="d-section-head">
+            {ended ? 'How it ended' : 'Now'}
+            {lastLooked !== undefined && Math.max(work.ended?.at ?? 0, work.latestReport?.at ?? 0) > lastLooked && <span className="d-section-new"> · new since you last looked</span>}
+          </h3>
           {work.ended
             ? <p className="d-prose">{stageLabel(detail)} {when(work.ended.at)}{work.ended.reason ? `. ${work.ended.reason}` : '.'}</p>
             : work.latestReport && (() => {
@@ -301,7 +316,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         </dl>
       </section>
 
-      {activity.length > 0 && <Activity entries={activity} />}
+      {activity.length > 0 && <Activity entries={activity} since={lastLooked} />}
     </article>
   )
 }
