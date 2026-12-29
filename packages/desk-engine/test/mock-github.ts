@@ -14,14 +14,27 @@ export interface PostedComment {
  * A stand-in for GitHub's REST API: it takes issue comments and answers
  * like GitHub does. `failNext` makes the next requests fail with a status.
  */
-export async function mockGithub(): Promise<{ apiBase: string; comments: PostedComment[]; failNext: number[]; close(): Promise<void> }> {
+export async function mockGithub(): Promise<{ apiBase: string; comments: PostedComment[]; failNext: number[]; pulls: Map<number, { title: string; runs: unknown[] }>; close(): Promise<void> }> {
   const comments: PostedComment[] = []
+  // Pull requests with their head commit's check runs, for status reads.
+  const pulls = new Map<number, { title: string; runs: unknown[] }>()
   const failNext: number[] = []
   let nextId = 9_000
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => chunks.push(chunk))
     req.on('end', () => {
+      const pull = /^\/repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/.exec(req.url ?? '')
+      const runs = /^\/repos\/[^/]+\/[^/]+\/commits\/sha-(\d+)\/check-runs/.exec(req.url ?? '')
+      const known = pulls.get(Number(pull?.[1] ?? runs?.[1]))
+      if (req.method === 'GET' && known && pull) {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ title: known.title, head: { sha: `sha-${pull[1]}` } }))
+        return
+      }
+      if (req.method === 'GET' && known && runs) {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ check_runs: known.runs }))
+        return
+      }
       const match = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/.exec(req.url ?? '')
       if (req.method !== 'POST' || !match?.[1] || !match[2]) {
         res.writeHead(404).end('{"message":"Not Found"}')
@@ -45,6 +58,7 @@ export async function mockGithub(): Promise<{ apiBase: string; comments: PostedC
     apiBase: `http://127.0.0.1:${port}`,
     comments,
     failNext,
+    pulls,
     close: () => new Promise<void>(done => server.close(() => done())),
   }
 }

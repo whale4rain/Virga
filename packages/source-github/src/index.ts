@@ -164,10 +164,8 @@ function prTopic(source: SourceRecord, config: GithubSourceConfig, number: numbe
   }
 }
 
-/** A commit's check runs as one state: any failed is failing (named), any not done is pending; none, no checks. */
-export function checksOf(runs: ReadonlyArray<Obj | undefined>): TopicChecks | undefined {
-  if (runs.length === 0) return undefined
-  // A check that ran again counts by its newest run.
+/** A check that ran again counts by its newest run: each check's newest, by name. */
+function latestRuns(runs: ReadonlyArray<Obj | undefined>): Map<string, Obj> {
   const latest = new Map<string, Obj>()
   for (const run of runs) {
     const name = str(run, 'name')
@@ -175,6 +173,13 @@ export function checksOf(runs: ReadonlyArray<Obj | undefined>): TopicChecks | un
     const known = latest.get(name)
     if (!known || (num(run, 'id') ?? 0) > (num(known, 'id') ?? 0)) latest.set(name, run)
   }
+  return latest
+}
+
+/** A commit's check runs as one state: any failed is failing (named), any not done is pending; none, no checks. */
+export function checksOf(runs: ReadonlyArray<Obj | undefined>): TopicChecks | undefined {
+  if (runs.length === 0) return undefined
+  const latest = latestRuns(runs)
   // A cancelled check never passed: on the page it is not green (it does not start a Work, though).
   const failing = [...latest].filter(([, run]) => FAILED_CHECKS.has(str(run, 'conclusion') ?? '') || str(run, 'conclusion') === 'cancelled').map(([name]) => name).sort()
   if (failing.length > 0) return { state: 'failing', failing }
@@ -200,13 +205,18 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
   // lists none for those either), and a `check_run` payload does not say which repository its commit
   // is from. So it becomes no branch Topic here: the `check_suite` event, which names it, does that.
   if (topics.length === 0) return []
+  return [checkRunSignal(run, conclusion, id, topics)]
+}
+
+/** One failed check run as the Signal its webhook makes, on these Topics. */
+function checkRunSignal(run: Obj, conclusion: string, id: number, topics: TopicRef[]): SignalInput {
   const app = obj(run.app)
   const appName = str(app, 'name') ?? 'CI'
   const sha = str(run, 'head_sha')?.slice(0, 7)
   const url = str(run, 'html_url') ?? str(run, 'details_url')
   const text = [`Check "${str(run, 'name') ?? 'check'}" ended ${conclusion.replace(/_/g, ' ')}${sha ? ` on ${sha}` : ''}.`, str(obj(run.output), 'title'), clip(str(obj(run.output), 'summary'), CHECK_SUMMARY_CHARS)]
     .filter(Boolean).join('\n')
-  return [{
+  return {
     externalId: `check-run:${id}:${conclusion}`,
     at: time(str(run, 'completed_at')),
     actor: { id: str(app, 'slug') ?? 'ci', name: appName, bot: true },
@@ -214,7 +224,7 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
     body: { text, ...(url ? { url } : {}) },
     topics,
     meta: { event: 'check_run', action: 'completed', conclusion },
-  }]
+  }
 }
 
 /**
@@ -419,8 +429,16 @@ function githubKind(options: SourceGithubOptions): SourceKind {
       const title = str(pull, 'title')
       const sha = str(obj(pull?.head), 'sha')
       const runs = sha ? await get(`commits/${sha}/check-runs?per_page=100`) : undefined
-      const checks = checksOf(Array.isArray(runs?.check_runs) ? runs.check_runs.map(obj) : [])
-      return { ...(title ? { title } : {}), ...(checks ? { checks } : {}) }
+      const list = Array.isArray(runs?.check_runs) ? runs.check_runs.map(obj) : []
+      const checks = checksOf(list)
+      // A failed run the webhook did not bring (none set up, or it was lost) reaches the Work all the same.
+      const topic = prTopic(source, githubConfig(source.config), Number(match[1]))
+      const signals = [...latestRuns(list).values()].flatMap(run => {
+        const conclusion = str(run, 'conclusion')
+        const id = num(run, 'id')
+        return id !== undefined && conclusion && FAILED_CHECKS.has(conclusion) ? [checkRunSignal(run, conclusion, id, [topic])] : []
+      })
+      return { ...(title ? { title } : {}), ...(checks ? { checks } : {}), ...(signals.length ? { signals } : {}) }
     },
     async send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult> {
       const config = githubConfig(source.config)

@@ -1539,3 +1539,24 @@ it('knows a Source reached it by when things arrive, not by the platform\'s even
   await engine.receive('desk-1', sourceId, { externalId: 'late-1', at: old, actor: { id: 'alice', bot: false }, body: { text: 'old' }, topics: [{ externalKey: 'issue/3' }] })
   expect(await engine.sourcesHeard('desk-1')).toEqual({ [sourceId]: clock })
 })
+
+it('sends a Ready Work back to work when its own pull request\'s checks fail, with no webhook, once', async () => {
+  const { engine, github, accepted, settle } = await desk()
+  const workId = await accepted(970, '@tnega-bot fix the flaky upload test', 'Flaky upload')
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'opened', pr: '#971' })
+  await settle()
+  github.pulls.set(971, { title: 'Fix the flaky upload test', runs: [{ id: 55, name: 'test', status: 'completed', conclusion: 'failure', head_sha: 'sha-971', app: { slug: 'ci', name: 'CI' } }] })
+  clock += 6 * 60_000
+  await engine.due()
+  await settle()
+  const view = await engine.workDetail('desk-1', workId)
+  const checks = view?.work.inputs.filter(input => input.text.includes('Check "test" ended failure'))
+  expect(checks).toHaveLength(1)
+  expect(view?.topics.find(topic => topic.externalKey === 'pr/971')).toMatchObject({ title: 'Fix the flaky upload test', checks: { state: 'failing', failing: ['test'] } })
+  // Read again (the page, the next watch): the same run reaches it once.
+  clock += 6 * 60_000
+  await engine.due()
+  await engine.workDetail('desk-1', workId)
+  await settle()
+  expect((await engine.work('desk-1', workId))?.work.inputs.filter(input => input.text.includes('Check "test" ended failure'))).toHaveLength(1)
+})

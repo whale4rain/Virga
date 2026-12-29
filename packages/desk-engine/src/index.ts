@@ -226,6 +226,8 @@ export interface CoordinatorFailure {
 /** How long a pull request's status read for a Work's page is kept, and how long a read may take. */
 const TOPIC_STATUS_MS = 60_000
 const TOPIC_STATUS_WAIT_MS = 3_000
+/** How often the checks of Ready Works' own pull requests are read. */
+const PULL_WATCH_MS = 5 * 60_000
 
 /** The fixed limits a risky outside request adds to its Mandate, whatever scope the coordinator wrote. */
 const RISK_LIMITS: Readonly<Record<Risk, string>> = {
@@ -245,6 +247,7 @@ class DeskEngine extends DeskService {
   private readonly store: DeskStore
   private readonly sourceKinds: SourcesService
   private readonly statusCache = new Map<string, { at: number; status: TopicStatus }>()
+  private pullsReadAt = 0
   private readonly effects: EffectService
   private readonly now: () => number
   private readonly timeoutMs: number
@@ -1975,17 +1978,60 @@ class DeskEngine extends DeskService {
   private async withStatus(source: SourceRecord | undefined, topic: TopicView): Promise<TopicView> {
     const kind = source ? this.sourceKinds.kind(source.kind) : undefined
     if (!source || !kind?.topicStatus || topic.closed || !topic.externalKey.startsWith('pr/')) return topic
-    const key = `${source.id}:${topic.externalKey}`
-    const known = this.statusCache.get(key)
-    let status = known && this.now() - known.at < TOPIC_STATUS_MS ? known.status : undefined
-    if (!status) {
-      const read = kind.topicStatus(source, topic.externalKey)
-      const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), TOPIC_STATUS_WAIT_MS).unref())
-      status = await Promise.race([read, timeout]).catch(() => undefined) ?? (known?.status ?? {})
-      this.statusCache.set(key, { at: this.now(), status })
-      if (this.statusCache.size > 500) this.statusCache.delete(this.statusCache.keys().next().value ?? key)
-    }
+    const status = await this.pullStatus(source, topic.externalKey)
     return { ...topic, ...(!topic.title && status.title ? { title: status.title } : {}), ...(status.checks ? { checks: status.checks } : {}) }
+  }
+
+  /**
+   * A pull request's status, read at most once a minute. A fresh read's failed checks are
+   * received as the Signals their webhook makes (same ids, so once however they arrive):
+   * a Work that said ready hears that its pull request's checks fail even with no webhook.
+   */
+  private async pullStatus(source: SourceRecord, externalKey: string): Promise<TopicStatus> {
+    const kind = this.sourceKinds.kind(source.kind)
+    if (!kind?.topicStatus) return {}
+    const key = `${source.id}:${externalKey}`
+    const known = this.statusCache.get(key)
+    if (known && this.now() - known.at < TOPIC_STATUS_MS) return known.status
+    const read = kind.topicStatus(source, externalKey)
+    const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), TOPIC_STATUS_WAIT_MS).unref())
+    const fresh = await Promise.race([read, timeout]).catch(() => undefined)
+    const status = fresh ?? known?.status ?? {}
+    this.statusCache.set(key, { at: this.now(), status })
+    if (this.statusCache.size > 500) this.statusCache.delete(this.statusCache.keys().next().value ?? key)
+    for (const signal of fresh?.signals ?? []) {
+      await this.receive(source.deskId, source.id, signal).catch((error: unknown) => {
+        this.log({ level: 'warn', deskId: source.deskId, text: `a check read from ${source.name} was not taken in: ${errorText(error)}` })
+      })
+    }
+    return status
+  }
+
+  /**
+   * Every few minutes, the checks of each pull request a Work opened and said is ready: so a
+   * failing check sends it back to work even where no webhook comes (polling, a lost delivery).
+   */
+  private async watchPulls(desks: readonly DeskRecord[]): Promise<void> {
+    if (this.now() - this.pullsReadAt < PULL_WATCH_MS) return
+    this.pullsReadAt = this.now()
+    for (const desk of desks) {
+      if (this.closed) return
+      const watched = await this.store.atomic(desk.id, async tx => {
+        const out: Array<{ source: SourceRecord; externalKey: string }> = []
+        const sources = new Map((await tx.sources()).map(source => [source.id, source]))
+        for (const work of await tx.works({ open: true })) {
+          if (work.latestReport?.kind !== 'ready') continue
+          for (const follow of await tx.followsOf(work.id)) {
+            if (!follow.own || follow.closed) continue
+            const topic = await tx.topic(follow.topicId)
+            const source = topic ? sources.get(topic.sourceId) : undefined
+            if (topic && source?.enabled && !topic.closed && topic.externalKey.startsWith('pr/')) out.push({ source, externalKey: topic.externalKey })
+          }
+        }
+        return out
+      }, { lock: false }).catch(() => [])
+      for (const pull of watched) await this.pullStatus(pull.source, pull.externalKey)
+    }
   }
 
   /** The followed Topics, named; `last` adds when each last heard a message. */
@@ -2054,6 +2100,7 @@ class DeskEngine extends DeskService {
         await this.probeOutages(desks.filter(desk => desk.modelOutage !== undefined))
         await this.watchModel(desks.filter(desk => desk.modelOutage === undefined))
         await this.readUsage(desks)
+        await this.watchPulls(desks)
         await this.relay()
       } while (this.again && !this.closed)
     })()
