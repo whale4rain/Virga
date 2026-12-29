@@ -54,7 +54,8 @@ export function WorkList({ deskId, works, now, currentId, running }: { deskId: s
   // The server sent only the latest ended Works: a search looks in the older ones too, by itself.
   const canOlder = doneCount >= SERVER_DONE && !older?.works.length
   const searching = words.length > 0
-  useEffect(() => { if (searching && canOlder && !older) loadOlder() })
+  const wantsOlder = searching && canOlder && !older
+  useEffect(() => { if (wantsOlder) loadOlder() })
   const olderButton = canOlder && (
     <div className="d-actions d-more">
       <button type="button" className="d-btn quiet small" disabled={older?.busy} onClick={loadOlder}>{older?.error ? 'Try again' : 'Show older'}</button>
@@ -72,7 +73,8 @@ export function WorkList({ deskId, works, now, currentId, running }: { deskId: s
   // A search is one list, best match first, finished Works among the rest: that is usually what it is for.
   if (searching) {
     const found = findWorks(all, query)
-    const status = older?.busy ? 'Looking in older work too…'
+    // Until the older Works are read, the count would be wrong: say it is still looking.
+    const status = older?.busy || wantsOlder ? 'Looking in older work too…'
       : found.length === 0 ? 'No work matches that. Try a name, an issue number or a word from what it did.'
       : found.length === 1 ? '1 work' : `${found.length} works`
     return (

@@ -32,3 +32,10 @@ it('finds by every word, in titles and hints, and opens the Work', () => {
   expect(jumpTargets(works, 'who may').map(target => target.title)).toEqual(['Rules'])
   expect(jumpTargets(works, 'nothing like this')).toEqual([])
 })
+
+it('keeps a matching page when many Works match too', () => {
+  const many = Array.from({ length: 20 }, (_, index) => view(`m${index}`, `Rules check ${index}`, 'done', 'ended'))
+  const found = jumpTargets(many, 'rules')
+  expect(found).toHaveLength(12)
+  expect(found.at(-1)?.title).toBe('Rules')
+})

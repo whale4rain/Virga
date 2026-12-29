@@ -51,7 +51,8 @@ export function jumpTargets(works: readonly DeskWorkView[], query: string): Jump
   // A search finds any Work you remember a word of, not only the latest done (desk.md, "Finding a Work").
   const pages = PAGES.filter(page => words.every(word => `${page.title} ${page.hint}`.toLowerCase().includes(word)))
   const ordered = deskDock(works, { doneLimit: works.length }).flatMap(group => group.works)
-  return [...findWorks(ordered, query).map(match => target(match.view, match.where)), ...pages].slice(0, 12)
+  // A page that matches keeps its place: words from reports can match many Works.
+  return [...findWorks(ordered, query).slice(0, 12 - pages.length).map(match => target(match.view, match.where)), ...pages]
 }
 
 /**
