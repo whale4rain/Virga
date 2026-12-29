@@ -81,7 +81,7 @@ import {
   WORK_LIST_ENDED,
 } from '@virga/desk'
 import { DEFAULT_POLICY, acceptsInferred, actingRules, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
-import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules } from './act.js'
+import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules, waitingAssignments } from './act.js'
 import { contactName, contactSuggestions, relayable, relayView, withContact } from './relay.js'
 import type { DeskTx } from '@virga/desk-store'
 import type { EffectService } from '@tnega/effects'
@@ -988,9 +988,13 @@ class DeskEngine extends DeskService {
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
     // Each run gets the Policy's budget as it is now: raising or lowering it in Rules reaches open Work.
     work.mandate.budget = { ...limits.budget }
-    const free = !await this.capped(tx, limits) && await slotFree(tx, limits, work)
+    const capped = await this.capped(tx, limits)
+    const free = !capped && await slotFree(tx, limits, work)
     // A waiting one keeps the turn it replaces, so its own launch stops that turn first (see above).
-    const assignment: Assignment = { id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now(), ...(!free && replaces ? { replaces } : {}) }
+    const assignment: Assignment = {
+      id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now(),
+      ...(!free && replaces ? { replaces } : {}), ...(!free ? { waitingFor: capped ? 'cap' as const : 'slot' as const } : {}),
+    }
     delete work.delivery
     // A new Assignment gets a fresh budget.
     delete work.spent
@@ -1009,11 +1013,20 @@ class DeskEngine extends DeskService {
   /** Launches Assignments that waited for a slot, as slots free up. */
   private async fillSlots(tx: DeskTx): Promise<void> {
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
-    if (await this.capped(tx, limits)) return
+    const capped = await this.capped(tx, limits)
+    // Waiting Works say why: the screen offers a higher cap, or more slots.
+    for (const waiting of await waitingAssignments(tx)) {
+      const why = capped ? 'cap' : 'slot'
+      if (waiting.waitingFor === why) continue
+      waiting.waitingFor = why
+      await tx.putAssignment(waiting)
+    }
+    if (capped) return
     for (const { work, assignment } of await launchable(tx, limits)) {
       const replaces = assignment.replaces
       assignment.status = 'pending'
       delete assignment.replaces
+      delete assignment.waitingFor
       await tx.putAssignment(assignment)
       await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id, ...(replaces ? { replaces } : {}) } })
     }

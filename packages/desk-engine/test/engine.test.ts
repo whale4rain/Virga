@@ -1435,7 +1435,7 @@ it('adds up what Works and the coordinator use by day, and holds new Work once t
   // Over the cap: an accepted Work waits, and the owner hears it once.
   const held = await accepted(801, '@tnega-bot second', 'Second')
   await accepted(802, '@tnega-bot third', 'Third')
-  expect((await engine.work('desk-1', held))?.assignment?.status).toBe('waiting')
+  expect((await engine.work('desk-1', held))?.assignment).toMatchObject({ status: 'waiting', waitingFor: 'cap' })
   expect(ofKind(asked, DESK_EFFECTS.notify).filter(effect => String(effect.payload.text).includes('this month\'s'))).toHaveLength(1)
   // A higher cap lets it start.
   await engine.savePolicy('desk-1', policy(5_000_000), { by: 'acct-alice' })
@@ -1485,4 +1485,20 @@ it('never posts a secret: a Work\'s reply carrying one is refused, any other is 
   const notices = ofKind(asked, DESK_EFFECTS.notify).map(effect => String(effect.payload.text)).filter(text => text.includes('was not posted'))
   expect(notices).toHaveLength(3)
   expect(notices.join(' ')).not.toContain(source.hookSecret ?? 'never')
+})
+
+it('frees the slot of a Work that only waits on its own pull request, and says why a Work waits', async () => {
+  const { engine, source, accepted, settle } = await desk()
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { slots: 1 } }, { by: 'acct-alice' })
+  await accepted(950, '@tnega-bot one', 'One')
+  // One slot, and the one kept for people's asks: the third waits for a slot.
+  await accepted(951, '@tnega-bot two', 'Two')
+  const third = await accepted(952, '@tnega-bot three', 'Three')
+  expect((await engine.work('desk-1', third))?.assignment).toMatchObject({ status: 'waiting', waitingFor: 'slot' })
+  // The first opens its pull request and says it is ready: it waits on the review, and its slot frees.
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'opened', pr: '#953' })
+  await settle()
+  const after = await engine.work('desk-1', third)
+  expect(after?.assignment?.status).toBe('running')
+  expect(after?.assignment?.waitingFor).toBeUndefined()
 })

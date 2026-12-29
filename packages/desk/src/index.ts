@@ -704,6 +704,8 @@ export interface Assignment {
   endReason?: string
   /** A waiting Assignment's previous thread, whose turn its launch stops first. */
   replaces?: string
+  /** Why a waiting Assignment waits: every slot is taken, or this month's token cap is used up. */
+  waitingFor?: 'slot' | 'cap'
 }
 
 /** A Work following a Topic: the only thing that routes. */
