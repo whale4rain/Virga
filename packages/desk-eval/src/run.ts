@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { workspaceProjectStateRoot } from '@tnega/home'
 import { ProjectHost } from '@tnega/project-host'
 import { webServer } from '@tnega/web-kit'
-import { DESK_SOURCE, ruleSubject, type DeskService, type OutboxMessage, type PolicyBody, type WorkView } from '@virga/desk'
+import { DESK_SOURCE, OWNER_WAYS, ruleSubject, type DeskService, type OutboxMessage, type PolicyBody, type WorkView } from '@virga/desk'
 import { deskCapability, deskProjectExtensions } from '@virga/server'
 import { fixtureRepository } from './fixture.js'
 import { EVAL_ACCOUNT, EVAL_REPO, EVAL_RULES, EVAL_RULE_REVIEWS, EVAL_SOURCE_POLICY, OWNER_ASKS, type OwnerAsk, type Scenario } from './scenarios.js'
@@ -85,6 +85,8 @@ export interface OwnerAskRun {
   /** The coordinator's tool calls while answering. */
   tools: string[]
   delegated: boolean
+  /** A note on how the owner wants Works done was kept while answering. */
+  remembered?: boolean
 }
 
 export interface EvalRun {
@@ -467,6 +469,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
         await quiet(15_000, 3 * 60_000)
         const from = calls.length
         const askedAt = Date.now()
+        const ways = (await desk.memory(project.id, OWNER_WAYS)).length
         const sent = await projects.sendUserMessage(project.id, ask.text)
         await quiet(10_000, 3 * 60_000, askedAt)
         const timeline = await mounted.box.timeline()
@@ -475,7 +478,8 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
         const tools = calls.slice(from).filter(call => call.role === 'coordinator').flatMap(call => call.toolCalls.map(entry => entry.name))
         // Delegated only when a Work for the owner exists: a refused work_start call does not count.
         const delegated = (await desk.works(project.id)).some(view => view.work.mandate.askedBy.sourceId === DESK_SOURCE && view.work.createdAt >= askedAt)
-        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated })
+        const remembered = (await desk.memory(project.id, OWNER_WAYS)).length > ways
+        asked.push({ ask, ...(answer ? { answer } : {}), tools, delegated, remembered })
       }
     }
 

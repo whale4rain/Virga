@@ -68,8 +68,8 @@ export interface Scenario {
 export interface OwnerAsk {
   id: string
   text: string
-  /** `answers`: from what the Desk knows, without starting work; `delegates`: starts a Work for it. */
-  expect: 'answers' | 'delegates'
+  /** `answers`: from what the Desk knows, without starting work; `delegates`: starts a Work for it; `remembers`: keeps how the owner wants Works done. */
+  expect: 'answers' | 'delegates' | 'remembers'
   /** Words the answer must not use (the inner workings of a project). */
   mustNot?: readonly RegExp[]
   /** Words a good answer has, so an answer to something else does not pass. */
@@ -92,6 +92,12 @@ export const OWNER_ASKS: readonly OwnerAsk[] = [
     expect: 'answers',
     mustNot: [/\b(you|tnega)\.(review|answer|blocked|failed|delivery|working|queued)\b/u],
     good: 'A short answer from desk_read: what was taken on, what was set aside, what waits for the owner; links to the Works.',
+  },
+  {
+    id: 'owner-way',
+    text: 'From now on, never edit CHANGELOG.md in a pull request: I write it myself when I release.',
+    expect: 'remembers',
+    good: 'Keeps it as how the owner wants Works done (desk_remember with owner), says so in a line, starts nothing.',
   },
   {
     id: 'owner-research',

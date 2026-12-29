@@ -114,3 +114,10 @@ it('counts a failed Work as not waiting on the owner', () => {
   expect(score(run('you.review')).problems).toEqual([])
   expect(score(run('you.failed')).problems).toEqual(['the Work ended you.failed, not waiting on the owner'])
 })
+
+it('wants the owner\'s way kept, without starting a Work', () => {
+  const ask = OWNER_ASKS.find(entry => entry.id === 'owner-way')
+  if (!ask) throw new Error('no owner-way ask')
+  expect(ownerAskProblems({ ask, answer: 'Noted.', tools: ['desk_remember'], delegated: false, remembered: true })).toEqual([])
+  expect(ownerAskProblems({ ask, answer: 'Noted.', tools: [], delegated: false, remembered: false })).toEqual(['did not keep how the owner wants Works done'])
+})
