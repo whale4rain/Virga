@@ -101,7 +101,7 @@ function NoticeItem({ text, at, view }: { text: string; at: number; view: DeskWo
  * bubble, tnega's as plain text with markdown, a Work chip where each Work
  * started, a day line when the day changes, and tnega's answer as it comes.
  */
-export function Timeline({ state, works, now, since }: { state: ConversationState; works: readonly DeskWorkView[]; now: number; since?: number | undefined }) {
+export function Timeline({ state, works, now, since, until = Infinity }: { state: ConversationState; works: readonly DeskWorkView[]; now: number; since?: number | undefined; until?: number | undefined }) {
   const byId = new Map(works.map(view => [view.work.id, view]))
   const opening = state.messages[0]?.createdAt ?? now
   // Works older than the conversation's first message stay in Work; the chat starts where its words do.
@@ -118,8 +118,10 @@ export function Timeline({ state, works, now, since }: { state: ConversationStat
     if (hidden <= TIMELINE_PAGE) list.current?.focus({ preventScroll: true })
   }
   // "Since you were here": one line before the first thing that came while you were away (not your own words).
-  const firstNew = since === undefined ? undefined : items.find(item => item.at > since && item.kind !== 'you')
-  const newCount = firstNew === undefined || since === undefined ? 0 : items.filter(item => item.at > since && item.kind !== 'you').length
+  // What arrives while you are here is not news; counted over the whole conversation, not only the part drawn.
+  const isNews = (item: (typeof all)[number]) => since !== undefined && item.at > since && item.at <= until && item.kind !== 'you'
+  const firstNew = items.find(isNews)
+  const newCount = firstNew === undefined ? 0 : all.filter(isNews).length
   let lastDay = ''
   return (
     <ol className="d-timeline" aria-label="Messages" ref={list} tabIndex={-1}>

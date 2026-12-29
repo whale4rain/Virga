@@ -72,6 +72,12 @@ function FirstRun({ steps, said, examples, onHide }: { steps: ReturnType<typeof 
  * one line of what waits, your moves, and the composer. Its scope follows
  * the Work open on the panel.
  */
+/** A Work that finished (done or merged, not stopped, dropped or closed) after you were last here. */
+function finishedWhileAway(view: DeskData['works'][number], since: number): boolean {
+  const ended = view.work.ended
+  return ended !== undefined && ended.at > since && (ended.outcome === 'completed' || ended.outcome === 'merged')
+}
+
 export function Conversation({ data, openWork }: { data: DeskData; openWork?: { id: string; title: string } | undefined }) {
   const { relays, setRelays, error: relayError } = useRelays(data.now)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | undefined>()
@@ -91,7 +97,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   // The steps stay until each is done or the person hides them; the greeting explains Virga only before anything is.
   const firstRun = !member && !hidden && steps.some(step => !step.done)
   const fresh = firstRun && steps.every(step => !step.done)
-  const since = useAwaySince(desk.id)
+  const away = useAwaySince(desk.id)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
@@ -168,13 +174,13 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
         <div className="d-chat-column">
           <header className="d-hello">
             <h1 className="d-greeting">{greeting(new Date(data.now).getHours())}</h1>
-            <p className="d-hello-line">{fresh ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts, { messages: relays.length, setup: failingChecks(checks, firstRun && !steps[0]?.done).length, finished: data.works.filter(view => (view.work.ended?.at ?? 0) > since).length })}</p>
+            <p className="d-hello-line">{fresh ? 'Virga listens where people ask you for things, does what you allow, and tells you when it is your move.' : todaySummary(counts, { messages: relays.length, setup: failingChecks(checks, firstRun && !steps[0]?.done).length, finished: data.works.filter(view => finishedWhileAway(view, away.since)).length })}</p>
           </header>
           {firstRun && <FirstRun steps={steps} said={said} examples={!openWork} onHide={() => { localStorage.setItem(hideKey(desk.id), '1'); setHidden(true) }} />}
           {conversation.error && !conversation.state && (
             <div className="d-notice err" role="alert"><div className="grow"><strong>Could not read the conversation</strong><span>{conversation.error}</span></div><button type="button" className="d-btn" onClick={() => void conversation.reload()}>Try again</button></div>
           )}
-          {conversation.state && <Timeline key={desk.id} state={conversation.state} works={data.works} now={data.now} since={since} />}
+          {conversation.state && <Timeline key={desk.id} state={conversation.state} works={data.works} now={data.now} since={away.since} until={away.until} />}
           {conversation.state?.decisions.filter(decision => !answered.includes(decision.id)).map(decision => (
             <DecisionMoment key={decision.id} decision={decision} onChoose={async choice => {
               await api.deskDecide(desk.workspace, desk.id, decision.id, choice)

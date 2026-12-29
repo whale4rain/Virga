@@ -5,7 +5,7 @@ import type { DeskInput, DeskReport, DeskWorkDetail } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import { Menu, type MenuEntry } from '../ui/Menu'
-import { markWorkSeen, workSeenAt } from '../lib/seen'
+import { markWorkSeen, newsAt, workSeenAt } from '../lib/seen'
 import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
@@ -76,7 +76,7 @@ function Activity({ entries, since }: { entries: readonly ActivityEntry[]; since
   const [all, setAll] = useState(false)
   // What came since you last looked is never folded away, however much it is.
   const firstNew = since === undefined ? -1 : entries.findIndex(entry => entry.at > since && !(entry.kind === 'input' && entry.input.kind === 'note'))
-  const hidden = all ? 0 : Math.max(0, Math.min(entries.length - SHOWN, firstNew > 0 ? firstNew : entries.length))
+  const hidden = all ? 0 : Math.max(0, Math.min(entries.length - SHOWN, firstNew >= 0 ? firstNew : entries.length))
   return (
     <section className="d-section" aria-labelledby="d-work-activity">
       <h3 id="d-work-activity" className="d-section-head">Activity</h3>
@@ -144,7 +144,8 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   // When you last looked, held for this visit; the record moves on while the Work is open.
   const deskId = data.snapshot.desk.id
   const [lastLooked] = useState(() => workSeenAt(deskId, workId))
-  useEffect(() => { if (detail) markWorkSeen(deskId, workId) }, [deskId, workId, detail])
+  // At least as late as its own news, so a server clock ahead of this one does not leave it new.
+  useEffect(() => { if (detail) markWorkSeen(deskId, workId, Math.max(Date.now(), newsAt(detail))) }, [deskId, workId, detail])
 
   const act = async (run: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)

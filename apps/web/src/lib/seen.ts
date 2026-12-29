@@ -56,7 +56,7 @@ const listeners = new Set<() => void>()
 /** The last record read for each Desk, with the text it came from, so a read returns the same object until it changes. */
 const cache = new Map<string, { raw: string | null | undefined; record: SeenRecord }>()
 
-function write(deskId: string, record: SeenRecord): void {
+function write(deskId: string, record: SeenRecord, notify = true): void {
   const entries = Object.entries(record.works)
   const works = entries.length > KEEP ? Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, KEEP)) : record.works
   const next = { ...record, works }
@@ -67,7 +67,7 @@ function write(deskId: string, record: SeenRecord): void {
     // A full or blocked storage only forgets what was seen.
   }
   cache.set(deskId, { raw: storage()?.getItem(KEY(deskId)), record: next })
-  for (const listener of listeners) listener()
+  if (notify) for (const listener of listeners) listener()
 }
 
 function current(deskId: string): SeenRecord {
@@ -78,8 +78,9 @@ function current(deskId: string): SeenRecord {
   if (!raw && cached) return cached.record
   const record = readSeen(deskId, Date.now())
   if (raw) cache.set(deskId, { raw, record })
-  else write(deskId, record)
-  return record
+  // Read during render (useSyncExternalStore's snapshot): store it without telling other components.
+  else write(deskId, record, false)
+  return cache.get(deskId)?.record ?? record
 }
 
 /** When you last opened a Work here; undefined when never (or before this browser knew the Desk). */
@@ -125,27 +126,27 @@ export function useSeen(deskId: string): SeenRecord {
 }
 
 /**
- * When the conversation was last on screen before this visit: the line that
- * "since you were here" starts from. It stays put while you read; the record
- * moves on as the conversation stays in view, so the next visit starts from
- * when you left.
+ * When the conversation was last on screen before this visit (`since`), and
+ * when this visit began (`until`): what came between them is "since you were
+ * here". Both stay put while you read, so a reply that arrives while you are
+ * here is not news; the record moves on as the conversation stays in view, so
+ * the next visit starts from when you left.
  */
-export function useAwaySince(deskId: string): number {
+export function useAwaySince(deskId: string): { since: number; until: number } {
   const start = () => {
     const record = current(deskId)
-    return { deskId, at: Math.max(record.desk, record.since) }
+    return { deskId, since: Math.max(record.desk, record.since), until: Date.now() }
   }
   const [state, setState] = useState(start)
   // Another Desk opened in the same screen starts from its own record.
-  const since = state.deskId === deskId ? state.at : start().at
-  if (state.deskId !== deskId) setState(start())
-  const setSince = (at: number) => setState({ deskId, at })
+  const shown = state.deskId === deskId ? state : start()
+  if (state.deskId !== deskId) setState(shown)
   useEffect(() => {
     const mark = () => {
       if (document.visibilityState !== 'visible') return
       // Back after a while in another tab: what came meanwhile is new again.
       const record = current(deskId)
-      if (Date.now() - record.desk > AWAY_MS) setSince(record.desk)
+      if (Date.now() - record.desk > AWAY_MS) setState({ deskId, since: record.desk, until: Date.now() })
       markDeskSeen(deskId)
     }
     mark()
@@ -159,5 +160,5 @@ export function useAwaySince(deskId: string): number {
       window.removeEventListener('pagehide', onHide)
     }
   }, [deskId])
-  return since
+  return { since: shown.since, until: shown.until }
 }

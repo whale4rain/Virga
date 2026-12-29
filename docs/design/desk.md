@@ -69,7 +69,7 @@ The product, and the agent you talk to, is **Virga** (title bar, "To Virga", "Vi
 
 - **All work** groups by who has the ball: **Your turn** (rust label), **Virga is on it**,
   **Waiting on others**, **Done** (folded to one line with a count). Each row: signal, title
-  (bold when it is your turn), one grey line (the question, else the latest report), time.
+  (heavier when it has news you have not opened; your turn is said by the rust group and bead), one grey line (the question, else the latest report), time.
 - **One Work**: title and one state line; the question with an answer field when it asks; then
   what it is doing (its thread's checklist when there is one, else the latest report); its pull
   requests as filled tiles; where it came from (quoted origin, who asked, which rule allowed it);
