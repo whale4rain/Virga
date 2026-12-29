@@ -379,3 +379,22 @@ it('on a Work\'s page, shows the answer you sent and where it is once the Desk c
   fireEvent.click(screen.getByRole('button', { name: 'Add to it: Bump Playwright to 1.58' }))
   expect(screen.getByLabelText('Answer: Bump Playwright to 1.58')).toBeTruthy()
 })
+
+it('lists what needs you in one block, opens an answer box only on demand, and asks before stopping', async () => {
+  const stalled: DeskWorkView = { ...asking, stage: 'you.blocked', work: { ...asking.work, id: 'w2', title: 'Fix the docs build', ask: undefined, latestReport: { kind: 'blocked', text: 'The push was refused.', at: 5 } } }
+  const { ask: _unused, ...plain } = stalled.work
+  expect(_unused).toBeUndefined()
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [asking, { ...stalled, work: plain }] })
+  const stop = vi.spyOn(api, 'deskStopWork').mockResolvedValue({ work: asking })
+  render(createElement(ConfirmHost))
+  show({ page: 'today' })
+  expect(await screen.findByText('2 things need you')).toBeTruthy()
+  expect(screen.queryByLabelText('Answer: Bump Playwright to 1.58')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Answer Bump Playwright to 1.58' }))
+  expect(screen.getByLabelText('Answer: Bump Playwright to 1.58')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Stop it: Fix the docs build' }))
+  expect(stop).not.toHaveBeenCalled()
+  const dialog = (await screen.findByText('Stop Fix the docs build?')).parentElement
+  if (dialog) fireEvent.click(within(dialog).getByText('Stop', { selector: 'button' }))
+  await waitFor(() => expect(stop).toHaveBeenCalledWith('w2', 'Stopped instead of run again'))
+})

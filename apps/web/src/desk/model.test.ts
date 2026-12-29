@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { DeskReply, DeskReport, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
 import { age, budgetLine, originLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
+import { settleNotices } from './Timeline'
 import { activityOf } from './WorkView'
 
 function view(stage: DeskWorkStage, extra: Partial<DeskWorkView['work']> = {}, at = 1): DeskWorkView {
@@ -126,4 +127,14 @@ it('leaves a running Work\'s latest report out of its story, since Now already s
   expect(activityOf(detail).map(entry => entry.id)).toEqual(['r0-2'])
   const ended = view('ended', { reports: [first, last], latestReport: last, ended: { at: 4, by: 'tnega', outcome: 'completed' } })
   expect(activityOf({ ...ended, topics: ended.topics ?? [] })).toHaveLength(2)
+})
+
+it('folds notices about Works that moved on, and joins the rest in a row', () => {
+  const you = view('you.answer', { id: 'a' })
+  const done = view('ended', { id: 'b' })
+  const other = view('you.blocked', { id: 'c' })
+  const byId = new Map([['a', you], ['b', done], ['c', other]])
+  const notice = (id: string, workId: string, at: number): { kind: 'notice'; id: string; text: string; at: number; workId: string } => ({ kind: 'notice', id, text: 'A Work is stuck.', at, workId })
+  const settled = settleNotices([notice('n1', 'a', 1), notice('n2', 'b', 2), notice('n3', 'a', 3), notice('n4', 'c', 4)], byId)
+  expect(settled.map(entry => [entry.item.id, ...entry.also.map(item => item.id)])).toEqual([['n3', 'n4']])
 })

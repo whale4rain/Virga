@@ -93,6 +93,18 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 - **People**: people you know first, sharing the Desk last.
 - A Work says when a reply on its thread is not getting through, or was given up.
 
+## Your move
+
+What needs you is one block above the composer, not cards in the log: the log is the history,
+this is the inbox. Its head says how many ("3 things need you", with **Hide**); each row is the
+Work (or the person, for a message for you), one line of what it wants, and small word buttons:
+the Work's own answers when it offered some, **Answer** (or **Other answer**), **Run again**,
+**Stop it** (which asks first, as on the Work's page). An answer box opens only on **Answer**,
+one at a time, and takes focus, so there is never more than one place to type besides the
+composer. More than two things (on a phone, more than one) start folded to one line naming
+them; **Show** opens it. Notices in the log fold away once their Work has moved on; only the
+latest per Work stays, and notices in a row become one line ("2 Works need you: …").
+
 ## Following a Work
 
 While a Work's thread runs, its page says what the thread is doing this moment ("Running

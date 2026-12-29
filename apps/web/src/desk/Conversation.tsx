@@ -190,12 +190,13 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
           ))}
           {relayError && relays.length === 0 && <div className="d-notice err" role="alert"><div className="grow"><span>Could not read messages for you: {relayError}</span></div></div>}
           <Health data={data} checks={checks} reload={reloadHealth} firstRun={firstRun && !steps[0]?.done} />
-          <Moments data={data} relays={relays} openWorkId={openWork?.id} onRelayDone={signalId => setRelays(current => current.filter(entry => entry.signalId !== signalId))} />
         </div>
       </div>
       <div className="d-chat-foot">
         <div className="d-chat-column">
           {conversation.dropped && <p className="d-offline" role="status">Lost touch with the conversation. Reconnecting…</p>}
+          {/* Your move stays above the composer, not in the scrolling log: it is the inbox, the log is the history. */}
+          <Moments data={data} relays={relays} openWorkId={openWork?.id} onRelayDone={signalId => setRelays(current => current.filter(entry => entry.signalId !== signalId))} />
           {notice && (
             <div className={`d-notice ${notice.ok ? 'ok' : 'err'}`} role={notice.ok ? 'status' : 'alert'}>
               <div className="grow"><span>{notice.text}</span></div>

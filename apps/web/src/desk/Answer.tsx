@@ -29,8 +29,10 @@ export function answerState(input: DeskInput | undefined): string {
  * (`sent`, kept by the page), your answer and where it is, instead of an empty
  * box that looks unanswered.
  */
-export function AnswerBox({ view, id, rows = 1, onSent, compact = false, next, sent }: {
+export function AnswerBox({ view, id, rows = 1, onSent, compact = false, next, sent, autoFocus = false }: {
   view: DeskWorkView
+  /** Opened on demand (the conversation's "Answer"): the box takes focus at once. */
+  autoFocus?: boolean
   id: string
   rows?: number
   onSent: (sent: SentAnswer) => Promise<void> | void
@@ -51,6 +53,7 @@ export function AnswerBox({ view, id, rows = 1, onSent, compact = false, next, s
   const answered = mine && !more && (!ask || ask.at <= mine.askAt) ? mine : undefined
   const showing = answered !== undefined
   const wasShowing = useRef(showing)
+  useEffect(() => { if (autoFocus) fieldRef.current?.focus() }, [autoFocus])
   useEffect(() => {
     // The box you typed in is gone once sent: focus follows to the answer, and back to the box for "Add to it".
     if (showing && !wasShowing.current) answeredRef.current?.focus()

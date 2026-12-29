@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { DeskRelay, DeskWorkView } from '@virga/client/desk'
 import { api } from '../lib/api'
 import { Bead } from '../ui/Signal'
+import { confirmDialog } from '../lib/dialogs'
 import { AnswerBox } from './Answer'
 import type { DeskData } from './DeskApp'
 import { askedInDesk, deskHash, nextStep, originTopic, shortened, topicLabel } from './model'
@@ -52,9 +53,9 @@ function RelayMoment({ relay, data, onDone }: { relay: DeskRelay; data: DeskData
   }
 
   return (
-    <article className="d-moment" aria-label={`Message for you from ${from}`}>
-      <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span>{from}</p>
-      <blockquote className="d-quote-text">{relay.text}</blockquote>
+    <li className="d-move" aria-label={`Message for you from ${from}`}>
+      <p className="d-move-title">{from}</p>
+      <blockquote className="d-quote-text d-move-line">{shortened(relay.text, 200).text}</blockquote>
       <p className="d-meta">They may not ask Virga themselves. You decide.</p>
       {error && <p className="d-error" role="alert">{error}</p>}
       {replying
@@ -70,22 +71,24 @@ function RelayMoment({ relay, data, onDone }: { relay: DeskRelay; data: DeskData
         )
         : (
           <div className="d-actions">
-            <button type="button" className="d-btn primary" disabled={busy} aria-label={`Do it and reply: ${from}`} onClick={() => void answer('do')}>Do it and reply</button>
-            <button type="button" className="d-btn" disabled={busy} aria-label={`Just reply: ${from}`} onClick={() => { setReplying(true); setText('') }}>Just reply</button>
-            <button type="button" className="d-btn quiet" disabled={busy} aria-label={`Ignore: ${from}`} onClick={() => void answer('ignore')}>Ignore</button>
+            <button type="button" className="d-btn primary small" disabled={busy} aria-label={`Do it and reply: ${from}`} onClick={() => void answer('do')}>Do it and reply</button>
+            <button type="button" className="d-btn small" disabled={busy} aria-label={`Just reply: ${from}`} onClick={() => { setReplying(true); setText('') }}>Just reply</button>
+            <button type="button" className="d-btn quiet small" disabled={busy} aria-label={`Ignore: ${from}`} onClick={() => void answer('ignore')}>Ignore</button>
             {relay.url && <a className="d-btn quiet" href={relay.url} target="_blank" rel="noreferrer" aria-label={`Open where ${relay.contact ?? relay.actor.name ?? relay.actor.id} wrote`}>Open</a>}
           </div>
         )}
-    </article>
+    </li>
   )
 }
 
-function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
+function AskRow({ view, data, open, onOpen }: { view: DeskWorkView; data: DeskData; open: boolean; onOpen: (open: boolean) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const step = nextStep(view)
+  const ask = view.work.ask
   // A blocked or failed Work without a question says what stopped it, briefly; its page has the rest.
-  const question = view.work.ask?.question ?? shortened(view.work.latestReport?.text ?? 'It stopped.', 200).text
+  const line = shortened(ask?.question ?? view.work.latestReport?.text ?? 'It stopped.', 200).text
+  const options = open ? [] : [...new Set((ask?.options ?? []).map(option => option.trim()).filter(Boolean))].slice(0, 4)
   const act = async (run: () => Promise<unknown>) => {
     setBusy(true)
     setError(undefined)
@@ -98,37 +101,78 @@ function AskMoment({ view, data }: { view: DeskWorkView; data: DeskData }) {
       setBusy(false)
     }
   }
-  const id = `d-ask-${view.work.id}`
+  // The same question as on the Work's page: stopping is not undone by a click.
+  const stop = async () => {
+    if (await confirmDialog({ title: `Stop ${view.work.title}?`, message: 'Its thread stops now. You can run it again later.', confirmLabel: 'Stop', danger: true })) {
+      await act(() => api.deskStopWork(view.work.id, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped instead of run again'))
+    }
+  }
   return (
-    <article className="d-moment" aria-label={view.work.ask ? `${view.work.title} asks you` : `${view.work.title} needs you`}>
-      <p className="d-moment-head"><span className="d-signal d-signal-you"><Bead /></span><a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a><span className="d-meta"> · {askedInDesk(view) ? 'you asked' : topicLabel(originTopic(view))}</span></p>
-      <p className="d-moment-text">{question}</p>
-      {step && (
+    <li className="d-move" aria-label={ask ? `${view.work.title} asks you` : `${view.work.title} needs you`}>
+      <p className="d-move-title"><a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a><span className="d-meta"> · {askedInDesk(view) ? 'you asked' : topicLabel(originTopic(view))}</span></p>
+      <p className="d-move-line">{line}</p>
+      {!open && (
         <div className="d-actions">
-          <button type="button" className="d-btn primary" disabled={busy} aria-label={`${step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}: ${view.work.title}`} onClick={() => void act(() => api.deskRetryWork(view.work.id))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>
-          <button type="button" className="d-btn" disabled={busy} aria-label={`Stop it: ${view.work.title}`} onClick={() => void act(() => api.deskStopWork(view.work.id, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped instead of run again'))}>Stop it</button>
-          {!view.work.ask && <a className="d-btn quiet" href={deskHash({ page: 'work', workId: view.work.id })} aria-label={`Open ${view.work.title}`}>Open</a>}
+          {options.map(option => (
+            <button key={option} type="button" className="d-btn small" disabled={busy} aria-label={`${option}: ${view.work.title}`}
+              onClick={() => void act(() => api.deskTellWork(view.work.id, option))}>{option}</button>
+          ))}
+          {ask && <button type="button" className={`d-btn small${options.length ? ' quiet' : ''}`} aria-expanded={false} aria-label={`Answer ${view.work.title}`} onClick={() => onOpen(true)}>{options.length ? 'Other answer' : 'Answer'}</button>}
+          {step && <button type="button" className="d-btn small" disabled={busy} aria-label={`${step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}: ${view.work.title}`} onClick={() => void act(() => api.deskRetryWork(view.work.id))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>}
+          {step && <button type="button" className="d-btn quiet small" disabled={busy} aria-label={`Stop it: ${view.work.title}`} onClick={() => void stop()}>Stop it</button>}
         </div>
       )}
+      {open && ask && (
+        <>
+          <AnswerBox view={view} id={`d-ask-${view.work.id}`} autoFocus onSent={async () => { onOpen(false); await data.reload() }} />
+          <div className="d-actions"><button type="button" className="d-btn quiet small" onClick={() => onOpen(false)}>Cancel</button></div>
+        </>
+      )}
       {error && <p className="d-error" role="alert">{error}</p>}
-      {view.work.ask && <AnswerBox view={view} id={id} compact onSent={async () => { await data.reload() }} />}
-    </article>
+    </li>
   )
 }
 
 /**
- * Moments (desk.md, "The conversation"): what is your move, after the last
- * message and above the composer. Messages for you, then Works asking a
- * question, each answered right here.
+ * Your move (desk.md, "The conversation"): what needs you, as one short list
+ * after the last message, like an inbox. Each row says what it wants in a line;
+ * an answer box opens only when you ask for it, one at a time, so there is
+ * never more than one place to type besides the composer.
  */
 export function Moments({ data, relays, onRelayDone, openWorkId }: { data: DeskData; relays: readonly DeskRelay[]; onRelayDone: (signalId: string) => void; openWorkId?: string | undefined }) {
+  const [open, setOpen] = useState<string | undefined>()
+  const [folded, setFolded] = useState<boolean | undefined>()
   // A Work open on the panel asks there, not twice.
   const asking = data.works.filter(view => view.work.id !== openWorkId && ((view.stage === 'you.answer' && view.work.ask) || nextStep(view) !== undefined))
-  if (relays.length === 0 && asking.length === 0) return null
+  const total = relays.length + asking.length
+  if (total === 0) return null
+  const head = total === 1 ? 'One thing needs you' : `${total} things need you`
+  // A short list is open; a long one (on a phone, more than one) starts folded to one line, until you open it.
+  const phone = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches
+  const isFolded = folded ?? (total > 2 || (phone && total > 1))
+  const names = [...relays.map(relay => relay.contact ?? relay.actor.name ?? relay.actor.id), ...asking.map(view => view.work.title)]
+  if (isFolded) {
+    return (
+      <section className="d-moment d-your-move folded" aria-label="Your move">
+        <button type="button" className="d-move-bar" aria-expanded={false} aria-label={`${head}: ${names.join(", ")}. Show`} onClick={() => setFolded(false)}>
+          <span className="d-signal d-signal-you" aria-hidden><Bead /></span>
+          <span className="d-move-bar-head">{head}</span>
+          <span className="d-move-bar-names">{names.join(', ')}</span>
+          <span className="d-move-bar-open" aria-hidden>Show</span>
+        </button>
+      </section>
+    )
+  }
   return (
-    <section className="d-moments" aria-label="Your move">
-      {relays.map(relay => <RelayMoment key={relay.signalId} relay={relay} data={data} onDone={() => onRelayDone(relay.signalId)} />)}
-      {asking.map(view => <AskMoment key={view.work.id} view={view} data={data} />)}
+    <section className="d-moment d-your-move" aria-labelledby="d-your-move-head">
+      <div className="d-move-head">
+        <p id="d-your-move-head" className="d-moment-head"><span className="d-signal d-signal-you" aria-hidden><Bead /></span>{head}</p>
+        <button type="button" className="d-btn quiet small" aria-expanded aria-label={`Hide: ${head}`} onClick={() => { setOpen(undefined); setFolded(true) }}>Hide</button>
+      </div>
+      <ul className="d-move-list">
+        {relays.map(relay => <RelayMoment key={relay.signalId} relay={relay} data={data} onDone={() => onRelayDone(relay.signalId)} />)}
+        {asking.map(view => <AskRow key={view.work.id} view={view} data={data} open={open === view.work.id} onOpen={value => setOpen(value ? view.work.id : undefined)} />)}
+      </ul>
     </section>
   )
 }

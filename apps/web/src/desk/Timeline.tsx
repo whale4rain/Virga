@@ -84,14 +84,47 @@ export function DecisionMoment({ decision, onChoose }: { decision: ConversationD
 /** How many timeline items are drawn at first, and how many more each "Show earlier" adds. */
 export const TIMELINE_PAGE = 120
 
-/** The Desk's own word that a Work needs you: a quiet line, then the Work itself. */
-function NoticeItem({ text, at, view }: { text: string; at: number; view: DeskWorkView | undefined }) {
+type Item = ReturnType<typeof conversationItems>[number]
+type Notice = Extract<Item, { kind: 'notice' }>
+
+/**
+ * The conversation settles (desk.md, "Notices"): a notice about a Work that has
+ * moved on (answered, running again, done) folds away, only the latest notice
+ * for a Work stays, and notices in a row become one line.
+ */
+export function settleNotices(items: readonly Item[], byId: ReadonlyMap<string, DeskWorkView>): Array<{ item: Item; also: Notice[] }> {
+  const latest = new Map<string, string>()
+  for (const item of items) if (item.kind === 'notice' && item.workId) latest.set(item.workId, item.id)
+  const out: Array<{ item: Item; also: Notice[] }> = []
+  for (const item of items) {
+    if (item.kind === 'notice' && item.workId) {
+      const view = byId.get(item.workId)
+      if (!view || view.group !== 'you' || latest.get(item.workId) !== item.id) continue
+    }
+    const last = out.at(-1)
+    if (item.kind === 'notice' && item.workId && last?.item.kind === 'notice' && last.item.workId) {
+      last.also.push(item)
+      continue
+    }
+    out.push({ item, also: [] })
+  }
+  return out
+}
+
+/** The Desk's own word that Works need you: one quiet line naming them; their moments carry the rest. */
+function NoticeItem({ notices, byId }: { notices: readonly Notice[]; byId: ReadonlyMap<string, DeskWorkView> }) {
+  const first = notices[0]
+  const last = notices.at(-1)
+  if (!first || !last) return null
+  const views = notices.map(notice => notice.workId ? byId.get(notice.workId) : undefined).filter(view => view !== undefined)
+  const link = (view: DeskWorkView) => <a key={view.work.id} href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a>
   return (
     <li className="d-msg notice">
-      {/* The Work is named, not drawn again: its chip and its moment already show it (desk.md, "Notices"). */}
       <p className="d-notice-line">
-        <span>{text}{view && <> <a href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a></>}</span>
-        <span className="d-msg-time">{clock(at)}</span>
+        {views.length > 1
+          ? <span>{views.length} Works need you: {views.map((view, index) => <Fragment key={view.work.id}>{index > 0 ? ', ' : ''}{link(view)}</Fragment>)}</span>
+          : <span>{first.text}{views[0] && <> {link(views[0])}</>}</span>}
+        <span className="d-msg-time">{clock(last.at)}</span>
       </p>
     </li>
   )
@@ -107,7 +140,7 @@ export function Timeline({ state, works, now, since, until = Infinity }: { state
   const opening = state.messages[0]?.createdAt ?? now
   // Works older than the conversation's first message stay in Work; the chat starts where its words do.
   const shown = works.filter(view => view.work.createdAt >= opening - 60_000).map(view => ({ id: view.work.id, createdAt: view.work.createdAt }))
-  const all = conversationItems(state, shown, works.map(view => ({ id: view.work.id, threadId: view.assignment?.threadId })))
+  const all = settleNotices(conversationItems(state, shown, works.map(view => ({ id: view.work.id, threadId: view.assignment?.threadId }))), byId)
   // A long conversation draws its latest part; earlier messages come in pages when asked for.
   const [limit, setLimit] = useState(TIMELINE_PAGE)
   const items = all.length > limit ? all.slice(-limit) : all
@@ -120,7 +153,7 @@ export function Timeline({ state, works, now, since, until = Infinity }: { state
   }
   // "Since you were here": one line before the first thing that came while you were away (not your own words).
   // What arrives while you are here is not news; counted over the whole conversation, not only the part drawn.
-  const isNews = (item: (typeof all)[number]) => since !== undefined && item.at > since && item.at <= until && item.kind !== 'you'
+  const isNews = ({ item }: (typeof all)[number]) => since !== undefined && item.at > since && item.at <= until && item.kind !== 'you'
   const firstNew = items.find(isNews)
   const newCount = firstNew === undefined ? 0 : all.filter(isNews).length
   let lastDay = ''
@@ -132,7 +165,8 @@ export function Timeline({ state, works, now, since, until = Infinity }: { state
           <span className="d-meta">{hidden} more</span>
         </li>
       )}
-      {items.map(item => {
+      {items.map(entry => {
+        const { item } = entry
         const day = dayOf(item.at, now)
         const divider = day !== lastDay ? <li className="d-day" aria-hidden><span>{day}</span></li> : null
         lastDay = day
@@ -141,9 +175,9 @@ export function Timeline({ state, works, now, since, until = Infinity }: { state
           : item.kind === 'tnega'
             ? <li className="d-msg tnega"><Markdown text={item.text} /><span className="d-msg-time">{clock(item.at)}</span></li>
             : item.kind === 'notice'
-              ? <NoticeItem text={item.text} at={item.at} view={item.workId ? byId.get(item.workId) : undefined} />
+              ? <NoticeItem notices={[item, ...entry.also]} byId={byId} />
               : <li className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} doing={view.assignment?.threadId ? state.running?.[view.assignment.threadId] : undefined} />)}</li>
-        const away = item === firstNew
+        const away = entry === firstNew
           ? <li className="d-since" aria-label={`Since you were here: ${newCount} new`}><span aria-hidden>Since you were here</span></li>
           : null
         return <Fragment key={item.id}>{divider}{away}{body}</Fragment>
