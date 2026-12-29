@@ -2,12 +2,11 @@ import { Jump } from './Jump'
 import { ArrowLeft, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { DeskSnapshot, DeskWorkView } from '@virga/client/desk'
-import { deskYourTurn } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { useHost } from '../lib/host'
 import { useTheme } from '../lib/theme'
 import { useConversation, type Conversation as ConversationFeed } from '../lib/conversation'
-import { deskHash, PAGE_TITLE, widePage, type DeskRoute } from './model'
+import { deskHash, needsYou, PAGE_TITLE, widePage, type DeskRoute } from './model'
 import { Conversation } from './Conversation'
 import { TitleBar } from './TitleBar'
 import { WorkList } from './WorkList'
@@ -234,7 +233,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
 
   return (
     <div className={`desk${panelOpen ? ' panel-open' : ''}`}>
-      <TitleBar data={data} route={route} theme={theme} yourTurn={deskYourTurn(works)} onSwitchDesk={() => void reload()} />
+      <TitleBar data={data} route={route} theme={theme} yourTurn={works.filter(needsYou).length} onSwitchDesk={() => void reload()} />
       {error && <div className="d-offline" role="status">Lost touch with the server. Trying again… <span className="d-meta">{error}</span></div>}
       <div className="d-body">
         <Conversation data={data} openWork={openWork ? { id: openWork.work.id, title: openWork.work.title, resumes: openWork.work.ended !== undefined && openWork.work.ended.outcome !== 'stopped' } : undefined} />

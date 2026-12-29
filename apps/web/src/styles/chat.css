@@ -279,3 +279,5 @@
 .d-move .d-quote-text { font-size: var(--d-text-md); }
 .d-move-risk { color: var(--d-attention); font-size: var(--d-text-sm); font-weight: 600; }
 .d-slot-holders { margin: 4px 0 0; padding-left: 18px; font-size: var(--d-text-sm); }
+.d-chips-fold { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: var(--d-radius-md); background: var(--d-tile); max-width: 560px; }
+.d-chips-line { flex: 1; font-size: var(--d-text-sm); color: var(--d-text-2); }

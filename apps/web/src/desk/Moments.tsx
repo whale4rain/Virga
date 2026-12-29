@@ -5,7 +5,7 @@ import { Bead } from '../ui/Signal'
 import { confirmDialog } from '../lib/dialogs'
 import { AnswerBox } from './Answer'
 import type { DeskData } from './DeskApp'
-import { askedInDesk, deskHash, nextStep, originTopic, shortened, topicLabel } from './model'
+import { askedInDesk, deskHash, needsYou, nextStep, originTopic, rowLine, shortened, topicLabel } from './model'
 
 const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu', mail: 'Mail', calendar: 'Calendar' }
 
@@ -98,7 +98,7 @@ function AskRow({ view, data, open, onOpen }: { view: DeskWorkView; data: DeskDa
   const step = nextStep(view)
   const ask = view.work.ask
   // A blocked or failed Work without a question says what stopped it, briefly; its page has the rest.
-  const line = shortened(ask?.question ?? view.work.latestReport?.text ?? 'It stopped.', 200).text
+  const line = shortened(ask?.question ?? rowLine(view), 200).text
   const options = open ? [] : [...new Set((ask?.options ?? []).map(option => option.trim()).filter(Boolean))].slice(0, 4)
   const act = async (run: () => Promise<unknown>) => {
     setBusy(true)
@@ -150,11 +150,23 @@ function AskRow({ view, data, open, onOpen }: { view: DeskWorkView; data: DeskDa
  * an answer box opens only when you ask for it, one at a time, so there is
  * never more than one place to type besides the composer.
  */
+/** "One Work needs you", "A message needs you", "Two Works and a message need you". */
+export function needHead(works: number, messages: number): string {
+  const number = (n: number) => n === 2 ? 'two' : n === 3 ? 'three' : n === 4 ? 'four' : String(n)
+  const parts = [
+    ...(works > 0 ? [works === 1 ? 'one Work' : `${number(works)} Works`] : []),
+    ...(messages > 0 ? [messages === 1 ? 'a message' : `${number(messages)} messages`] : []),
+  ]
+  const text = `${parts.join(' and ')} ${works + messages === 1 ? 'needs' : 'need'} you`
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 export function Moments({ data, relays, onRelayDone, openWorkId }: { data: DeskData; relays: readonly DeskRelay[]; onRelayDone: (signalId: string) => void; openWorkId?: string | undefined }) {
   const [open, setOpen] = useState<string | undefined>()
   const [folded, setFolded] = useState<boolean | undefined>()
   // A Work open on the panel asks there, not twice.
-  const asking = data.works.filter(view => view.work.id !== openWorkId && ((view.stage === 'you.answer' && view.work.ask) || nextStep(view) !== undefined))
+  // One count with one meaning (desk.md, "One count"): the Works that need you, and messages for you.
+  const asking = data.works.filter(view => view.work.id !== openWorkId && needsYou(view))
   const total = relays.length + asking.length
   // An answer box whose Work left the list does not reopen (and take focus) when that Work asks again;
   // once nothing needs you, the next thing starts from the default fold again.
@@ -162,7 +174,7 @@ export function Moments({ data, relays, onRelayDone, openWorkId }: { data: DeskD
   useEffect(() => { if (openGone) setOpen(undefined) }, [openGone])
   useEffect(() => { if (total === 0) setFolded(undefined) }, [total])
   if (total === 0) return null
-  const head = total === 1 ? 'One thing needs you' : `${total} things need you`
+  const head = needHead(asking.length, relays.length)
   // A short list is open; a long one (on a phone, more than one) starts folded to one line, until you open it.
   const phone = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches
   const isFolded = folded ?? (total > 2 || (phone && total > 1))

@@ -4,7 +4,7 @@ import type { DeskWorkView } from '@virga/client/desk'
 import { deskWorkTouched } from '@virga/client/desk'
 import { Markdown } from '../ui/Markdown'
 import { Bead, Signal } from '../ui/Signal'
-import { deskHash, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, originLine } from './model'
+import { deskHash, needsYou, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, originLine } from './model'
 
 function dayOf(at: number, now: number): string {
   const day = new Date(at)
@@ -45,6 +45,44 @@ export function WorkChip({ view, now, doing }: { view: DeskWorkView; now: number
       <Signal kind={kind} label={stage} time={time} />
       <span className="d-chip-open" aria-hidden>Open</span>
     </a>
+  )
+}
+
+/** More settled chips than this in one row fold into a line that counts them. */
+const CHIPS_SHOWN = 3
+
+/** What a folded row of Works says: "8 ready to look at, 3 done". */
+export function chipsLine(views: readonly DeskWorkView[]): string {
+  const counts = new Map<string, number>()
+  for (const view of views) {
+    const word = view.stage === 'you.review' ? 'ready to look at' : view.work.ended ? 'done' : view.group === 'others' ? 'waiting on others' : 'running'
+    counts.set(word, (counts.get(word) ?? 0) + 1)
+  }
+  return [...counts].map(([word, n]) => `${n} ${word}`).join(', ')
+}
+
+/**
+ * A row of Work chips (desk.md, "Notices"). What needs you or runs is always a chip; when more
+ * than three others (ready to look at, done, waiting on others) sit in one row, they fold into one
+ * line that counts them, with Show.
+ */
+function WorkChips({ views, now, running }: { views: readonly DeskWorkView[]; now: number; running?: Readonly<Record<string, string>> | undefined }) {
+  const [open, setOpen] = useState(false)
+  const live = (view: DeskWorkView) => needsYou(view) || signalOf(view) === 'working'
+  const settled = views.filter(view => !live(view))
+  const fold = settled.length > CHIPS_SHOWN && !open
+  const shown = fold ? views.filter(live) : views
+  const chip = (view: DeskWorkView) => <WorkChip key={view.work.id} view={view} now={now} doing={view.assignment?.threadId ? running?.[view.assignment.threadId] : undefined} />
+  return (
+    <li className="d-msg works">
+      {shown.map(chip)}
+      {settled.length > CHIPS_SHOWN && (
+        <div className="d-chips-fold">
+          {fold && <span className="d-chips-line">{settled.length} Works: {chipsLine(settled)}</span>}
+          <button type="button" className="d-btn quiet small" aria-expanded={open} aria-label={open ? `Fold the ${settled.length} Works` : `Show the ${settled.length} Works: ${chipsLine(settled)}`} onClick={() => setOpen(value => !value)}>{open ? 'Fold them' : 'Show'}</button>
+        </div>
+      )}
+    </li>
   )
 }
 
@@ -99,9 +137,14 @@ export function settleNotices(items: readonly Item[], byId: ReadonlyMap<string, 
   for (const item of items) {
     if (item.kind === 'notice' && item.workId) {
       const view = byId.get(item.workId)
-      if (!view || view.group !== 'you' || latest.get(item.workId) !== item.id) continue
+      if (!view || !needsYou(view) || latest.get(item.workId) !== item.id) continue
     }
     const last = out.at(-1)
+    // Work chips with nothing between them (once stale notices fold) are one row, however far apart in time.
+    if (item.kind === 'works' && last?.item.kind === 'works') {
+      out[out.length - 1] = { item: { ...last.item, workIds: [...last.item.workIds, ...item.workIds] }, also: [] }
+      continue
+    }
     if (item.kind === 'notice' && item.workId && last?.item.kind === 'notice' && last.item.workId) {
       last.also.push(item)
       continue
@@ -176,7 +219,7 @@ export function Timeline({ state, works, now, since, until = Infinity }: { state
             ? <li className="d-msg tnega"><Markdown text={item.text} /><span className="d-msg-time">{clock(item.at)}</span></li>
             : item.kind === 'notice'
               ? <NoticeItem notices={[item, ...entry.also]} byId={byId} />
-              : <li className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} doing={view.assignment?.threadId ? state.running?.[view.assignment.threadId] : undefined} />)}</li>
+              : <WorkChips views={item.workIds.map(id => byId.get(id)).filter(view => view !== undefined)} now={now} running={state.running} />
         const away = entry === firstNew
           ? <li className="d-since" aria-label={`Since you were here: ${newCount} new`}><span aria-hidden>Since you were here</span></li>
           : null

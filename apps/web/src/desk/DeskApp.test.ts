@@ -388,7 +388,7 @@ it('lists what needs you in one block, opens an answer box only on demand, and a
   const stop = vi.spyOn(api, 'deskStopWork').mockResolvedValue({ work: asking })
   render(createElement(ConfirmHost))
   show({ page: 'today' })
-  expect(await screen.findByText('2 things need you')).toBeTruthy()
+  expect(await screen.findByText('Two Works need you')).toBeTruthy()
   expect(screen.queryByLabelText('Answer: Bump Playwright to 1.58')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Answer Bump Playwright to 1.58' }))
   expect(screen.getByLabelText('Answer: Bump Playwright to 1.58')).toBeTruthy()
@@ -584,4 +584,32 @@ it('says a Work waits for the monthly cap, not a slot, and points to the cap', a
   expect(within(why).getByRole('button', { name: 'Change the cap' })).toBeTruthy()
   expect(screen.queryByText('It waits for a free slot')).toBeNull()
   expect(screen.getByText(/One piece of work waits for the monthly token cap\./)).toBeTruthy()
+})
+
+it('says Virga held back a reply that carried a key, and does not make Run again the main way on', async () => {
+  const { ask, ...rest } = asking.work
+  expect(ask).toBeTruthy()
+  const held: DeskWorkDetail = { ...asking, stage: 'you.blocked', topics: asking.topics ?? [], work: { ...rest, heldReply: { at: Date.now(), what: 'a GitHub token' }, latestReport: { kind: 'blocked', text: 'Run ended.', at: Date.now() } } }
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [held] })
+  vi.spyOn(api, 'deskWork').mockResolvedValue({ work: held })
+  show({ page: 'work', workId: 'w1' })
+  expect(await screen.findByText('Virga held back a reply')).toBeTruthy()
+  expect(screen.getByText(/carried a GitHub token, so nothing was posted/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Run again' }).className).not.toContain('primary')
+})
+
+it('folds many settled Works in one row of the conversation into a line that counts them', async () => {
+  const { ask, ...rest } = asking.work
+  expect(ask).toBeTruthy()
+  const ready = Array.from({ length: 6 }, (_, index): DeskWorkView => ({ ...asking, stage: 'you.review', group: 'you', work: { ...rest, id: `r${index}`, title: `Ready ${index}`, createdAt: Date.now() - index * 5_000 } }))
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: ready })
+  show({ page: 'today' })
+  const fold = await screen.findByRole('button', { name: 'Show the 6 Works: 6 ready to look at' })
+  const log = within(screen.getByRole('list', { name: 'Messages' }))
+  expect(log.queryByText('Ready 3')).toBeNull()
+  fireEvent.click(fold)
+  expect(log.getByText('Ready 3')).toBeTruthy()
+  // Ready to look at is not "needs you": no count on Work, no "needs you" block.
+  expect(screen.getByRole('link', { name: 'Work' })).toBeTruthy()
+  expect(screen.getByText('Six are ready to look at.')).toBeTruthy()
 })

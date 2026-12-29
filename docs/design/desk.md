@@ -105,6 +105,19 @@ composer. More than two things (on a phone, more than one) start folded to one l
 them; **Show** opens it. Notices in the log fold away once their Work has moved on; only the
 latest per Work stays, and notices in a row become one line ("2 Works need you: …").
 
+## One count
+
+"Needs you" has one meaning everywhere (the Work button, the greeting, Your move, notices): a Work
+that asks, is stuck, failed or could not reach its thread, and a message for you. A Work ready to
+look at does not need you; the greeting counts it apart ("Six are ready to look at"). Your move
+names its parts ("Two Works and a message need you"). In the conversation, Work chips with nothing
+said between them are one row; past three settled ones (ready to look at, done, waiting on
+others) fold into one line that counts them ("8 Works: 6 ready to look at, 2 done", **Show**),
+while what needs you or runs stays a chip.
+
+A reply Virga held back because it carried a key (`heldReply`) says so: "Virga held back a reply",
+what it carried, that nothing left the server; Run again is not the main button.
+
 ## Waiting for a slot
 
 A Work accepted while every slot is taken is not "Starting" and not running: its signal is a time,
@@ -147,7 +160,10 @@ again on it, not the whole Desk.
 ## Finding a Work
 
 You rarely remember a Work's exact title. Find a work (and Ctrl K) matches any word you remember:
-the title, who asked ("dana"), where ("#212", the repo), its scope and what it reported. Every
+the title, who asked ("dana"), where ("#212", the repo), its scope and what it reported, its
+handoff included (what changed, how it was checked, what is left). "Quoted words" match as one
+phrase; `#7` is found only as an issue or pull request number, and any number only whole (7 is not
+71). The box shows once there are more than three Works. Every
 word must appear somewhere; title matches come first. While you search, the list is one list,
 best first, with finished Works among the rest, and a row whose title does not show why it
 matched says where instead ("Asked by Dana", "pull request #212", or a few words of a report).

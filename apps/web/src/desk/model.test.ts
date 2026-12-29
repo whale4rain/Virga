@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { DeskReply, DeskReport, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
-import { age, budgetLine, originLine, deskHash, deskRouteFromHash, findWorks, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
+import { age, budgetLine, originLine, deskHash, deskRouteFromHash, findWorks, searchWords, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
 import { settleNotices } from './Timeline'
 import { activityOf } from './WorkView'
 
@@ -151,4 +151,15 @@ it('finds a Work by who asked, where, or a word of what it did, and says where',
   expect(findWorks([ended, other], 'install').map(match => match.view.work.title)).toEqual(['Fix the install link', 'Install the new runner'])
   expect(findWorks([ended, other], 'install runner').map(match => match.view.work.title)).toEqual(['Install the new runner'])
   expect(findWorks([ended, other], 'install nowhere')).toEqual([])
+})
+
+it('finds words in a Work\'s handoff, keeps quoted phrases whole, and matches issue numbers exactly', () => {
+  const tz = view('ended', { title: 'Fix the date parser', reports: [{ kind: 'ready', text: 'Done.', at: 3, changes: ['src/date.ts: build dates in UTC'], risks: ['Old rows keep the local time zone'] }] }, 2)
+  const seven = { ...view('ended', { title: 'Bump eslint' }, 4), topics: [{ id: 't7', sourceId: 's', externalKey: 'issue/7' }] }
+  const seventy = { ...view('ended', { title: 'Bump vite' }, 5), topics: [{ id: 't71', sourceId: 's', externalKey: 'issue/71' }] }
+  expect(findWorks([tz, seven, seventy], 'UTC').map(match => match.view.work.title)).toEqual(['Fix the date parser'])
+  expect(findWorks([tz], '"time zone"')[0]?.where).toContain('local time zone')
+  expect(findWorks([tz], '"zone time"')).toEqual([])
+  expect(findWorks([tz, seven, seventy], '#7').map(match => match.view.work.title)).toEqual(['Bump eslint'])
+  expect(searchWords('"time  zone" #7 UTC')).toEqual(['time zone', '#7', 'utc'])
 })

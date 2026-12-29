@@ -264,6 +264,8 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
   const ended = Boolean(work.ended)
   const canRetry = work.ended?.outcome === 'stopped' || detail.stage === 'you.failed' || detail.stage === 'you.blocked' || detail.stage === 'you.delivery' || detail.stage === 'you.answer'
   const step = nextStep(detail)
+  // A reply held back for carrying a key is not "it stopped": say what happened, and Run again is not the main way on.
+  const held = detail.group === 'you' ? work.heldReply : undefined
   const source = data.snapshot.sources.find(entry => entry.id === mandate.askedBy.sourceId)
   const pulls = ownPullRequests(detail)
   const kind = signalOf(detail)
@@ -303,11 +305,12 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
 
       {(work.ask || step || answered) && (
         <section className="d-moment" aria-label={work.ask || answered ? 'Its question' : 'Its next step'}>
-          {(work.ask || step) && <p className="d-moment-head">{work.ask ? 'It asks you' : step === 'rerun' ? 'It stopped' : 'Its budget ran out'}</p>}
+          {(work.ask || step) && <p className="d-moment-head">{work.ask ? 'It asks you' : held ? 'Virga held back a reply' : step === 'rerun' ? 'It stopped' : 'Its budget ran out'}</p>}
+          {!work.ask && held && <p className="d-moment-text">It tried to post a reply that carried {held.what}, so nothing was posted and nothing left this server. Tell it below how to go on without the key, or stop it.</p>}
           {(work.ask ?? answered) && <p className="d-moment-text">{work.ask?.question ?? answered?.question}</p>}
           {step && (
             <div className="d-actions">
-              <button type="button" className="d-btn primary" disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>
+              <button type="button" className={`d-btn${held ? '' : ' primary'}`} disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>
               <button type="button" className="d-btn" disabled={busy} onClick={() => void act(() => api.deskStopWork(workId, step === 'budget' ? 'Stopped when its budget ran out' : 'Stopped instead of run again'))}>Stop it</button>
             </div>
           )}

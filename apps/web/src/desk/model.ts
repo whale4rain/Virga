@@ -92,6 +92,11 @@ export function lightOf(view: DeskWorkView): DeskLight {
   }
 }
 
+/** A Work that needs you: it asks, is stuck, failed or could not reach its thread. Ready to look at is not "needs you" (desk.md, "One count"). */
+export function needsYou(view: DeskWorkView): boolean {
+  return view.group === 'you' && view.stage !== 'you.review'
+}
+
 /** Accepted, but every slot is taken: it starts when a running Work ends (desk.md, "Waiting for a slot"). */
 export function waitsForSlot(view: DeskWorkView): boolean {
   return view.stage === 'tnega.queued' && view.assignment?.status === 'waiting' && view.assignment.waitingFor !== 'cap'
@@ -138,6 +143,7 @@ function endedLabel(view: DeskWorkView): string {
 export function rowLine(view: DeskWorkView): string {
   const work = view.work
   if (work.ask) return work.ask.question
+  if (work.heldReply && view.group === 'you') return `Virga held back a reply: it carried ${work.heldReply.what}`
   if (work.delivery) return `Its thread could not be reached: ${work.delivery.error}`
   if (waitsForSlot(view)) return 'Starts when a running Work ends'
   if (waitsForCap(view)) return 'Starts after the cap is raised, or next month'
@@ -338,7 +344,8 @@ export function widePage(page: DeskPage): boolean {
 export function turnCounts(views: readonly DeskWorkView[]): Record<DeskLane, number> {
   const counts: Record<DeskLane, number> = { needs: 0, working: 0, ready: 0, others: 0, done: 0 }
   for (const view of views) {
-    if (view.group === 'you') counts.needs += 1
+    if (view.stage === 'you.review') counts.ready += 1
+    else if (view.group === 'you') counts.needs += 1
     // Waiting for a slot is not running: the greeting says it apart (todaySummary `slotWaits`).
     else if (view.group === 'tnega' && !waits(view)) counts.working += 1
     else if (view.group === 'others' || view.group === 'tnega') counts.others += 1
@@ -409,9 +416,24 @@ export interface WorkMatch {
   where?: string
 }
 
-/** The words of a search, lowercased; `#212` also finds `212`. */
+/**
+ * The terms of a search, lowercased: words, and "quoted phrases" kept whole. `#212` names an issue
+ * or pull request and is found only there; any number matches only as a whole number (7 is not 71).
+ */
 export function searchWords(query: string): string[] {
-  return query.toLowerCase().split(/\s+/).map(word => word.replace(/^#(?=\d)/, '')).filter(Boolean)
+  const terms: string[] = []
+  const rest = query.toLowerCase().replace(/"([^"]+)"?/g, (_, phrase: string) => { const clean = phrase.replace(/\s+/g, ' ').trim(); if (clean) terms.push(clean); return ' ' })
+  for (const word of rest.split(/\s+/)) {
+    if (word) terms.push(word)
+  }
+  return terms
+}
+
+/** Whether `text` holds `term`: a number only as a whole number, anything else anywhere. */
+export function holds(text: string, term: string): boolean {
+  if (/^#\d+$/.test(term)) return holds(text, term.slice(1))
+  if (/^\d+$/.test(term)) return new RegExp(`(^|\\D)${term}(\\D|$)`).test(text)
+  return text.includes(term)
 }
 
 /** A few words of `text` around `word`, so a match in a long report can be shown in a row. */
@@ -434,19 +456,23 @@ export function matchWork(view: DeskWorkView, words: readonly string[]): WorkMat
   const work = view.work
   const actor = work.mandate.askedBy.actor
   const places = (view.topics ?? []).map(topic => ({ label: topicLabel(topic), text: `${topicLabel(topic)} ${topic.title ?? ''} ${topic.externalKey}`.toLowerCase() }))
-  const reports = work.reports ?? (work.latestReport ? [work.latestReport] : [])
+  // What it reported, its handoff included (what changed, how it was checked, what is left), newest first.
+  const reports = [...(work.reports ?? (work.latestReport ? [work.latestReport] : []))].reverse()
+    .flatMap(report => [report.text, ...(report.changes ?? []), ...(report.verified ?? []), ...(report.risks ?? [])])
   const title = work.title.toLowerCase()
   let score = 0
   let where: string | undefined
   for (const word of words) {
-    if (title.includes(word)) { score += 3; continue }
-    if (`${actor.name ?? ''} ${actor.id}`.toLowerCase().includes(word)) { score += 2; where ??= `Asked by ${actor.name ?? actor.id}`; continue }
-    const place = places.find(entry => entry.text.includes(word))
+    if (holds(title, word)) { score += 3; continue }
+    if (holds(`${actor.name ?? ''} ${actor.id}`.toLowerCase(), word)) { score += 2; where ??= `Asked by ${actor.name ?? actor.id}`; continue }
+    const place = places.find(entry => holds(entry.text, word))
     if (place) { score += 2; where ??= place.label; continue }
-    if (stageLabel(view).toLowerCase().includes(word)) { score += 1; continue }
-    if (work.mandate.scope.toLowerCase().includes(word)) { score += 1; where ??= around(work.mandate.scope, word); continue }
-    const report = [...reports].reverse().find(entry => entry.text.toLowerCase().includes(word))
-    if (report) { score += 1; where ??= around(report.text, word); continue }
+    // `#7` names an issue or a pull request: it is found there, not in prose.
+    if (/^#\d+$/.test(word)) return undefined
+    if (holds(stageLabel(view).toLowerCase(), word)) { score += 1; continue }
+    if (holds(work.mandate.scope.toLowerCase(), word)) { score += 1; where ??= around(work.mandate.scope, word); continue }
+    const line = reports.find(entry => holds(entry.toLowerCase(), word))
+    if (line !== undefined) { score += 1; where ??= around(line, word); continue }
     return undefined
   }
   return where === undefined ? { view, score } : { view, score, where }

@@ -86,6 +86,8 @@ export interface DeskWork {
   reports?: DeskReport[]
   delivery?: { error: string; at: number }
   ended?: { at: number; by: string; outcome: 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'; reason?: string }
+  /** A reply it tried to post was held back because it carried a key; nothing left the server. */
+  heldReply?: { at: number; what: string }
   /** What its current run used, against the Mandate's budget. */
   spent?: { tokens: number; minutes: number; at: number }
   createdAt: number

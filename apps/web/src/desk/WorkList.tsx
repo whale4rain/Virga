@@ -26,7 +26,7 @@ export function WorkRow({ view, now, current, fresh = false, doing, where }: { v
 /** How many ended Works the server sends unasked, and how many "Show older" reads. */
 const SERVER_DONE = 100
 /** The list offers a search field once it holds more Works than this. */
-const FIND_FROM = 12
+const FIND_FROM = 3
 const OLDER_DONE = 1000
 
 /**
