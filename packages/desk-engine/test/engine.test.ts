@@ -22,6 +22,16 @@ let coordinatorFailure: string | undefined
 /** What a probe of the model answers: `undefined` when it answers. */
 let probeAnswer: string | undefined = 'LLM request failed with status 402'
 let probes = 0
+/** The coordinator's last turn as its session would show it: a changed error is a new turn. */
+let lastFailure: string | undefined
+let failedAt = 0
+function failedTurn(): { error: string; at: number } | undefined {
+  if (coordinatorFailure !== lastFailure) {
+    lastFailure = coordinatorFailure
+    failedAt = clock
+  }
+  return coordinatorFailure === undefined ? undefined : { error: coordinatorFailure, at: failedAt }
+}
 const cleanups: Array<() => Promise<void>> = []
 
 beforeAll(async () => {
@@ -34,6 +44,7 @@ afterAll(async () => {
 beforeEach(async () => {
   clock = Date.UTC(2026, 10, 30, 9, 0)
   coordinatorFailure = undefined
+  lastFailure = undefined
   probeAnswer = 'LLM request failed with status 402'
   probes = 0
   await db.exec(TABLES.map(table => `drop table if exists ${table} cascade;`).join('\n'))
@@ -62,7 +73,7 @@ async function desk() {
     await ctx.plugin(sources),
     await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
     await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', fetch: slackFetch, now: () => clock }),
-    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, coordinatorError: async () => coordinatorFailure, probeModel: async () => { probes += 1; return probeAnswer } }),
+    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, coordinatorError: async () => failedTurn(), probeModel: async () => { probes += 1; return probeAnswer } }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
   const engine: DeskService = ctx.get('desk')
@@ -1215,9 +1226,12 @@ it('waits out a model that refuses for lack of credit, tells the owner once, and
   // The model answers: the coordinator decides, the outage ends, and the running Work is told to go on.
   coordinatorFailure = undefined
   const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  const shown = ofKind(asked, DESK_EFFECTS.candidate).length
   await engine.route('desk-1', [{ signalId, outcome: 'ignore', reason: 'a duplicate' }])
   await settle()
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  // The coordinator decided: nothing is shown to it again.
+  expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(shown)
   expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
   expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text).at(-1)).toContain('answers again')
 })

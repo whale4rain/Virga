@@ -16,7 +16,7 @@ import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
-import { coordinatorError, deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
+import { coordinatorFailure, deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
 
 /**
  * How long a Desk's health answer is reused: long enough that several tabs asking at once read the
@@ -158,7 +158,7 @@ export const deskCapability: Plugin = {
     await ctx.plugin(deskEngine, {
       ...(spec.passMs !== undefined ? { passMs: spec.passMs } : {}),
       ...(commands ? { capabilities: async () => ({ commands: await commands() }) } : {}),
-      coordinatorError: (deskId: string) => coordinatorError(ctx, deskId, spec.host),
+      coordinatorError: (deskId: string) => coordinatorFailure(ctx, deskId, spec.host),
       ...(spec.probeModel ? { probeModel: spec.probeModel } : {}),
     })
     await ctx.plugin(deskThreads, { host: spec.host })

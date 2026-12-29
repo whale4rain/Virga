@@ -103,7 +103,7 @@ export interface DeskEngineConfig {
   /** Whether Works' threads can run commands here; the composition layer knows. */
   capabilities?: () => Promise<DeskCapabilities>
   /** The error of the Desk coordinator's last turn, if it failed: an expired Assessment checks it. */
-  coordinatorError?: (deskId: string) => Promise<string | undefined>
+  coordinatorError?: (deskId: string) => Promise<CoordinatorFailure | undefined>
   /** One cheap request to the model: `undefined` when it answers. Asked while an outage lasts. */
   probeModel?: () => Promise<string | undefined>
   /** How often the model is asked while it refuses; default 5 minutes. */
@@ -184,6 +184,12 @@ async function refuseInternals(tx: DeskTx, text: string): Promise<void> {
   if (internal) throw new DeskError(`this reply was not posted: it describes this server ("${internal}") rather than the work. Say it again in terms of the work only, or say only that you are blocked and the owner was asked; put the details in your report text, which only the owner reads`, 'DESK_INVALID')
 }
 
+/** The coordinator's last turn failed: its error, and when that turn ended. */
+export interface CoordinatorFailure {
+  error: string
+  at: number
+}
+
 class DeskEngine extends DeskService {
   private readonly store: DeskStore
   private readonly sourceKinds: SourcesService
@@ -196,13 +202,11 @@ class DeskEngine extends DeskService {
   private closed = false
 
   private readonly capabilitiesOf: () => Promise<DeskCapabilities>
-  private readonly coordinatorError: (deskId: string) => Promise<string | undefined>
+  private readonly coordinatorError: (deskId: string) => Promise<CoordinatorFailure | undefined>
   private readonly probeModel: (() => Promise<string | undefined>) | undefined
   private readonly modelProbeMs: number
   private probedAt = -Infinity
   private watchedAt = -Infinity
-  /** Per Desk, the refusal an ended outage came from: the coordinator's failed turn stays its last until it answers again. */
-  private readonly endedRefusal = new Map<string, string>()
   private readonly modelWatchMs: number
   constructor(ctx: Context, config: DeskEngineConfig) {
     super(ctx)
@@ -665,7 +669,7 @@ class DeskEngine extends DeskService {
       if (!policy) throw new DeskError(`Desk ${deskId} not found`, 'DESK_NOT_FOUND')
       // The coordinator decided: its model answers.
       const record = await tx.desk()
-      if (record?.modelOutage) await this.endOutage(tx, record)
+      if (record?.modelOutage) await this.endOutage(tx, record, { reshow: false })
       const out: RouteResult[] = []
       for (const decision of decisions) {
         try {
@@ -746,7 +750,7 @@ class DeskEngine extends DeskService {
     await this.store.atomic(deskId, async tx => {
       const desk = await this.requireDesk(tx)
       if (outage) await this.startOutage(tx, desk, outage)
-      else await this.endOutage(tx, desk)
+      else await this.endOutage(tx, desk, { reshow: true })
     })
     this.kick()
   }
@@ -763,18 +767,21 @@ class DeskEngine extends DeskService {
   }
 
   /** The model answers again: Works whose thread stopped on it are told to carry on. */
-  private async endOutage(tx: DeskTx, desk: DeskRecord): Promise<void> {
+  private async endOutage(tx: DeskTx, desk: DeskRecord, { reshow }: { reshow: boolean }): Promise<void> {
     const outage = desk.modelOutage
     if (!outage) return
     delete desk.modelOutage
+    // Stored, so every server process knows the refused turn before now is this outage's.
+    desk.modelBackAt = this.now()
     await tx.putDesk(desk)
-    this.endedRefusal.set(desk.id, outage.detail)
     // Requests the coordinator was shown while its model refused were never read: show them again
-    // now, with a fresh deadline, rather than at the old one.
-    for (const topic of await tx.activeTopics()) {
+    // now (its deadline starts when it is shown). Not when the coordinator itself just decided.
+    for (const topic of reshow ? await tx.activeTopics() : []) {
       const assessment = topic.assessment
+      // One shown just before the outage was recorded went to the turn that failed; one the
+      // coordinator read and left undecided costs nothing to show again (it decides each once).
       if (!assessment || assessment.deadline === undefined) continue
-      assessment.deadline = this.now() + this.timeoutMs
+      delete assessment.deadline
       await tx.putTopic(topic)
       await tx.enqueue({ kind: DESK_EFFECTS.candidate, key: deskEffectKey(tx.deskId, 'candidate', assessment.id, 'again', String(outage.since)), payload: { deskId: tx.deskId, assessmentId: assessment.id, again: String(outage.since) } })
     }
@@ -905,8 +912,10 @@ class DeskEngine extends DeskService {
     const path = topic.replyPaths[0]
     if (!path) return undefined
     const earlier = work ? await tx.outbox(work.id) : []
-    // A turn cut short by a restart runs again and says the same thing: it is posted once.
-    const same = earlier.find(other => other.topicId === topic.id && other.purpose === purpose && other.text === text)
+    // A turn cut short by a restart runs again and says the same thing: within one run, it is posted once.
+    const run = work ? (await tx.assignmentsOf(work.id)).at(-1)?.createdAt ?? 0 : 0
+    const same = earlier.find(other => other.topicId === topic.id && other.purpose === purpose && other.text === text
+      && other.status !== 'dropped' && other.queuedAt >= run)
     if (same) return same
     // Strictly increasing per Work, so two replies queued in the same millisecond keep their order.
     const last = Math.max(0, ...earlier.map(other => other.queuedAt))
@@ -1736,16 +1745,15 @@ class DeskEngine extends DeskService {
     for (const desk of waiting) {
       await this.store.atomic(desk.id, async tx => {
         const current = await tx.desk()
-        if (current) await this.endOutage(tx, current)
+        if (current) await this.endOutage(tx, current, { reshow: true })
       }).catch(() => undefined)
     }
   }
 
-  /** The coordinator's last turn error, unless it is the one an outage already ended on. */
-  private async refusal(deskId: string): Promise<string | undefined> {
-    const error = await this.coordinatorError(deskId).catch(() => undefined)
-    if (error === undefined) this.endedRefusal.delete(deskId)
-    return error !== undefined && this.endedRefusal.get(deskId) === error ? undefined : error
+  /** The coordinator's last turn error, unless that turn failed before the last outage ended. */
+  private async refusal(desk: DeskRecord): Promise<string | undefined> {
+    const failure = await this.coordinatorError(desk.id).catch(() => undefined)
+    return failure && failure.at > (desk.modelBackAt ?? -Infinity) ? failure.error : undefined
   }
 
   /** A coordinator turn the model refused starts the outage now: the owner and the screen hear it at once. */
@@ -1754,12 +1762,13 @@ class DeskEngine extends DeskService {
     this.watchedAt = this.now()
     for (const desk of answering) {
       if (this.closed) return
-      const error = await this.refusal(desk.id)
+      const error = await this.refusal(desk)
       const problem = modelProblem(error)
       if (!problem) continue
       await this.store.atomic(desk.id, async tx => {
         const current = await tx.desk()
-        if (current && !current.modelOutage) await this.startOutage(tx, current, { problem, detail: error ?? '', since: this.now() })
+        // Another process may have ended an outage on this very turn meanwhile.
+        if (current && !current.modelOutage && await this.refusal(current) !== undefined) await this.startOutage(tx, current, { problem, detail: error ?? '', since: this.now() })
       }).catch(() => undefined)
     }
   }
@@ -1782,11 +1791,11 @@ class DeskEngine extends DeskService {
     const modelRefuses = async (): Promise<boolean> => {
       if (refused !== undefined) return refused
       const desk = await tx.desk()
-      const error = await this.refusal(tx.deskId)
+      const error = desk ? await this.refusal(desk) : undefined
       const problem = modelProblem(error)
       if (desk && problem) await this.startOutage(tx, desk, { problem, detail: error ?? '', since: now })
       // The coordinator's last turn went through: whatever refused before answers again.
-      else if (desk?.modelOutage && error === undefined) await this.endOutage(tx, desk)
+      else if (desk?.modelOutage && error === undefined) await this.endOutage(tx, desk, { reshow: true })
       refused = problem !== undefined
       return refused
     }

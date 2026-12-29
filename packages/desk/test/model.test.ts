@@ -18,6 +18,8 @@ it('catches a reply that describes this server, and lets one about the work thro
   expect(internalsIn('Set TNEGA_PUBLIC_URL first')).toBe('TNEGA_PUBLIC_URL')
   expect(internalsIn('see ~/.tnega/server/server.env')).toBe('.tnega/server/server.env')
   expect(internalsIn('It is in /srv/alice/works/w1/README.md', '/srv/alice/')).toBe('/srv/alice')
+  expect(internalsIn('See https://github.com/srv/alice/pull/1 and /srv/alicebob', '/srv/alice')).toBeUndefined()
+  expect(internalsIn('Fixed github.com/org/app/pull/1', '/app')).toBeUndefined()
   expect(internalsIn('Opened #44: renamed the helper and fixed the home/away toggle.')).toBeUndefined()
   expect(internalsIn('The script fails with ENOENT when /tmp/cache is missing; fixed in /home/runner setup.', '/srv/alice')).toBeUndefined()
   expect(internalsIn('Updated /etc/nginx/nginx.conf and the landlocked-country list; seatbelt warning added.')).toBeUndefined()

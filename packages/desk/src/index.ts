@@ -51,6 +51,8 @@ export interface DeskRecord {
   members?: DeskMember[]
   /** The model refuses this Desk's turns (out of credit, key refused): Work waits until it answers again. */
   modelOutage?: ModelOutage
+  /** When the last outage ended: a coordinator turn the model refused before then belongs to it. */
+  modelBackAt?: number
 }
 
 /** Why the model refuses: `credit` (the account has no balance), `key` (the key is refused). */
@@ -82,8 +84,11 @@ export function modelProblem(error: string | undefined): ModelProblem | undefine
 export function internalsIn(text: string, workspace?: string): string | undefined {
   const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|\.tnega\/\S*/u.exec(text)
   if (found) return found[0].trim()
+  // The Desk's folder as a path of its own, not part of a link or a longer name.
   const folder = workspace?.replace(/[\\/]+$/u, '')
-  return folder && folder.length > 1 && text.includes(folder) ? folder : undefined
+  if (!folder || folder.split(/[\\/]/u).filter(Boolean).length < 2) return undefined
+  const escaped = folder.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+  return new RegExp(`(?:^|[\\s\`'"(])${escaped}(?=$|[\\s\`'")/\\\\:,.;])`, 'u').test(text) ? folder : undefined
 }
 
 /** One sentence for the owner, and what to do. */
