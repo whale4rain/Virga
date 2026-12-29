@@ -328,3 +328,9 @@ it('keeps Stop in plain view while a work runs, and asks before stopping', async
   if (dialog) fireEvent.click(within(dialog).getByText('Stop', { selector: 'button' }))
   await waitFor(() => expect(stop).toHaveBeenCalledWith('w1'))
 })
+
+it('says who can ask by the names you know them by', async () => {
+  vi.spyOn(api, 'deskContacts').mockResolvedValue({ contacts: [{ id: 'c1', name: 'Alice Chen', accounts: [{ sourceId: 'src-1', actorId: 'alice' }] }], suggestions: [] })
+  show({ page: 'sources' })
+  expect(await screen.findByText('Who can ask: Alice Chen.')).toBeTruthy()
+})

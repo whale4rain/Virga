@@ -139,6 +139,14 @@ export function DeskSources({ data }: { data: DeskData }) {
   const [added, setAdded] = useState<{ source: DeskSource; secret?: string } | undefined>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
+  // The names you know people by (People), so "who can ask" reads as people, not account ids.
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map())
+  useEffect(() => {
+    api.deskContacts().then(
+      result => setNames(new Map(result.contacts.flatMap(contact => contact.accounts.map((account): [string, string] => [`${account.sourceId}:${account.actorId}`, contact.name])))),
+      () => undefined,
+    )
+  }, [])
   const origin = location.origin
   const form = adding ? FORMS[adding] : undefined
   const owner = data.snapshot.role !== 'member'
@@ -240,7 +248,7 @@ export function DeskSources({ data }: { data: DeskData }) {
       {sources.length === 0 && !adding && (
         <div className="d-empty">
           <span className="d-empty-title">No sources yet</span>
-          <span>Add {kinds.map(kind => kind.title).join(' or ')} and Virga starts listening there.</span>
+          <span>Add {kinds.length > 1 ? `${kinds.slice(0, -1).map(kind => kind.title).join(', ')} or ${kinds.at(-1)?.title ?? ''}` : kinds[0]?.title ?? 'a source'} and Virga starts listening there.</span>
         </div>
       )}
       {sources.length > 0 && (
@@ -259,7 +267,7 @@ export function DeskSources({ data }: { data: DeskData }) {
                 <p className="d-card-text">Hears {sentence(listensTo(source))}.</p>
                 {CARD_NOTE[source.kind] && <p className="d-card-note">{CARD_NOTE[source.kind]}</p>}
                 <p className="d-card-note">
-                  {allowed.length === 0 ? 'Nobody may ask yet.' : `Who can ask: ${allowed.join(', ')}.`}
+                  {allowed.length === 0 ? 'Nobody may ask yet.' : `Who can ask: ${allowed.map(id => names.get(`${source.id}:${id}`) ?? id).join(', ')}.`}
                   {part?.bots.length ? ` Bots it listens to: ${part.bots.join(', ')}.` : ''}
                 </p>
                 {!connection && source.hookPath && (
