@@ -13,6 +13,8 @@ import type {
   Signal,
   SourceRecord,
   Topic,
+  UsageDay,
+  Used,
   Work,
 } from '@virga/desk'
 
@@ -109,6 +111,14 @@ export interface DeskTx {
   deleteMemory(id: string): Promise<boolean>
   /** Keeps a subject's newest `keep` notes. */
   trimMemory(subject: string, keep: number): Promise<void>
+
+  /** Adds to a day's usage of the Desk's Works or its coordinator. */
+  addUsage(day: string, side: 'works' | 'coordinator', used: Used): Promise<void>
+  /** Days from `from` to `to` (inclusive, `YYYY-MM-DD`), oldest first; days with no use are left out. */
+  usage(from: string, to: string): Promise<UsageDay[]>
+  /** Where the last reading of the coordinator's use ended. */
+  usageReadAt(): Promise<number | undefined>
+  setUsageReadAt(at: number): Promise<void>
 
   /** Writes an outside action for the relay; the same kind and key twice is one row. */
   enqueue(effect: Omit<DeskEffectRow, 'deskId' | 'createdAt'>): Promise<void>

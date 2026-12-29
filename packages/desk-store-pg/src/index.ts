@@ -1,6 +1,6 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
-import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@virga/desk'
+import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type UsageDay, type Used, type Work } from '@virga/desk'
 import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
 import type { DeskArea, DeskChange } from '@virga/desk'
 import * as decode from './decode.js'
@@ -86,6 +86,17 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
       'create index if not exists desk_signal_at on desk_signal (desk_id, at)',
       'create index if not exists desk_decision_at on desk_decision (desk_id, at)',
       'create index if not exists desk_outbox_queued on desk_outbox (desk_id, queued_at)',
+    ],
+  },
+  {
+    version: 4,
+    name: 'usage by day, for the owner to see and cap',
+    statements: [
+      `create table if not exists desk_usage (
+        desk_id text not null, day date not null, side text not null,
+        tokens bigint not null default 0, minutes double precision not null default 0,
+        primary key (desk_id, day, side))`,
+      'create table if not exists desk_usage_read (desk_id text primary key, read_at timestamptz not null)',
     ],
   },
 ]
@@ -410,6 +421,46 @@ class PgDeskTx implements DeskTx {
       `delete from desk_memory where desk_id = $1 and subject = $2 and id not in (
          select id from desk_memory where desk_id = $1 and subject = $2 order by at desc, id limit $3)`,
       [this.deskId, subject, keep],
+    )
+  }
+
+  async addUsage(day: string, side: 'works' | 'coordinator', used: Used): Promise<void> {
+    if (used.tokens <= 0 && used.minutes <= 0) return
+    this.touched.add('usage')
+    await this.sql.query(
+      `insert into desk_usage (desk_id, day, side, tokens, minutes) values ($1, $2::date, $3, $4, $5)
+       on conflict (desk_id, day, side) do update set tokens = desk_usage.tokens + excluded.tokens, minutes = desk_usage.minutes + excluded.minutes`,
+      [this.deskId, day, side, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes)],
+    )
+  }
+
+  async usage(from: string, to: string): Promise<UsageDay[]> {
+    const { rows } = await this.sql.query(
+      `select to_char(day, 'YYYY-MM-DD') as day, side, tokens::float8 as tokens, minutes from desk_usage
+        where desk_id = $1 and day between $2::date and $3::date order by day`,
+      [this.deskId, from, to],
+    )
+    const days = new Map<string, UsageDay>()
+    for (const row of rows) {
+      const day = textColumn(row, 'day')
+      const entry = days.get(day) ?? { day, works: { tokens: 0, minutes: 0 }, coordinator: { tokens: 0, minutes: 0 } }
+      const used = { tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')) }
+      if (textColumn(row, 'side') === 'coordinator') entry.coordinator = used
+      else entry.works = used
+      days.set(day, entry)
+    }
+    return [...days.values()]
+  }
+
+  async usageReadAt(): Promise<number | undefined> {
+    const { rows } = await this.sql.query('select read_at from desk_usage_read where desk_id = $1', [this.deskId])
+    return rows[0] === undefined ? undefined : millis(rows[0], 'read_at')
+  }
+
+  async setUsageReadAt(at: number): Promise<void> {
+    await this.sql.query(
+      'insert into desk_usage_read (desk_id, read_at) values ($1, $2) on conflict (desk_id) do update set read_at = excluded.read_at',
+      [this.deskId, new Date(at)],
     )
   }
 

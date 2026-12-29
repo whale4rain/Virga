@@ -305,6 +305,12 @@ it('shares a Desk with another account, who acts on it but cannot change its Sou
   expect((await fetch(`${url}/api/desk/keys`, { headers: as(ben, own.desk.id) })).status).toBe(403)
   expect((await fetch(`${url}/api/desk/keys/GITHUB_TOKEN`, { method: 'PUT', headers: as(ben, own.desk.id), body: JSON.stringify({ value: 'ghp_x' }) })).status).toBe(403)
   expect((await fetch(`${url}/api/desk/health`, { headers: as(ben, own.desk.id) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/usage`, { headers: as(ben, own.desk.id) })).status).toBe(403)
+  // The owner sees the month's usage, and a month that is not one is refused.
+  const usage = await fetch(`${url}/api/desk/usage`, { headers: as(olga) })
+  expect(usage.status).toBe(200)
+  expect(await usage.json()).toMatchObject({ month: expect.stringMatching(/^\d{4}-\d{2}$/), tokens: 0, capped: false, days: [] })
+  expect((await fetch(`${url}/api/desk/usage?month=soon`, { headers: as(olga) })).status).toBe(400)
   // Ben's own Desk is still his alone.
   expect((await read(ben)).body.desk.id).not.toBe(own.desk.id)
   // A member can leave; then the Desk is closed to them again.
