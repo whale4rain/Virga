@@ -7,9 +7,9 @@ import { Signal } from '../ui/Signal'
 import { deskHash, GROUP_TITLE, rowLine, shortTime, signalOf, stageLabel } from './model'
 
 /** One Work as a row: its signal, its title (bold on your turn), one grey line, and a time when it has no bead. */
-export function WorkRow({ view, now, current, fresh = false }: { view: DeskWorkView; now: number; current?: boolean; fresh?: boolean }) {
+export function WorkRow({ view, now, current, fresh = false, doing }: { view: DeskWorkView; now: number; current?: boolean; fresh?: boolean; doing?: string | undefined }) {
   const kind = signalOf(view)
-  const line = rowLine(view)
+  const line = view.stage === 'tnega.working' && doing ? doing : rowLine(view)
   return (
     <a className={`d-work-row${kind === 'you' ? ' yours' : ''}${fresh ? ' fresh' : ''}`} href={deskHash({ page: 'work', workId: view.work.id })} aria-current={current ? 'page' : undefined}>
       <span className="d-work-row-text">
@@ -32,7 +32,7 @@ const OLDER_DONE = 1000
  * All work (desk.md, "Work"): grouped by who has the ball. Your turn first in
  * rust, finished work folded to one line until asked.
  */
-export function WorkList({ deskId, works, now, currentId }: { deskId: string; works: readonly DeskWorkView[]; now: number; currentId?: string | undefined }) {
+export function WorkList({ deskId, works, now, currentId, running }: { deskId: string; works: readonly DeskWorkView[]; now: number; currentId?: string | undefined; running?: Readonly<Record<string, string>> | undefined }) {
   const seen = useSeen(deskId)
   const [showDone, setShowDone] = useState(false)
   const [query, setQuery] = useState('')
@@ -98,7 +98,7 @@ export function WorkList({ deskId, works, now, currentId }: { deskId: string; wo
                   {GROUP_TITLE[group.group]}<span className="n">{group.works.length}</span>
                 </h3>
               )}
-            {(!done || openDone) && group.works.map(view => <WorkRow key={view.work.id} view={view} now={now} current={view.work.id === currentId} fresh={view.work.id !== currentId && isNew(seen, view)} />)}
+            {(!done || openDone) && group.works.map(view => <WorkRow key={view.work.id} view={view} now={now} current={view.work.id === currentId} fresh={view.work.id !== currentId && isNew(seen, view)} doing={view.assignment?.threadId ? running?.[view.assignment.threadId] : undefined} />)}
             {done && openDone && olderButton}
           </section>
         )

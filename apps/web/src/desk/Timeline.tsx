@@ -29,11 +29,12 @@ function fromLine(view: DeskWorkView): string {
 }
 
 /** A Work where it started (desk.md: "a Work chip"): signal, title, one grey line, and it opens on the panel. */
-export function WorkChip({ view, now }: { view: DeskWorkView; now: number }) {
+export function WorkChip({ view, now, doing }: { view: DeskWorkView; now: number; doing?: string | undefined }) {
   const kind = signalOf(view)
   const stage = stageLabel(view)
   const own = view.stage === 'tnega.working' || view.stage === 'you.answer' || view.stage === 'you.review'
-  const line = own ? rowLine(view) : `${stage} · ${fromLine(view)}`
+  // While its thread runs, the chip says what it is doing this moment (desk.md, "Following a Work").
+  const line = view.stage === 'tnega.working' && doing ? doing : own ? rowLine(view) : `${stage} · ${fromLine(view)}`
   const time = shortTime(deskWorkTouched(view), now)
   return (
     <a className={`d-chip${kind === 'you' ? ' yours' : ''}`} href={deskHash({ page: 'work', workId: view.work.id })}>
@@ -141,7 +142,7 @@ export function Timeline({ state, works, now, since, until = Infinity }: { state
             ? <li className="d-msg tnega"><Markdown text={item.text} /><span className="d-msg-time">{clock(item.at)}</span></li>
             : item.kind === 'notice'
               ? <NoticeItem text={item.text} at={item.at} view={item.workId ? byId.get(item.workId) : undefined} />
-              : <li className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} />)}</li>
+              : <li className="d-msg works">{item.workIds.map(id => byId.get(id)).filter(view => view !== undefined).map(view => <WorkChip key={view.work.id} view={view} now={now} doing={view.assignment?.threadId ? state.running?.[view.assignment.threadId] : undefined} />)}</li>
         const away = item === firstNew
           ? <li className="d-since" aria-label={`Since you were here: ${newCount} new`}><span aria-hidden>Since you were here</span></li>
           : null

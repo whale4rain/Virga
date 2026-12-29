@@ -97,7 +97,8 @@ Wrong), never icons. Saving rules uses one save bar at the bottom of the panel.
 
 While a Work's thread runs, its page says what the thread is doing this moment ("Running
 pg_upgrade --check on the copy"), live from the project stream's `activity` frames, under its
-latest report in **Now**, with a working bead. The line goes when the thread stops; the report,
+latest report in **Now**, with a working bead; its chip in the conversation and its row in All work say the same in place
+of the latest report. The line goes when the thread stops; the report,
 the plan and Activity carry the rest. It is not a live region: steps change too often to be read
 aloud.
 
