@@ -111,11 +111,42 @@ function Result({ detail, isNew }: { detail: DeskWorkDetail; isNew: boolean }) {
           {last.kind !== 'ready' && <p className="d-meta">Its last report · {REPORT_WORD[last.kind]} · {when(last.at)}</p>}
           <p className="d-prose d-now">{all || !short.rest ? last.text : short.text}</p>
           {short.rest && <button type="button" className="d-btn quiet small d-more" aria-expanded={all} onClick={() => setAll(value => !value)}>{all ? 'Show less' : 'Show all'}</button>}
+          <Handoff report={last} />
         </>
       )}
       {used && <p className="d-meta">{used}</p>}
       {ended.outcome !== 'stopped' && <p className="d-meta d-result-hint">To ask for more, write to it below; it picks up where it left off.</p>}
     </section>
+  )
+}
+
+const HANDOFF: ReadonlyArray<{ key: 'changes' | 'verified' | 'risks'; title: string }> = [
+  { key: 'changes', title: 'What changed' },
+  { key: 'verified', title: 'How it was checked' },
+  { key: 'risks', title: 'What is left' },
+]
+
+/**
+ * A report's handoff (desk.md, "A finished Work"): what changed, how it was checked and what is
+ * left, so you can trust it without opening GitHub. Long lists show five lines until asked.
+ */
+export function Handoff({ report }: { report: DeskReport }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const parts = HANDOFF.flatMap(part => { const lines = report[part.key]; return lines && lines.length > 0 ? [{ ...part, lines }] : [] })
+  if (parts.length === 0) return null
+  return (
+    <div className="d-handoff">
+      {parts.map(part => {
+        const all = open.has(part.key) || part.lines.length <= 6
+        return (
+          <div key={part.key} className="d-handoff-part">
+            <p className="d-handoff-head" id={`d-handoff-${part.key}`}>{part.title}</p>
+            <ul aria-labelledby={`d-handoff-${part.key}`}>{(all ? part.lines : part.lines.slice(0, 5)).map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>
+            {!all && <button type="button" className="d-btn quiet small d-more" aria-label={`Show all ${part.lines.length}: ${part.title}`} onClick={() => setOpen(current => new Set([...current, part.key]))}>Show all {part.lines.length}</button>}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -326,6 +357,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
                 <>
                   <p className="d-prose d-now">{allNow || !short.rest ? work.latestReport.text : short.text}</p>
                   {short.rest && <button type="button" className="d-btn quiet small d-more" aria-expanded={allNow} onClick={() => setAllNow(value => !value)}>{allNow ? 'Show less' : 'Show all'}</button>}
+                  {work.latestReport.kind === 'ready' && <Handoff report={work.latestReport} />}
                 </>
               )
             })()}

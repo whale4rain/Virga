@@ -554,3 +554,20 @@ it('says a Work waits for a free slot, not that it runs, and names the Works hol
   expect(screen.getAllByText('Waiting for a free slot').length).toBeGreaterThan(0)
   expect(screen.getByText(/One piece of work is running\. One piece of work waits for a free slot\./)).toBeTruthy()
 })
+
+it('shows a finished Work\'s handoff: what changed, how it was checked, what is left', async () => {
+  const { ask, ...rest } = asking.work
+  expect(ask).toBeTruthy()
+  const at = Date.now() - 3_600_000
+  const last: DeskReport = { kind: 'ready', text: 'Done.', at, changes: ['a.ts: x', 'b.ts: y', 'c.ts: z', 'd.ts', 'e.ts', 'f.ts', 'g.ts'], verified: ['pnpm test passed'], risks: ['The docs still say 1.57'] }
+  const done: DeskWorkDetail = { ...asking, stage: 'ended', group: 'done', topics: asking.topics ?? [], work: { ...rest, ended: { at, by: 'thread', outcome: 'completed' }, reports: [last], latestReport: last } }
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [done] })
+  vi.spyOn(api, 'deskWork').mockResolvedValue({ work: done })
+  show({ page: 'work', workId: 'w1' })
+  const changed = await screen.findByRole('list', { name: 'What changed' })
+  expect(within(changed).getAllByRole('listitem')).toHaveLength(5)
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 7: What changed' }))
+  expect(within(screen.getByRole('list', { name: 'What changed' })).getAllByRole('listitem')).toHaveLength(7)
+  expect(within(screen.getByRole('list', { name: 'How it was checked' })).getByText('pnpm test passed')).toBeTruthy()
+  expect(within(screen.getByRole('list', { name: 'What is left' })).getByText('The docs still say 1.57')).toBeTruthy()
+})

@@ -116,3 +116,6 @@ a.d-tile:hover { background: var(--d-active); }
 .d-result .d-meta { margin-top: 8px; }
 /* On a phone the Work is a sheet over the composer, so "below" is not where it is. */
 @media (max-width: 760px) { .d-result-hint { display: none; } }
+.d-handoff { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.d-handoff-head { font-size: var(--d-text-sm); font-weight: 600; color: var(--d-text-2); margin-bottom: 4px; }
+.d-handoff ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: var(--d-text-sm); line-height: 1.5; }
