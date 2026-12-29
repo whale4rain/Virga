@@ -175,9 +175,13 @@ export function DeskSources({ data, startAdding = false }: { data: DeskData; sta
     setConnected(kind === 'github' && privateHost(location.hostname))
   }
 
-  // Arriving from "Add a source" elsewhere opens the form at once; the address goes back to Sources.
+  // Arriving from "Add a source" elsewhere opens the form at once (also while Sources is already
+  // open); the address goes back to Sources, and the route with it, so the next press opens it again.
   useEffect(() => {
-    if (startAdding) history.replaceState(null, '', deskHash({ page: 'sources' }))
+    if (!startAdding) return
+    if (firstKind !== undefined && adding === undefined) open(firstKind)
+    window.history.replaceState(null, '', deskHash({ page: 'sources' }))
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
   }, [startAdding])
 
   const holding = connected && adding !== undefined && CONNECTIONS[adding] !== undefined

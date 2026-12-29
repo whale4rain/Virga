@@ -54,7 +54,7 @@ function RelayMoment({ relay, data, onDone, replying, setReplying }: { relay: De
   const doIt = async () => {
     const ok = await confirmDialog({
       title: `Do what ${relay.contact ?? relay.actor.name ?? relay.actor.id} asked?`,
-      message: `They may not ask Virga themselves. Virga takes it on as if you asked, with your permissions${relay.risk ? `. ${relay.risk}` : ''}: “${shortened(relay.text, 160).text}”`,
+      message: `They may not ask Virga themselves. Virga takes it on as if you asked, with your permissions: “${shortened(relay.text, 160).text}”${relay.risk ? ` ${relay.risk}` : ''}`,
       confirmLabel: 'Do it',
       ...(relay.risk ? { danger: true } : {}),
     })

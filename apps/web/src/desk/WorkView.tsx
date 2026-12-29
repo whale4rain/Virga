@@ -287,7 +287,8 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
 
       {waitsForSlot(detail) && (() => {
         // Which Works hold the slots, so you can stop one or allow more (desk.md, "Waiting for a slot").
-        const holders = data.works.filter(view => view.assignment?.status === 'running' && view.work.id !== workId)
+        // A slot is held from launch (pending) until the Work ends, as the engine counts it (desk-engine act.ts holdsSlot).
+        const holders = data.works.filter(view => !view.work.ended && view.work.id !== workId && (view.assignment?.status === 'running' || view.assignment?.status === 'pending'))
         const slots = limitsOf(data.snapshot.policy.body).slots
         return (
           <section className="d-moment" aria-label="Why it waits">
