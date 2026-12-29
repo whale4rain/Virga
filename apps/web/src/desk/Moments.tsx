@@ -31,8 +31,7 @@ export function useRelays(now: number) {
   return { relays, setRelays, error }
 }
 
-function RelayMoment({ relay, data, onDone }: { relay: DeskRelay; data: DeskData; onDone: () => void }) {
-  const [replying, setReplying] = useState(false)
+function RelayMoment({ relay, data, onDone, replying, setReplying }: { relay: DeskRelay; data: DeskData; onDone: () => void; replying: boolean; setReplying: (open: boolean) => void }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
@@ -117,7 +116,7 @@ function AskRow({ view, data, open, onOpen }: { view: DeskWorkView; data: DeskDa
             <button key={option} type="button" className="d-btn small" disabled={busy} aria-label={`${option}: ${view.work.title}`}
               onClick={() => void act(() => api.deskTellWork(view.work.id, option))}>{option}</button>
           ))}
-          {ask && <button type="button" className={`d-btn small${options.length ? ' quiet' : ''}`} aria-expanded={false} aria-label={`Answer ${view.work.title}`} onClick={() => onOpen(true)}>{options.length ? 'Other answer' : 'Answer'}</button>}
+          {ask && <button type="button" className={`d-btn small${options.length ? ' quiet' : ''}`} aria-expanded={false} aria-label={`${options.length ? 'Other answer' : 'Answer'} ${view.work.title}`} onClick={() => onOpen(true)}>{options.length ? 'Other answer' : 'Answer'}</button>}
           {step && <button type="button" className="d-btn small" disabled={busy} aria-label={`${step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}: ${view.work.title}`} onClick={() => void act(() => api.deskRetryWork(view.work.id))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>}
           {step && <button type="button" className="d-btn quiet small" disabled={busy} aria-label={`Stop it: ${view.work.title}`} onClick={() => void stop()}>Stop it</button>}
         </div>
@@ -145,6 +144,11 @@ export function Moments({ data, relays, onRelayDone, openWorkId }: { data: DeskD
   // A Work open on the panel asks there, not twice.
   const asking = data.works.filter(view => view.work.id !== openWorkId && ((view.stage === 'you.answer' && view.work.ask) || nextStep(view) !== undefined))
   const total = relays.length + asking.length
+  // An answer box whose Work left the list does not reopen (and take focus) when that Work asks again;
+  // once nothing needs you, the next thing starts from the default fold again.
+  const openGone = open !== undefined && !asking.some(view => view.work.id === open) && !relays.some(relay => `relay:${relay.signalId}` === open)
+  useEffect(() => { if (openGone) setOpen(undefined) }, [openGone])
+  useEffect(() => { if (total === 0) setFolded(undefined) }, [total])
   if (total === 0) return null
   const head = total === 1 ? 'One thing needs you' : `${total} things need you`
   // A short list is open; a long one (on a phone, more than one) starts folded to one line, until you open it.
@@ -170,7 +174,7 @@ export function Moments({ data, relays, onRelayDone, openWorkId }: { data: DeskD
         <button type="button" className="d-btn quiet small" aria-expanded aria-label={`Hide: ${head}`} onClick={() => { setOpen(undefined); setFolded(true) }}>Hide</button>
       </div>
       <ul className="d-move-list">
-        {relays.map(relay => <RelayMoment key={relay.signalId} relay={relay} data={data} onDone={() => onRelayDone(relay.signalId)} />)}
+        {relays.map(relay => <RelayMoment key={relay.signalId} relay={relay} data={data} onDone={() => onRelayDone(relay.signalId)} replying={open === `relay:${relay.signalId}`} setReplying={value => setOpen(value ? `relay:${relay.signalId}` : undefined)} />)}
         {asking.map(view => <AskRow key={view.work.id} view={view} data={data} open={open === view.work.id} onOpen={value => setOpen(value ? view.work.id : undefined)} />)}
       </ul>
     </section>
