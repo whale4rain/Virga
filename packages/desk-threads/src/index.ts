@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
 import type { EffectService } from '@tnega/effects'
-import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, quotedField, workMarker, type WorkView } from '@virga/desk'
+import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, modelProblem, quotedField, workMarker, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
 import { sessionTotals } from '@tnega/project-host'
 import type { SessionEvent } from '@tnega/session'
@@ -99,7 +99,7 @@ const DESK_ENDINGS: ReadonlySet<string> = new Set(['signal_hand_back', 'topic_un
  * its latest report other than progress): the run stopped and nobody would
  * hear of it. Gives the error the turn ended with, if any.
  */
-export function stalledRun(events: readonly SessionEvent[], since: number, reportedAt: number | undefined, now: number): { error?: string } | undefined {
+export function stalledRun(events: readonly SessionEvent[], since: number, reportedAt: number | undefined, now: number): { error?: string; at?: number } | undefined {
   let start: number | undefined
   let end: SessionEvent | undefined
   for (const event of events) {
@@ -117,7 +117,7 @@ export function stalledRun(events: readonly SessionEvent[], since: number, repor
   if (settled) return undefined
   const reason = end.payload.reason
   const error = reason?.kind === 'error' ? reason.error.message : end.payload.error?.message
-  return error ? { error } : {}
+  return error ? { error, at: end.ts } : { at: end.ts }
 }
 
 export interface DeskThreadsConfig {
@@ -242,6 +242,10 @@ class DeskThreads {
     const report = view.work.latestReport
     const waiting = view.work.inputs.some(input => input.deliveredAt === undefined)
     const stalled = waiting ? undefined : stalledRun(events, since, report && report.kind !== 'progress' ? report.at : undefined, this.now())
+    // The provider refusing the account (no credit, a bad key) is the Desk's outage, not this Work's
+    // failure: the Work waits, its asker hears nothing, and the Desk's notice resumes it.
+    const problem = modelProblem(stalled?.error)
+    if (stalled?.error && problem) return await desk.modelOutage(deskId, { problem, detail: stalled.error, since: stalled.at ?? this.now() })
     if (stalled) {
       await desk.report(deskId, assignment.threadId, stalled.error
         ? { kind: 'failed', text: `Its run stopped on an error: ${stalled.error}`, question: 'Run it again, or stop it?' }
