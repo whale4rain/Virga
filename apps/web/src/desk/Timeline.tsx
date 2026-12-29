@@ -4,7 +4,7 @@ import type { DeskWorkView } from '@virga/client/desk'
 import { deskWorkTouched } from '@virga/client/desk'
 import { Markdown } from '../ui/Markdown'
 import { Bead, Signal } from '../ui/Signal'
-import { deskHash, needsYou, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, originLine } from './model'
+import { deskHash, needsYou, waits, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, originLine } from './model'
 
 function dayOf(at: number, now: number): string {
   const day = new Date(at)
@@ -55,7 +55,7 @@ const CHIPS_SHOWN = 3
 export function chipsLine(views: readonly DeskWorkView[]): string {
   const counts = new Map<string, number>()
   for (const view of views) {
-    const word = view.stage === 'you.review' ? 'ready to look at' : view.work.ended ? 'done' : view.group === 'others' ? 'waiting on others' : 'running'
+    const word = view.stage === 'you.review' ? 'ready to look at' : view.work.ended ? 'done' : view.group === 'others' ? 'waiting on others' : waits(view) ? 'waiting to start' : 'running'
     counts.set(word, (counts.get(word) ?? 0) + 1)
   }
   return [...counts].map(([word, n]) => `${n} ${word}`).join(', ')
@@ -130,7 +130,7 @@ type Notice = Extract<Item, { kind: 'notice' }>
  * moved on (answered, running again, done) folds away, only the latest notice
  * for a Work stays, and notices in a row become one line.
  */
-export function settleNotices(items: readonly Item[], byId: ReadonlyMap<string, DeskWorkView>): Array<{ item: Item; also: Notice[] }> {
+export function settleNotices(items: readonly Item[], byId: ReadonlyMap<string, DeskWorkView>, since?: number): Array<{ item: Item; also: Notice[] }> {
   const latest = new Map<string, string>()
   for (const item of items) if (item.kind === 'notice' && item.workId) latest.set(item.workId, item.id)
   const out: Array<{ item: Item; also: Notice[] }> = []
@@ -140,8 +140,10 @@ export function settleNotices(items: readonly Item[], byId: ReadonlyMap<string, 
       if (!view || !needsYou(view) || latest.get(item.workId) !== item.id) continue
     }
     const last = out.at(-1)
-    // Work chips with nothing between them (once stale notices fold) are one row, however far apart in time.
-    if (item.kind === 'works' && last?.item.kind === 'works') {
+    // Work chips with nothing between them (once stale notices fold) are one row, within a day and on
+    // one side of "Since you were here", so neither the day line nor that line is lost.
+    if (item.kind === 'works' && last?.item.kind === 'works' && sameDay(last.item.at, item.at)
+      && (since === undefined || (last.item.at > since) === (item.at > since))) {
       out[out.length - 1] = { item: { ...last.item, workIds: [...last.item.workIds, ...item.workIds] }, also: [] }
       continue
     }
@@ -152,6 +154,10 @@ export function settleNotices(items: readonly Item[], byId: ReadonlyMap<string, 
     out.push({ item, also: [] })
   }
   return out
+}
+
+function sameDay(a: number, b: number): boolean {
+  return new Date(a).toDateString() === new Date(b).toDateString()
 }
 
 /** The Desk's own word that Works need you: one quiet line naming them; their moments carry the rest. */
@@ -183,7 +189,7 @@ export function Timeline({ state, works, now, since, until = Infinity }: { state
   const opening = state.messages[0]?.createdAt ?? now
   // Works older than the conversation's first message stay in Work; the chat starts where its words do.
   const shown = works.filter(view => view.work.createdAt >= opening - 60_000).map(view => ({ id: view.work.id, createdAt: view.work.createdAt }))
-  const all = settleNotices(conversationItems(state, shown, works.map(view => ({ id: view.work.id, threadId: view.assignment?.threadId }))), byId)
+  const all = settleNotices(conversationItems(state, shown, works.map(view => ({ id: view.work.id, threadId: view.assignment?.threadId }))), byId, since)
   // A long conversation draws its latest part; earlier messages come in pages when asked for.
   const [limit, setLimit] = useState(TIMELINE_PAGE)
   const items = all.length > limit ? all.slice(-limit) : all

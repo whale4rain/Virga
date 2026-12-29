@@ -299,7 +299,8 @@ export function budgetLine(budget: { tokens: number; minutes: number }, spent?: 
 
 /** A Work's one signal (desk.md, "Signals"): rust when it is your move, ink while tnega works, else a time. */
 export function signalOf(view: DeskWorkView): 'you' | 'working' | 'idle' {
-  if (view.group === 'you') return 'you'
+  // Rust only for "needs you" (desk.md, "One count"): ready to look at shows its time.
+  if (needsYou(view)) return 'you'
   if (view.group === 'tnega' && !waits(view)) return 'working'
   return 'idle'
 }
@@ -423,7 +424,8 @@ export interface WorkMatch {
 export function searchWords(query: string): string[] {
   const terms: string[] = []
   const rest = query.toLowerCase().replace(/"([^"]+)"?/g, (_, phrase: string) => { const clean = phrase.replace(/\s+/g, ' ').trim(); if (clean) terms.push(clean); return ' ' })
-  for (const word of rest.split(/\s+/)) {
+  // An unclosed or empty quote is not a word to find.
+  for (const word of rest.replace(/"/g, ' ').split(/\s+/)) {
     if (word) terms.push(word)
   }
   return terms
@@ -433,7 +435,8 @@ export function searchWords(query: string): string[] {
 export function holds(text: string, term: string): boolean {
   if (/^#\d+$/.test(term)) return holds(text, term.slice(1))
   if (/^\d+$/.test(term)) return new RegExp(`(^|\\D)${term}(\\D|$)`).test(text)
-  return text.includes(term)
+  // A phrase is found across a line break or doubled spaces too.
+  return (term.includes(' ') ? text.replace(/\s+/g, ' ') : text).includes(term)
 }
 
 /** A few words of `text` around `word`, so a match in a long report can be shown in a row. */

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { DeskReply, DeskReport, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
-import { age, budgetLine, originLine, deskHash, deskRouteFromHash, findWorks, searchWords, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
+import { age, budgetLine, signalOf, originLine, deskHash, deskRouteFromHash, findWorks, searchWords, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
 import { settleNotices } from './Timeline'
 import { activityOf } from './WorkView'
 
@@ -162,4 +162,23 @@ it('finds words in a Work\'s handoff, keeps quoted phrases whole, and matches is
   expect(findWorks([tz], '"zone time"')).toEqual([])
   expect(findWorks([tz, seven, seventy], '#7').map(match => match.view.work.title)).toEqual(['Bump eslint'])
   expect(searchWords('"time  zone" #7 UTC')).toEqual(['time zone', '#7', 'utc'])
+  // An unclosed quote is a phrase to its end; a lone or empty quote finds nothing extra.
+  expect(searchWords('utc "time zone')).toEqual(['time zone', 'utc'])
+  expect(searchWords('utc " ""')).toEqual(['utc'])
+  expect(findWorks([{ ...tz, work: { ...tz.work, title: 'Fix the time\nzone' } }], '"time zone"')).toHaveLength(1)
+})
+
+it('keeps rust for Works that need you, not for ones ready to look at', () => {
+  expect(signalOf(view('you.review'))).toBe('idle')
+  expect(signalOf(view('you.blocked'))).toBe('you')
+})
+
+it('joins Work chips within a day and on one side of "Since you were here"', () => {
+  const byId = new Map([['a', view('ended', { id: 'a' })], ['b', view('ended', { id: 'b' })]])
+  const chip = (id: string, at: number): { kind: 'works'; id: string; workIds: string[]; at: number } => ({ kind: 'works', id: `work-${id}`, workIds: [id], at })
+  const hour = 3_600_000
+  const noon = new Date(2026, 5, 1, 12).getTime()
+  expect(settleNotices([chip('a', noon), chip('b', noon + hour)], byId)).toHaveLength(1)
+  expect(settleNotices([chip('a', noon), chip('b', noon + 24 * hour)], byId)).toHaveLength(2)
+  expect(settleNotices([chip('a', noon), chip('b', noon + hour)], byId, noon + 1)).toHaveLength(2)
 })

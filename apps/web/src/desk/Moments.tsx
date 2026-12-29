@@ -95,8 +95,9 @@ function RelayMoment({ relay, data, onDone, replying, setReplying }: { relay: De
 function AskRow({ view, data, open, onOpen }: { view: DeskWorkView; data: DeskData; open: boolean; onOpen: (open: boolean) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
-  const step = nextStep(view)
   const ask = view.work.ask
+  // A Work that could not reach its thread is run again from here too, as on its page: no row without a way on.
+  const step = nextStep(view) ?? (!ask && view.stage === 'you.delivery' ? 'rerun' : undefined)
   // A blocked or failed Work without a question says what stopped it, briefly; its page has the rest.
   const line = shortened(ask?.question ?? rowLine(view), 200).text
   const options = open ? [] : [...new Set((ask?.options ?? []).map(option => option.trim()).filter(Boolean))].slice(0, 4)
