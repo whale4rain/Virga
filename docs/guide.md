@@ -214,11 +214,18 @@ server folder with `server.env` and the rest of `~/.tnega`. Because it holds
 `VIRGA_BACKUP=off` turns the daily backup off. With several servers on one
 database, one of them makes it.
 
+Set `VIRGA_BACKUP_PASSPHRASE` to encrypt every backup (AES-256-GCM, the key
+made from the passphrase with scrypt; the file ends in `.tgz.enc`). Then a
+copy that leaves the machine gives nothing away, and `backup check` and
+`restore` need the passphrase (from the same setting, or
+`--passphrase-file <file>`). Keep the passphrase somewhere other than the
+backups: lost, they cannot be opened.
+
 ```sh
 pnpm virga backup                   # one now; --to <folder> for elsewhere
 pnpm virga backup check             # restores the newest into a scratch database, counts, drops it
 pnpm virga restore <file>           # into an empty database and empty folders only
-pnpm virga restore <file> --database-url postgres://… --home /srv/tnega
+pnpm virga restore <file> --database-url postgres://… --home /srv/tnega   # and sets DATABASE_URL in the restored server.env
 ```
 
 A restore never overwrites: a database that holds tables or a folder that
@@ -249,7 +256,14 @@ Policy's `limits.monthlyTokens` caps a month: past it no new Work starts (a
 Work that waits says it waits for the cap), running Works finish, and the
 owner is told once. `limits.tokenPrice`, such as
 `{"perMillion": 2, "currency": "CNY"}`, adds a cost to the count; it is your
-price, not a bill.
+price, not a bill. The month also lists the ten Works that used the most, over all
+their runs.
+
+When the model is DeepSeek, the Desk's health shows what is left on the
+account (read every ten minutes) and warns below `VIRGA_BALANCE_WARN` (default
+10, in the account's currency), before Work stops for lack of credit.
+`VIRGA_BALANCE=off` stops the reads. A pull request's page shows its title and
+checks as GitHub has them (read at most once a minute).
 
 The Desk writes one line to the server's log for each thing an owner may need
 to explain later: a failed effect or reply (and its try), the model going
@@ -259,8 +273,8 @@ failure repeating is written once every ten minutes.
 A reply that carries a key is never posted: the Desk's saved keys, its
 Sources' webhook secrets, the server's own keys and anything shaped like a
 token (`ghp_…`, `github_pat_…`, `sk-…`, `xox…`, a private key). The Work is
-told why, and the owner gets a notice. Commands a Work runs on the server's
-own machine start without the server's environment keys (names ending in
+told why, and the owner gets a notice. Commands a Work runs, and Workbench terminals, on the
+server's own machine start without the server's environment keys (names ending in
 `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `_PAT`, and database URLs); keys the
-person saved still reach them. `VIRGA_COMMAND_ENV=all` gives commands the
-whole environment again.
+person saved still reach a Work's commands. `VIRGA_COMMAND_ENV=all` gives
+both the whole environment again.

@@ -5,7 +5,8 @@ import type { Context } from '@tnega/core'
 import type { ServerExtension, ServerExtensionHost } from '@tnega/host'
 import type { SqlClient } from '@virga/desk-store-pg'
 import { GITHUB_TOKEN_SECRET, deskCapability, deskProjectExtensions, deskSourcesFrom, serverSecrets, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
-import { withoutServerKeys } from './child-env.js'
+import { terminalsWithoutServerKeys, withoutServerKeys } from './child-env.js'
+import { cachedBalance, modelBalance } from './balance.js'
 import { resolveTnegaHome } from '@tnega/home'
 import { defaultServerDir } from '@tnega/cli/server-command'
 import { systemConfigPath } from '@tnega/config'
@@ -19,6 +20,7 @@ import { virgaWeb } from './web.js'
 export * from './capability.js'
 export * from './web.js'
 export * from './health.js'
+export * from './balance.js'
 export * from './backup.js'
 
 const SOURCE_TITLES: Record<DeskExtraSource, string> = { slack: 'Slack', feishu: 'Feishu', lark: 'Lark', mail: 'Mail', calendar: 'Calendar' }
@@ -108,12 +110,19 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         ...(host.setting('VIRGA_ALLOW_PRIVATE_HOSTS') === '1' ? { allowPrivateHosts: true } : {}),
         commands: commandsStatus(name => host.setting(name)),
         probeModel: () => probeModel(),
+        // The provider's balance, every 10 minutes, so the owner hears before it runs out (VIRGA_BALANCE=off: never).
+        ...(host.setting('VIRGA_BALANCE') !== 'off' ? { balance: cachedBalance(() => modelBalance(withSetting(process.env, 'VIRGA_BALANCE_URL', host.setting('VIRGA_BALANCE_URL')))) } : {}),
+        ...(() => {
+          const warn = Number(host.setting('VIRGA_BALANCE_WARN'))
+          return Number.isFinite(warn) && warn > 0 ? { balanceWarn: warn } : {}
+        })(),
         serverSecrets: settingSecrets(name => host.setting(name)),
       }
-      // Works' commands on this machine start without the server's own keys, unless VIRGA_COMMAND_ENV=all.
+      // Works' commands and Workbench terminals on this machine start without the server's own keys, unless VIRGA_COMMAND_ENV=all.
       if (host.setting('VIRGA_COMMAND_ENV') !== 'all') {
         const held = [...serverSecrets(process.env), ...spec.serverSecrets ?? []]
         ctx.fiber.effect(() => withoutServerKeys(() => held), 'commands without server keys')
+        ctx.fiber.effect(() => terminalsWithoutServerKeys(() => held), 'terminals without server keys')
       }
       // A backup a day of everything the server keeps, unless VIRGA_BACKUP=off.
       if (host.databaseUrl && !options.sql && host.setting('VIRGA_BACKUP') !== 'off') {
@@ -156,6 +165,11 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
   }
 }
 
+/** The environment with one setting from server.env added, when it has one. */
+function withSetting(env: NodeJS.ProcessEnv, name: string, value: string | undefined): NodeJS.ProcessEnv {
+  return value ? { ...env, [name]: value } : env
+}
+
 /** The server's own secrets among its settings: the master key and the database password. */
 export function settingSecrets(setting: (name: string) => string | undefined): string[] {
   const out: string[] = []
@@ -182,6 +196,10 @@ export function backupPlan(databaseUrl: string, setting: (name: string) => strin
     databaseUrl, home, serverDir, membersRoot,
     configFile: systemConfigPath(),
     dir: resolve(setting('VIRGA_BACKUP_DIR') ?? join(home, 'backups')),
+    ...(() => {
+      const passphrase = setting('VIRGA_BACKUP_PASSPHRASE')
+      return passphrase ? { passphrase } : {}
+    })(),
   }
 }
 

@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { deskEngine } from '../src/index.js'
 import { commentWebhook, eventWebhook, mockGithub } from './mock-github.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_revision', 'desk_schema', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_usage_work', 'desk_revision', 'desk_schema', 'effect', 'schedule']
 const REPO = 'acme/widgets'
 
 let db: PGlite
@@ -1437,6 +1437,8 @@ it('adds up what Works and the coordinator use by day, and holds new Work once t
   await engine.coordinatorUsed('desk-1', from, clock, { tokens: 450_000, minutes: 1 })
   const usage = await engine.usage('desk-1')
   expect(usage).toMatchObject({ month: '2026-11', tokens: 1_050_000, cap: 1_000_000, capped: true, cost: { amount: 2.1, currency: 'CNY' } })
+  // Each Work's own share, over its runs: here one Work, the coordinator's share is not a Work's.
+  expect(usage.works).toEqual([{ workId, title: 'First', tokens: 600_000, minutes: 3.5, cost: { amount: 1.2, currency: 'CNY' } }])
   expect(usage.days).toEqual([{ day: '2026-11-30', works: { tokens: 600_000, minutes: 3.5 }, coordinator: { tokens: 450_000, minutes: 1 } }])
 
   // Over the cap: an accepted Work waits, and the owner hears it once.

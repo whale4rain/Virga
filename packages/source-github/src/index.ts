@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
-import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@virga/desk'
+import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicChecks, TopicRef, TopicState, TopicStatus } from '@virga/desk'
 import { topicSummary } from '@virga/desk'
 import { CHECKOUT_DEPTH, checkoutRepository } from './checkout.js'
 import type { OutgoingMessage, SendResult, SignalSink, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
@@ -162,6 +162,24 @@ function prTopic(source: SourceRecord, config: GithubSourceConfig, number: numbe
     url: `https://github.com/${config.repo}/pull/${number}`,
     replyPath: { sourceId: source.id, address: { repo: config.repo, number } },
   }
+}
+
+/** A commit's check runs as one state: any failed is failing (named), any not done is pending; none, no checks. */
+export function checksOf(runs: ReadonlyArray<Obj | undefined>): TopicChecks | undefined {
+  if (runs.length === 0) return undefined
+  // A check that ran again counts by its newest run.
+  const latest = new Map<string, Obj>()
+  for (const run of runs) {
+    const name = str(run, 'name')
+    if (!run || !name) continue
+    const known = latest.get(name)
+    if (!known || (num(run, 'id') ?? 0) > (num(known, 'id') ?? 0)) latest.set(name, run)
+  }
+  // A cancelled check never passed: on the page it is not green (it does not start a Work, though).
+  const failing = [...latest].filter(([, run]) => FAILED_CHECKS.has(str(run, 'conclusion') ?? '') || str(run, 'conclusion') === 'cancelled').map(([name]) => name).sort()
+  if (failing.length > 0) return { state: 'failing', failing }
+  if ([...latest.values()].some(run => str(run, 'status') !== 'completed')) return { state: 'pending' }
+  return latest.size > 0 ? { state: 'passing' } : undefined
 }
 
 /** A failed check run: one Signal from the CI app, on every pull request of this repository it ran for. */
@@ -383,6 +401,26 @@ function githubKind(options: SourceGithubOptions): SourceKind {
         return { kind: 'reject', status: 400, reason: 'body is not JSON' }
       }
       return { kind: 'signals', signals: signalsFromEvent(source, event, payload) }
+    },
+    async topicStatus(source: SourceRecord, externalKey: string): Promise<TopicStatus | undefined> {
+      const match = /^pr\/(\d+)$/u.exec(externalKey)
+      if (!match) return undefined
+      const { repo } = githubConfig(source.config)
+      const token = await options.token(source)
+      const get = async (path: string): Promise<Obj | undefined> => {
+        const response = await fetcher(`${apiBase}/repos/${repo}/${path}`, {
+          headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+          redirect: 'error',
+        })
+        if (!response.ok) throw new Error(`GitHub answered ${response.status} to ${path}`)
+        return obj(await response.json())
+      }
+      const pull = await get(`pulls/${match[1]}`)
+      const title = str(pull, 'title')
+      const sha = str(obj(pull?.head), 'sha')
+      const runs = sha ? await get(`commits/${sha}/check-runs?per_page=100`) : undefined
+      const checks = checksOf(Array.isArray(runs?.check_runs) ? runs.check_runs.map(obj) : [])
+      return { ...(title ? { title } : {}), ...(checks ? { checks } : {}) }
     },
     async send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult> {
       const config = githubConfig(source.config)

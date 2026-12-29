@@ -17,15 +17,18 @@
     "@tnega/process": "workspace:*",
     "@tnega/process-local": "workspace:*",
     "@tnega/project": "workspace:*",
+    "@tnega/project-host": "workspace:*",
     "@tnega/runtime": "workspace:*",
     "@tnega/sandbox-local": "workspace:*",
     "@tnega/session": "workspace:*",
+    "@tnega/terminal-local": "workspace:*",
     "@tnega/web-kit": "workspace:*",
     "@virga/desk": "workspace:*",
     "@virga/desk-engine": "workspace:*",
     "@virga/desk-routes": "workspace:*",
     "@virga/desk-store-pg": "workspace:*",
     "@virga/desk-threads": "workspace:*",
+    "@virga/policy": "workspace:*",
     "@virga/source-calendar": "workspace:*",
     "@virga/source-feishu": "workspace:*",
     "@virga/source-github": "workspace:*",
@@ -44,6 +47,6 @@
     "@tnega/approval-host": "workspace:*",
     "@tnega/effects-pg": "workspace:*",
     "@tnega/home": "workspace:*",
-    "@tnega/project-host": "workspace:*"
+    "@tnega/thread": "workspace:*"
   }
 }

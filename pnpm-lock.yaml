@@ -323,6 +323,9 @@ importers:
       '@tnega/project':
         specifier: workspace:*
         version: link:../../tnega/packages/project/project
+      '@tnega/project-host':
+        specifier: workspace:*
+        version: link:../../tnega/packages/project/host
       '@tnega/runtime':
         specifier: workspace:*
         version: link:../../tnega/packages/runtime
@@ -332,6 +335,9 @@ importers:
       '@tnega/session':
         specifier: workspace:*
         version: link:../../tnega/packages/session
+      '@tnega/terminal-local':
+        specifier: workspace:*
+        version: link:../../tnega/packages/terminal/terminal-local
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../../tnega/packages/web-kit
@@ -350,6 +356,9 @@ importers:
       '@virga/desk-threads':
         specifier: workspace:*
         version: link:../desk-threads
+      '@virga/policy':
+        specifier: workspace:*
+        version: link:../policy
       '@virga/source-calendar':
         specifier: workspace:*
         version: link:../source-calendar
@@ -396,9 +405,9 @@ importers:
       '@tnega/effects-pg':
         specifier: workspace:*
         version: link:../../tnega/packages/control/effects-pg
-      '@tnega/project-host':
+      '@tnega/thread':
         specifier: workspace:*
-        version: link:../../tnega/packages/project/host
+        version: link:../../tnega/packages/project/thread
 
   packages/source-calendar:
     dependencies:

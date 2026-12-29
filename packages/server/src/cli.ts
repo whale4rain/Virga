@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { runServerCommand, terminalIo } from '@tnega/cli/server-command'
 import { defaultServerDir, loadServerSettings } from '@tnega/cli/server-command'
 import { backupsIn, checkBackup, makeBackup, restoreBackup } from './backup.js'
@@ -15,7 +16,7 @@ Usage: virga server <command>
        virga backup check [<file>]
                              restores a backup's database into a scratch database
                              and counts what is in it (default: the newest)
-       virga restore <file> [--database-url <empty db>] [--home <dir>]
+       virga restore <file> [--database-url <empty db>] [--home <dir>] [--passphrase-file <file>]
                              puts a backup back on a new machine; overwrites nothing
 
 The \`tnega server\` commands init, start, user, invite and pair work here with
@@ -24,7 +25,8 @@ not offered: its image runs tnega alone. See docs/guide.md.
 Settings it reads: VIRGA=off, VIRGA_SOURCES=slack,feishu|lark,mail,calendar,
 VIRGA_GITHUB_API (GitHub Enterprise's REST API), VIRGA_ALLOW_PRIVATE_HOSTS=1
 (mail and calendar Sources may name hosts on the server's own network),
-VIRGA_BACKUP=off, VIRGA_BACKUP_DIR (default <tnega home>/backups), VIRGA_BACKUP_KEEP=7.
+VIRGA_BACKUP=off, VIRGA_BACKUP_DIR (default <tnega home>/backups), VIRGA_BACKUP_KEEP=7,
+VIRGA_BACKUP_PASSPHRASE (encrypts backups; check and restore read it, or --passphrase-file).
 `
 
 function flag(args: readonly string[], name: string): string | undefined {
@@ -37,29 +39,44 @@ async function settingsOf(env: NodeJS.ProcessEnv): Promise<{ databaseUrl: string
   return { databaseUrl: settings.databaseUrl, setting: name => env[name]?.trim() || settings.file[name]?.trim() || undefined }
 }
 
+/** A backup's passphrase: --passphrase-file <file>, else VIRGA_BACKUP_PASSPHRASE. Never on the command line itself. */
+async function passphraseOf(args: readonly string[], setting: (name: string) => string | undefined): Promise<string | undefined> {
+  const file = flag(args, '--passphrase-file')
+  if (file) return (await readFile(file, 'utf8')).trim() || undefined
+  return setting('VIRGA_BACKUP_PASSPHRASE')
+}
+
 async function backupCommand(args: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
   const { databaseUrl, setting } = await settingsOf(env)
   const plan = backupPlan(databaseUrl, setting)
   if (args[0] === 'check') {
-    const file = args[1] ?? (await backupsIn(plan.dir))[0]?.file
+    const named = args.slice(1).find((arg, at, rest) => !arg.startsWith('--') && !rest[at - 1]?.startsWith('--'))
+    const file = named ?? (await backupsIn(plan.dir))[0]?.file
     if (!file) throw new Error(`no backup in ${plan.dir}: run virga backup first`)
-    const checked = await checkBackup(file, databaseUrl)
+    const checked = await checkBackup(file, databaseUrl, await passphraseOf(args, setting))
     process.stdout.write(`ok: ${file} (made ${checked.at}) restores: Desk schema ${checked.schema}, ${checked.desks} Desks, ${checked.works} Works; with ${checked.files.join(', ') || 'no files'}\n`)
     return 0
   }
   const to = flag(args, '--to')
   const made = await makeBackup(to ? { ...plan, dir: to } : plan)
-  process.stdout.write(`${made.file} (${Math.round(made.bytes / 1024)} KiB). It holds server.env, the key to every saved secret: keep it as private as the server.\n`)
+  process.stdout.write(plan.passphrase
+    ? `${made.file} (${Math.round(made.bytes / 1024)} KiB), encrypted with VIRGA_BACKUP_PASSPHRASE: keep the passphrase somewhere other than this file.\n`
+    : `${made.file} (${Math.round(made.bytes / 1024)} KiB). It holds server.env, the key to every saved secret: keep it as private as the server, or set VIRGA_BACKUP_PASSPHRASE to encrypt backups.\n`)
   return 0
 }
 
 async function restoreCommand(args: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
   const file = args[0]
   if (!file || file.startsWith('--')) throw new Error('virga restore <file>: name the backup file')
-  const databaseUrl = flag(args, '--database-url') ?? (await settingsOf(env)).databaseUrl
+  const named = flag(args, '--database-url')
+  const settings = named ? undefined : await settingsOf(env)
+  const databaseUrl = named ?? settings?.databaseUrl ?? ''
   const home = flag(args, '--home')
-  const restored = await restoreBackup(file, databaseUrl, home ? { home } : {})
-  process.stdout.write(`restored the database and ${[restored.home, restored.membersRoot, restored.configFile].filter(Boolean).join(', ')}. If DATABASE_URL in server.env is not this database, change it; then pnpm virga doctor and pnpm virga server start.\n`)
+  const passphrase = await passphraseOf(args, name => env[name]?.trim() || settings?.setting(name))
+  const restored = await restoreBackup(file, databaseUrl, { ...(home ? { home } : {}), ...(passphrase ? { passphrase } : {}), setDatabaseUrl: named !== undefined })
+  const where = [restored.home, restored.membersRoot, restored.configFile].filter(Boolean).join(', ')
+  const pointed = named && restored.serverEnv ? ` ${restored.serverEnv} now points DATABASE_URL at it.` : ''
+  process.stdout.write(`restored the database and ${where}.${pointed} Next: pnpm virga doctor and pnpm virga server start.\n`)
   return 0
 }
 

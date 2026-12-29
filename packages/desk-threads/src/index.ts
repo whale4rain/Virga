@@ -281,17 +281,19 @@ class DeskThreads {
     // before anyone is told: most such runs then finish on their own.
     if (stalled?.error && !view.work.inputs.some(input => input.kind === 'notice' && input.at >= since && input.text.startsWith(RUN_AGAIN))) {
       // Not running any more (the nudge found nothing to tell): recorded below instead.
-      if (await desk.nudge(deskId, workId, `${RUN_AGAIN} (${stalled.error}). Carry on where you stopped; if the same error comes back, report it with work_report.`)) return
+      if (await desk.nudge(deskId, workId, `${RUN_AGAIN} (${stalled.error}). Carry on where you stopped; if the same error comes back, report it with work_report.`, 'Its run stopped on a passing error; the Desk asked it to carry on.')) return
     }
     // A turn that ended cleanly without a result (a refused reply it did not send again, say) gets
     // one reminder too, before the owner is asked.
     if (stalled && !stalled.error && !view.work.inputs.some(input => input.kind === 'notice' && input.at >= since && input.text.startsWith(NO_RESULT))) {
-      if (await desk.nudge(deskId, workId, `${NO_RESULT}. Call work_report now: kind ready with the reply if the work is done, or waiting, blocked or dropped with why. If a reply was refused, send it again without what was refused (a key, a token, how this server runs).`)) return
+      if (await desk.nudge(deskId, workId, `${NO_RESULT}. Call work_report now: kind ready with the reply if the work is done, or waiting, blocked or dropped with why. If a reply was refused, send it again without what was refused (a key, a token, how this server runs).`, 'Its run ended without a result; the Desk reminded it to report.')) return
     }
     if (stalled) {
       await desk.report(deskId, assignment.threadId, stalled.error
         ? { kind: 'failed', text: `Its run stopped on an error: ${stalled.error}`, question: 'Run it again, or stop it?' }
-        : { kind: 'blocked', text: 'Its run ended without a result.', question: 'Run it again, or stop it?' })
+        : view.work.heldReply && view.work.heldReply.at >= Math.max(since, ...view.work.inputs.filter(input => !input.text.startsWith(NO_RESULT)).map(input => input.at))
+          ? { kind: 'blocked', text: `Its reply was held back: it carried ${view.work.heldReply.what}, so nothing was posted.`, question: 'Run it again, or stop it?' }
+          : { kind: 'blocked', text: 'Its run ended without a result.', question: 'Run it again, or stop it?' })
     }
   }
 
@@ -343,7 +345,7 @@ class DeskThreads {
       if (view.work.ended || !threadId) continue
       const { events } = await host.thread(deskId, threadId).catch(() => ({ events: [] }))
       if (!modelProblem(lastError(events))) continue
-      await this.ctx.get('desk').nudge(deskId, view.work.id, 'The model answers again after it refused for a while. Carry on with this Work where you stopped.')
+      await this.ctx.get('desk').nudge(deskId, view.work.id, 'The model answers again after it refused for a while. Carry on with this Work where you stopped.', 'The model was unavailable for a while; the Desk asked it to carry on.')
     }
     const { events } = await host.thread(deskId, project.record.coordinatorId)
     if (lastError(events) === undefined) return

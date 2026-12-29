@@ -112,6 +112,17 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
         on conflict do nothing`,
     ],
   },
+  {
+    version: 6,
+    name: 'usage by Work, for the month',
+    statements: [
+      `create table if not exists desk_usage_work (
+        desk_id text not null, month text not null, work_id text not null,
+        tokens bigint not null default 0, minutes double precision not null default 0,
+        primary key (desk_id, month, work_id))`,
+      'create index if not exists desk_usage_work_top on desk_usage_work (desk_id, month, tokens desc)',
+    ],
+  },
 ]
 
 /** The version this code expects; a database already past it is from newer code. */
@@ -445,6 +456,24 @@ class PgDeskTx implements DeskTx {
        on conflict (desk_id, day, side) do update set tokens = desk_usage.tokens + excluded.tokens, minutes = desk_usage.minutes + excluded.minutes`,
       [this.deskId, day, side, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes)],
     )
+  }
+
+  async addWorkUsage(month: string, workId: string, used: Used): Promise<void> {
+    if (used.tokens <= 0 && used.minutes <= 0) return
+    this.touched.add('usage')
+    await this.sql.query(
+      `insert into desk_usage_work (desk_id, month, work_id, tokens, minutes) values ($1, $2, $3, $4, $5)
+       on conflict (desk_id, month, work_id) do update set tokens = desk_usage_work.tokens + excluded.tokens, minutes = desk_usage_work.minutes + excluded.minutes`,
+      [this.deskId, month, workId, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes)],
+    )
+  }
+
+  async topWorkUsage(month: string, limit: number): Promise<Array<{ workId: string } & Used>> {
+    const { rows } = await this.sql.query(
+      'select work_id, tokens::float8 as tokens, minutes from desk_usage_work where desk_id = $1 and month = $2 order by tokens desc, minutes desc limit $3',
+      [this.deskId, month, limit],
+    )
+    return rows.map(row => ({ workId: textColumn(row, 'work_id'), tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')) }))
   }
 
   async usage(from: string, to: string): Promise<UsageDay[]> {

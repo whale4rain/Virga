@@ -343,10 +343,12 @@ function input(value: unknown): WorkInput {
   const signalId = optStr(o, 'signalId')
   const deliveredAt = optNum(o, 'deliveredAt')
   const readAt = optNum(o, 'readAt')
+  const shown = optStr(o, 'shown')
   return {
     id: str(o, 'id'), kind: oneOf(o, 'kind', INPUT_KINDS), ...(signalId !== undefined ? { signalId } : {}),
     text: str(o, 'text'), at: num(o, 'at'), ...(deliveredAt !== undefined ? { deliveredAt } : {}),
     ...(readAt !== undefined ? { readAt } : {}),
+    ...(shown !== undefined ? { shown } : {}),
   }
 }
 
@@ -364,12 +366,14 @@ export function work(value: unknown): Work {
   const ended = o.ended ? obj(o.ended, 'ended') : undefined
   const reason = ended ? optStr(ended, 'reason') : undefined
   const spent = o.spent ? obj(o.spent, 'spent') : undefined
+  const heldReply = o.heldReply === undefined ? undefined : obj(o.heldReply, 'heldReply')
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), title: str(o, 'title'), mandate: mandate(o.mandate),
     origin: { signalId: str(origin, 'signalId'), signalIds: strings(origin, 'signalIds'), topicId: str(origin, 'topicId') },
     replyPaths: list(o, 'replyPaths', replyPath), inputs: list(o, 'inputs', input),
     ...(ask ? { ask: { question: str(ask, 'question'), at: num(ask, 'at'), ...(ask.options ? { options: strings(ask, 'options') } : {}) } } : {}),
     ...(o.latestReport ? { latestReport: report(o.latestReport) } : {}),
+    ...(heldReply ? { heldReply: { what: str(heldReply, 'what'), at: num(heldReply, 'at') } } : {}),
     ...(o.reports ? { reports: list(o, 'reports', report) } : {}),
     ...(delivery ? { delivery: { error: str(delivery, 'error'), at: num(delivery, 'at') } } : {}),
     ...(o.handedBack ? { handedBack: strings(o, 'handedBack') } : {}),

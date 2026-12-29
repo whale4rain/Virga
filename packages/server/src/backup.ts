@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
+import { createReadStream, createWriteStream, existsSync } from 'node:fs'
+import { chmod, copyFile, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { pipeline } from 'node:stream/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
@@ -27,6 +29,8 @@ export interface BackupPlan {
   configFile?: string
   /** The folder backups go to; left out of the home's copy. */
   dir: string
+  /** Encrypts the file (`VIRGA_BACKUP_PASSPHRASE`): a copy that leaves the machine then gives nothing away. */
+  passphrase?: string
 }
 
 export interface BackupManifest {
@@ -37,6 +41,8 @@ export interface BackupManifest {
   membersRoot?: string
   serverDir?: string
   configFile?: string
+  /** Where `server.env` was, relative to `home`, when it was inside it. */
+  serverEnv?: string
 }
 
 export interface BackupFile {
@@ -46,6 +52,71 @@ export interface BackupFile {
 }
 
 const PREFIX = 'virga-backup-'
+const PLAIN = '.tgz'
+const SEALED = '.tgz.enc'
+
+/** An encrypted backup: this, a salt, an IV, AES-256-GCM of the archive, its tag. */
+const MAGIC = Buffer.from('VIRGA-BACKUP-ENC1\n')
+const SALT_BYTES = 16
+const IV_BYTES = 12
+const TAG_BYTES = 16
+
+async function keyFrom(passphrase: string, salt: Buffer): Promise<Buffer> {
+  return await new Promise((resolve, reject) => {
+    scrypt(passphrase, salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (error, key) => error ? reject(error) : resolve(key))
+  })
+}
+
+async function sealFile(from: string, to: string, passphrase: string): Promise<void> {
+  const salt = randomBytes(SALT_BYTES)
+  const iv = randomBytes(IV_BYTES)
+  const cipher = createCipheriv('aes-256-gcm', await keyFrom(passphrase, salt), iv)
+  const out = createWriteStream(to, { mode: 0o600 })
+  out.write(Buffer.concat([MAGIC, salt, iv]))
+  await pipeline(createReadStream(from), cipher, out, { end: false })
+  await new Promise<void>((resolve, reject) => out.end(cipher.getAuthTag(), (error?: Error | null) => error ? reject(error) : resolve()))
+}
+
+/** Whether a backup file is encrypted (by its first bytes, not its name). */
+export async function isSealed(file: string): Promise<boolean> {
+  const handle = await open(file, 'r')
+  try {
+    const head = Buffer.alloc(MAGIC.length)
+    await handle.read(head, 0, MAGIC.length, 0)
+    return head.equals(MAGIC)
+  } finally {
+    await handle.close()
+  }
+}
+
+async function openFile(from: string, to: string, passphrase: string): Promise<void> {
+  const size = (await stat(from)).size
+  const handle = await open(from, 'r')
+  let salt: Buffer, iv: Buffer, tag: Buffer
+  try {
+    const head = Buffer.alloc(MAGIC.length + SALT_BYTES + IV_BYTES)
+    await handle.read(head, 0, head.length, 0)
+    salt = head.subarray(MAGIC.length, MAGIC.length + SALT_BYTES)
+    iv = head.subarray(MAGIC.length + SALT_BYTES)
+    tag = Buffer.alloc(TAG_BYTES)
+    await handle.read(tag, 0, TAG_BYTES, size - TAG_BYTES)
+  } finally {
+    await handle.close()
+  }
+  const decipher = createDecipheriv('aes-256-gcm', await keyFrom(passphrase, salt), iv)
+  decipher.setAuthTag(tag)
+  const start = MAGIC.length + SALT_BYTES + IV_BYTES
+  if (size < start + TAG_BYTES) throw new Error(`${basename(from)} is cut short: it is not a whole backup`)
+  try {
+    await pipeline(createReadStream(from, { start, end: size - TAG_BYTES - 1 }), decipher, createWriteStream(to, { mode: 0o600 }))
+  } catch (error) {
+    // Only a failed check of the tag means the wrong passphrase; a full disk is a full disk.
+    if (error instanceof Error && /unable to authenticate|bad decrypt/iu.test(error.message)) {
+      throw new Error('the passphrase does not open this backup (or the file was changed)', { cause: error })
+    }
+    throw error
+  }
+}
 
 /** `pg_dump` and friends get the password through the environment, never on a command line others can read. */
 function pgTarget(databaseUrl: string): { url: string; env: NodeJS.ProcessEnv } {
@@ -104,6 +175,7 @@ export async function makeBackup(plan: BackupPlan, now: number = Date.now()): Pr
     const manifest: BackupManifest = {
       format: 1, at: new Date(now).toISOString(), schema: DESK_SCHEMA_VERSION, home: plan.home,
       ...(members ? { membersRoot: members } : {}), ...(server ? { serverDir: server } : {}), ...(plan.configFile && existsSync(plan.configFile) ? { configFile: plan.configFile } : {}),
+      ...(!server && plan.serverDir ? { serverEnv: relative(plan.home, join(plan.serverDir, 'server.env')) } : {}),
     }
     await writeFile(join(stage, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
     const name = `${PREFIX}${new Date(now).toISOString().replace(/[:.]/gu, '-')}.tgz`
@@ -112,6 +184,14 @@ export async function makeBackup(plan: BackupPlan, now: number = Date.now()): Pr
     const partial = join(stage, `${name}.partial`)
     const parts = ['manifest.json', 'db.dump', ...['home.tar', 'members.tar', 'server.tar', 'config.json'].filter(part => existsSync(join(stage, part)))]
     await run('tar', ['-czf', partial, '-C', stage, ...parts])
+    if (plan.passphrase) {
+      const sealed = join(stage, `${name}.enc.partial`)
+      await sealFile(partial, sealed, plan.passphrase)
+      await rm(partial, { force: true })
+      await chmod(sealed, 0o600)
+      await moveInto(sealed, `${file}.enc`)
+      return { file: `${file}.enc`, at: now, bytes: (await stat(`${file}.enc`)).size }
+    }
     // Whole or not at all: a backup cut short never looks like one.
     await chmod(partial, 0o600)
     await moveInto(partial, file)
@@ -131,7 +211,7 @@ export async function backupsIn(dir: string): Promise<BackupFile[]> {
   }
   const out: BackupFile[] = []
   for (const name of names) {
-    if (!name.startsWith(PREFIX) || !name.endsWith('.tgz')) continue
+    if (!name.startsWith(PREFIX) || !(name.endsWith(PLAIN) || name.endsWith(SEALED))) continue
     const info = await stat(join(dir, name)).catch(() => undefined)
     if (info?.isFile()) out.push({ file: join(dir, name), at: info.mtimeMs, bytes: info.size })
   }
@@ -145,10 +225,27 @@ export async function pruneBackups(dir: string, keep: number): Promise<string[]>
   return gone
 }
 
-async function unpack(file: string): Promise<{ stage: string; manifest: BackupManifest }> {
+async function unpack(file: string, passphrase?: string): Promise<{ stage: string; manifest: BackupManifest }> {
   const stage = await mkdtemp(join(tmpdir(), 'virga-restore-'))
-  await run('tar', ['-xzf', file, '-C', stage])
-  const raw: unknown = JSON.parse(await readFile(join(stage, 'manifest.json'), 'utf8'))
+  try {
+    if (await isSealed(file)) {
+      if (!passphrase) throw new Error(`${basename(file)} is encrypted: give its passphrase (VIRGA_BACKUP_PASSPHRASE, or --passphrase-file <file>)`)
+      const opened = join(stage, 'backup.tgz')
+      await openFile(file, opened, passphrase)
+      await run('tar', ['-xzf', opened, '-C', stage])
+      await rm(opened, { force: true })
+    } else {
+      await run('tar', ['-xzf', file, '-C', stage])
+    }
+    return { stage, manifest: manifestFrom(file, JSON.parse(await readFile(join(stage, 'manifest.json'), 'utf8'))) }
+  } catch (error) {
+    // Opened, the files hold the master key in the clear: never left behind.
+    await rm(stage, { recursive: true, force: true })
+    throw error
+  }
+}
+
+function manifestFrom(file: string, raw: unknown): BackupManifest {
   if (typeof raw !== 'object' || raw === null || Reflect.get(raw, 'format') !== 1) throw new Error(`${basename(file)} is not a Virga backup`)
   const text = (key: string): string | undefined => {
     const value: unknown = Reflect.get(raw, key)
@@ -158,12 +255,11 @@ async function unpack(file: string): Promise<{ stage: string; manifest: BackupMa
   const membersRoot = text('membersRoot')
   const serverDir = text('serverDir')
   const configFile = text('configFile')
+  const serverEnv = text('serverEnv')
   return {
-    stage,
-    manifest: {
-      format: 1, at: text('at') ?? '', schema: typeof schema === 'number' ? schema : 0, home: text('home') ?? '',
-      ...(membersRoot ? { membersRoot } : {}), ...(serverDir ? { serverDir } : {}), ...(configFile ? { configFile } : {}),
-    },
+    format: 1, at: text('at') ?? '', schema: typeof schema === 'number' ? schema : 0, home: text('home') ?? '',
+    ...(membersRoot ? { membersRoot } : {}), ...(serverDir ? { serverDir } : {}), ...(configFile ? { configFile } : {}),
+    ...(serverEnv ? { serverEnv } : {}),
   }
 }
 
@@ -185,8 +281,8 @@ export interface BackupCheck {
  * Restores a backup's database into a scratch database on the same server, counts what is
  * in it, and drops it: a backup that cannot be restored is found now, not on the bad day.
  */
-export async function checkBackup(file: string, databaseUrl: string): Promise<BackupCheck> {
-  const { stage, manifest } = await unpack(file)
+export async function checkBackup(file: string, databaseUrl: string, passphrase?: string): Promise<BackupCheck> {
+  const { stage, manifest } = await unpack(file, passphrase)
   const scratch = `virga_check_${Date.now().toString(36)}`
   const admin = otherDatabase(databaseUrl, 'postgres')
   try {
@@ -205,6 +301,19 @@ export async function checkBackup(file: string, databaseUrl: string): Promise<Ba
   }
 }
 
+/** Sets `NAME=value` in an env file, in place of its line or after the rest; keeps the file private. */
+export async function setEnvLine(file: string, name: string, value: string): Promise<void> {
+  const lines = (await readFile(file, 'utf8')).split('\n')
+  const at = lines.findIndex(line => line.startsWith(`${name}=`))
+  if (at >= 0) lines[at] = `${name}=${value}`
+  else {
+    if (lines.at(-1) === '') lines.pop()
+    lines.push(`${name}=${value}`, '')
+  }
+  await writeFile(file, lines.join('\n'), { mode: 0o600 })
+  await chmod(file, 0o600)
+}
+
 async function emptyFolder(folder: string): Promise<boolean> {
   try {
     return (await readdir(folder)).length === 0
@@ -217,8 +326,12 @@ async function emptyFolder(folder: string): Promise<boolean> {
  * Puts a backup back: the database into an empty one, the files where they were. It
  * overwrites nothing: a database with tables, or a home folder with files in it, is refused.
  */
-export async function restoreBackup(file: string, databaseUrl: string, places: { home?: string } = {}): Promise<{ home: string; membersRoot?: string; configFile?: string }> {
-  const { stage, manifest } = await unpack(file)
+export async function restoreBackup(
+  file: string,
+  databaseUrl: string,
+  places: { home?: string; passphrase?: string; setDatabaseUrl?: boolean } = {},
+): Promise<{ home: string; membersRoot?: string; configFile?: string; serverEnv?: string }> {
+  const { stage, manifest } = await unpack(file, places.passphrase)
   try {
     const home = places.home ?? manifest.home
     const tables = Number(await psql(databaseUrl, `select count(*) from information_schema.tables where table_schema = 'public'`))
@@ -245,7 +358,14 @@ export async function restoreBackup(file: string, databaseUrl: string, places: {
       await mkdir(dirname(manifest.configFile), { recursive: true })
       await writeFile(manifest.configFile, await readFile(join(stage, 'config.json')), { mode: 0o600 })
     }
-    return { home, ...(manifest.membersRoot ? { membersRoot: manifest.membersRoot } : {}), ...(manifest.configFile ? { configFile: manifest.configFile } : {}) }
+    // The server.env that came back, pointed at the database it was restored into when one was named.
+    const envFile = manifest.serverDir ? join(manifest.serverDir, 'server.env') : join(home, manifest.serverEnv ?? join('server', 'server.env'))
+    const serverEnv = existsSync(envFile) ? envFile : undefined
+    if (serverEnv && places.setDatabaseUrl) await setEnvLine(serverEnv, 'DATABASE_URL', databaseUrl)
+    return {
+      home, ...(manifest.membersRoot ? { membersRoot: manifest.membersRoot } : {}), ...(manifest.configFile ? { configFile: manifest.configFile } : {}),
+      ...(serverEnv ? { serverEnv } : {}),
+    }
   } finally {
     await rm(stage, { recursive: true, force: true })
   }

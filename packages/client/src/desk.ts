@@ -35,6 +35,8 @@ export interface DeskInput {
   at: number
   deliveredAt?: number
   readAt?: number
+  /** A notice the Desk wrote to the agent: show this plain line instead of `text`. */
+  shown?: string
 }
 
 /** What a Desk change touched (`GET /api/desk/stream`): `signals` covers relays, `decisions` the forecast, `desk` members and people. */

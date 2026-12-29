@@ -10,7 +10,7 @@ import { deskStorePg } from '@virga/desk-store-pg'
 import { sources } from '@virga/sources'
 import { DESK_METER, DESK_METER_MS, deskThreads, stalledRun, usedSince, type DeskProjectHost } from '../src/index.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_revision', 'desk_schema', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_usage_work', 'desk_revision', 'desk_schema', 'effect', 'schedule']
 const START = Date.UTC(2026, 11, 9, 9, 0)
 
 let db: PGlite
@@ -327,7 +327,7 @@ it('reminds a run that ended without a result once (a refused reply, say), then 
   await effects.tick()
   const nudged = await desk.work('desk-1', workId)
   expect(nudged?.work.latestReport).toBeUndefined()
-  expect(nudged?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('If a reply was refused, send it again without what was refused') })
+  expect(nudged?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('If a reply was refused, send it again without what was refused'), shown: 'Its run ended without a result; the Desk reminded it to report.' })
   expect(sent.filter(message => message.kind === 'agent-reply')).toEqual([])
 
   // It ends without a result again: now the owner is asked.
@@ -337,4 +337,27 @@ it('reminds a run that ended without a result once (a refused reply, say), then 
   await desk.due()
   await effects.tick()
   expect((await desk.work('desk-1', workId))?.work.latestReport).toMatchObject({ kind: 'blocked', text: 'Its run ended without a result.' })
+})
+
+it('says a Work\'s reply was held back for a key when its run then ends without a report', async () => {
+  const { ctx, desk, effects, events } = await setup()
+  const { workId, assignmentId } = await running(ctx)
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
+  events.push(...turn(START + 1_000, START + 20_000))
+  clock = START + 10_000
+  await expect(desk.report('desk-1', 'thread-1', { kind: 'ready', text: 'Done', reply: `Done, token ghp_${'a1'.repeat(18)}` })).rejects.toThrow(/not posted/)
+  // The first stall gets the one reminder; it ends without a report again, and then the owner hears.
+  clock = START + 4 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  expect((await desk.work('desk-1', workId))?.work.latestReport).toBeUndefined()
+  events.push(...turn(START + 5 * DESK_METER_MS, START + 5 * DESK_METER_MS + 5_000))
+  clock = START + 7 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  const view = await desk.work('desk-1', workId)
+  expect(view?.work.latestReport).toMatchObject({ kind: 'blocked', text: 'Its reply was held back: it carried a GitHub token, so nothing was posted.' })
+  expect(JSON.stringify(view)).not.toContain('a1a1a1a1')
 })

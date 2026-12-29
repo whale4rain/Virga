@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import type { BackgroundProcessRequest } from '@tnega/process'
 import { configureProcessLauncher, type ExecutionChild } from '@tnega/process-local'
+import { configureTerminalEnvironment } from '@tnega/terminal-local'
 
 /** A name that holds a key: ending in KEY, TOKEN, SECRET, PASSWORD or PAT, or a database URL. */
 const SECRET_NAME = /(?:KEY|TOKEN|SECRET|PASSWORD|_PAT)$|DATABASE_URL/iu
@@ -46,4 +47,12 @@ export function withoutServerKeys(secrets: () => readonly string[]): () => void 
       env: childEnvironment(process.env, request.env, secrets()),
     })
   })
+}
+
+/**
+ * Workbench terminals on this machine start without the server's own keys
+ * too: the same rule as for commands. Returns the undo.
+ */
+export function terminalsWithoutServerKeys(secrets: () => readonly string[]): () => void {
+  return configureTerminalEnvironment(env => childEnvironment(env, undefined, secrets()))
 }

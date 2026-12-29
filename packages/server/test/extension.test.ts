@@ -93,7 +93,7 @@ it('mounts the Desk, its Project tools and the Desk screen, and takes them away 
   const ctx = await root(true)
   const { host, added } = fakeHost({}, { VIRGA_SOURCES: 'slack' })
   const fiber = await ctx.plugin(virga({ sql: db, webRoot, passMs: 0 }), host)
-  expect(added.map(extension => extension.name).sort()).toEqual(['desk-route-tools', 'desk-work-tools'])
+  expect(added.map(extension => extension.name).sort()).toEqual(['desk-route-tools', 'desk-thread-limit', 'desk-work-tools'])
   expect(ctx.get('desk', false)).toBeDefined()
   expect(ctx.get('sources').kinds().map(kind => kind.kind).sort()).toEqual(['github', 'slack'])
   const web = ctx.get('webServer')

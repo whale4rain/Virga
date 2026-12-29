@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { localExecutionProvider } from '@tnega/process-local'
-import { childEnvironment, withoutServerKeys } from '../src/child-env.js'
+import { terminalEnvironment } from '@tnega/terminal-local'
+import { childEnvironment, terminalsWithoutServerKeys, withoutServerKeys } from '../src/child-env.js'
 
 describe("commands without the server's keys", () => {
   it('drops key names, the database URL and any value holding a secret, keeps the rest and the request own', () => {
@@ -24,5 +25,16 @@ describe("commands without the server's keys", () => {
     const after = await provider.runShell({ command: 'echo "[$VIRGA_TEST_SERVER_KEY]"', cwd: process.cwd() })
     expect(after.stdout.trim()).toBe('[server-key-value]')
     delete process.env.VIRGA_TEST_SERVER_KEY
+  })
+
+  it("opens Workbench terminals without the server's keys, and with them once undone", () => {
+    const env = { PATH: '/usr/bin', DEEPSEEK_API_KEY: 'sk-1234567890', NOTE: 'has hunter2hunter2' }
+    const undo = terminalsWithoutServerKeys(() => ['hunter2hunter2'])
+    try {
+      expect(terminalEnvironment(env)).toEqual({ PATH: '/usr/bin' })
+    } finally {
+      undo()
+    }
+    expect(terminalEnvironment(env)).toEqual(env)
   })
 })

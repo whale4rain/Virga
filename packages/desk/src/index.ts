@@ -460,7 +460,20 @@ export interface DeskUsage {
   /** With a `tokenPrice` in the Policy. */
   cost?: { amount: number; currency: string }
   days: UsageDay[]
+  /** The Works that used the most this month, most first ({@link USAGE_TOP_WORKS}), over all their runs. */
+  works?: WorkUsage[]
 }
+
+export interface WorkUsage {
+  workId: string
+  title: string
+  tokens: number
+  minutes: number
+  cost?: { amount: number; currency: string }
+}
+
+/** How many Works a month's usage lists. */
+export const USAGE_TOP_WORKS = 10
 
 /**
  * One line for the server's log: what the Desk did or could not do, in words someone
@@ -663,6 +676,8 @@ export interface WorkInput {
   deliveredAt?: number
   /** The thread has it: its Box delivery was acknowledged, or it reported after the delivery. */
   readAt?: number
+  /** For a notice the Desk wrote to the agent: what the owner's screen shows instead of `text`, in plain words that name no tools. */
+  shown?: string
 }
 
 export type ReportKind = 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
@@ -725,6 +740,8 @@ export interface Work {
   inputs: WorkInput[]
   ask?: { question: string; at: number; options?: string[] }
   latestReport?: Report
+  /** Its last reply that was not posted because it carried a key (what kind, never the value). */
+  heldReply?: { what: string; at: number }
   /** Every report, oldest first, the newest {@link REPORT_HISTORY} kept; Works from before it have none. */
   reports?: Report[]
   /** Delivering an Input failed; cleared by a delivery, a new Assignment or the end. */
@@ -934,6 +951,20 @@ export interface TopicView {
   lastSignalAt?: number
   /** The issue's or pull request's body, as last heard ({@link TopicRef.summary}): outside words. */
   summary?: string
+  /** A pull request's checks on its latest commit, read from the platform (a Work's page only). */
+  checks?: TopicChecks
+}
+
+/** A pull request's checks: `failing` names the checks that failed. */
+export interface TopicChecks {
+  state: 'passing' | 'failing' | 'pending'
+  failing?: string[]
+}
+
+/** What a Source reads of a Topic from its platform now (see `SourceKind.topicStatus`). */
+export interface TopicStatus {
+  title?: string
+  checks?: TopicChecks
 }
 
 /** A Work with the request it came from and the Topics it follows (`GET /api/desk/works/:id`). */
@@ -1170,7 +1201,7 @@ export abstract class DeskService extends Service {
    * as to carry on after its turn stopped on a passing error. Does nothing for
    * a Work that is not running; says whether it told the thread.
    */
-  abstract nudge(deskId: string, workId: string, text: string): Promise<boolean>
+  abstract nudge(deskId: string, workId: string, text: string, shown?: string): Promise<boolean>
   /**
    * Tells a Work something, as an Input to its thread. From the person, an
    * ended Work (not a stopped one) resumes; from the coordinator, the Work must be open.

@@ -114,6 +114,10 @@ export interface DeskTx {
 
   /** Adds to a day's usage of the Desk's Works or its coordinator. */
   addUsage(day: string, side: 'works' | 'coordinator', used: Used): Promise<void>
+  /** Adds to one Work's use in a month (`YYYY-MM`). */
+  addWorkUsage(month: string, workId: string, used: Used): Promise<void>
+  /** The Works that used the most in a month, most first. */
+  topWorkUsage(month: string, limit: number): Promise<Array<{ workId: string } & Used>>
   /** Days from `from` to `to` (inclusive, `YYYY-MM-DD`), oldest first; days with no use are left out. */
   usage(from: string, to: string): Promise<UsageDay[]>
   /** When something from each Source last arrived here (not the platform's own event time). */
