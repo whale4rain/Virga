@@ -80,7 +80,7 @@ export function createDeskClient(options: DeskClientOptions = {}) {
     deskPushKey: (signal?: AbortSignal) => call<{ publicKey: string | null }>(desk('/push'), { signal }),
     deskPushDevices: (signal?: AbortSignal) => call<{ subscriptions: DeskPushDevice[] }>(desk('/push/subscriptions'), { signal }),
     /** Push to this browser too (`subscription` is `PushSubscription.toJSON()`); the same endpoint again keeps its id. */
-    deskAddPushDevice: (subscription: unknown, device?: string) => call<DeskPushDevice>(desk('/push/subscriptions'), { method: 'POST', body: { subscription, device } }),
+    deskAddPushDevice: (subscription: unknown, device?: string) => call<{ id: string }>(desk('/push/subscriptions'), { method: 'POST', body: { subscription, device } }),
     deskRemovePushDevice: (deviceId: string) => call<{ ok: boolean }>(desk(`/push/subscriptions/${id(deviceId)}`), { method: 'DELETE' }),
     /** The owner's daily email; `PUT` answers 409 when the server has no mail. */
     deskDigest: (signal?: AbortSignal) => call<DeskDigest>(desk('/digest'), { signal }),

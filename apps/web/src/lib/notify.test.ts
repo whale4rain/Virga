@@ -23,14 +23,14 @@ it('tells the browser only about what is new, only when turned on, and never on 
   vi.stubGlobal('Notification', FakeNotification)
   Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
   const seen = new Set<string>()
-  const first = [{ id: 'a', title: 'A needs you', body: 'x', hash: '#desk/work/a' }]
+  const first = [{ id: 'a', workId: 'a', title: 'A needs you', body: 'x', hash: '#desk/work/a' }]
   expect(notifyState()).toBe('off')
   localStorage.setItem('virga.notify', 'on')
   await notifyNew(first, seen, true)
   expect(shown).toEqual([])
-  await notifyNew([...first, { id: 'b', title: 'B asks you', body: 'y', hash: '#desk/work/b' }], seen, false)
+  await notifyNew([...first, { id: 'b', workId: 'b', title: 'B asks you', body: 'y', hash: '#desk/work/b' }], seen, false)
   expect(shown).toEqual(['B asks you'])
-  await notifyNew([...first, { id: 'b', title: 'B asks you', body: 'y', hash: '#desk/work/b' }], seen, false)
+  await notifyNew([...first, { id: 'b', workId: 'b', title: 'B asks you', body: 'y', hash: '#desk/work/b' }], seen, false)
   expect(shown).toEqual(['B asks you'])
 })
 
@@ -46,7 +46,7 @@ it('tells again about a Work that needs you a second time', async () => {
   Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
   localStorage.setItem('virga.notify', 'on')
   const seen = new Set<string>()
-  const failed = { id: 'w:you.failed', title: 'W needs you', body: 'x', hash: '#desk/work/w' }
+  const failed = { id: 'w:you.failed', workId: 'w', title: 'W needs you', body: 'x', hash: '#desk/work/w' }
   await notifyNew([], seen, true)
   await notifyNew([failed], seen, false)
   await notifyNew([], seen, false)

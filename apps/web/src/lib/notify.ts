@@ -3,6 +3,8 @@
  * needs you, and, when you turn them on, the browser tells you when something new does.
  */
 
+import { chosenDesk } from '../desk/choice'
+
 const KEY = 'virga.notify'
 /** This browser's push device id on the server, while the Desk pushes to it. */
 const PUSH = 'virga.push'
@@ -48,9 +50,25 @@ export async function turnNotifications(on: boolean, push?: PushApi): Promise<No
   return notifyState()
 }
 
-/** Whether the server pushes to this browser (then the page itself tells nothing, so nothing shows twice). */
+/** This browser's push device on the Desk now chosen, as kept here; another Desk's does not count. */
+function pushDevice(desk = chosenDesk() ?? ''): string | undefined {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(PUSH) ?? 'null')
+    return kept && typeof kept === 'object' && 'desk' in kept && kept.desk === desk && 'id' in kept && typeof kept.id === 'string' ? kept.id : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether the server pushes to this browser for this Desk (then the page itself tells nothing, so nothing shows twice). */
 export function pushing(): boolean {
-  return localStorage.getItem(PUSH) !== null
+  return pushDevice() !== undefined
+}
+
+function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a || a.byteLength !== b.length) return false
+  const bytes = new Uint8Array(a)
+  return bytes.every((byte, at) => byte === b[at])
 }
 
 /** The URL-safe base64 key the server gives, as the bytes `pushManager.subscribe` takes. */
@@ -66,9 +84,12 @@ function deviceName(): string {
   return /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'Phone' : 'Computer'
 }
 
-/** Notifications were turned on before this server pushed, or before the worker was ready: join push now. */
+/**
+ * While notifications are on, tell the server about this browser again on each visit: it may have
+ * forgotten the device, the subscription may have changed, or push may be new on this server.
+ */
 export function keepPush(push: PushApi): void {
-  if (notifyState() === 'on' && !pushing()) void startPush(push)
+  if (notifyState() === 'on') void startPush(push)
 }
 
 async function startPush(push: PushApi): Promise<void> {
@@ -76,23 +97,28 @@ async function startPush(push: PushApi): Promise<void> {
     const registration = await activeWorker()
     if (!registration || !('pushManager' in registration)) return
     const { publicKey } = await push.deskPushKey()
-    if (!publicKey) return
-    const subscription = await registration.pushManager.getSubscription()
-      ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) })
+    if (!publicKey) { localStorage.removeItem(PUSH); return }
+    const key = keyBytes(publicKey)
+    let subscription = await registration.pushManager.getSubscription()
+    // Each Desk has its own key; a subscription made under another key cannot carry this Desk's pushes.
+    if (subscription && !sameKey(subscription.options.applicationServerKey, key)) {
+      await subscription.unsubscribe()
+      subscription = null
+    }
+    subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
     const device = await push.deskAddPushDevice(subscription.toJSON(), deviceName())
-    localStorage.setItem(PUSH, device.id)
+    localStorage.setItem(PUSH, JSON.stringify({ desk: chosenDesk() ?? '', id: device.id }))
   } catch {
     // No push here (the browser refused, or the server has none): the page still tells you while it is open.
   }
 }
 
 async function stopPush(push: PushApi): Promise<void> {
-  const id = localStorage.getItem(PUSH)
+  const id = pushDevice()
   localStorage.removeItem(PUSH)
+  // Only this Desk forgets this browser; the browser's subscription may still serve someone else here.
   try {
     if (id) await push.deskRemovePushDevice(id)
-    const registration = await activeWorker()
-    await (await registration?.pushManager.getSubscription())?.unsubscribe()
   } catch {
     // Already gone.
   }
@@ -125,7 +151,7 @@ export function setTabIcon(count: number): void {
 }
 
 /** What needs you now, by id, with the words for a notification and where it opens. */
-export interface NeedsYou { id: string; title: string; body: string; hash: string }
+export interface NeedsYou { id: string; workId: string; title: string; body: string; hash: string }
 
 /**
  * Tells the browser about what newly needs you, while the Desk is not in front of you. `seen`
@@ -140,7 +166,7 @@ export async function notifyNew(items: readonly NeedsYou[], seen: Set<string>, f
   const registration = await activeWorker()
   for (const item of fresh.slice(0, 3)) {
     const url = `${import.meta.env.BASE_URL}${item.hash}`
-    const options: NotificationOptions = { body: item.body, tag: `virga-${item.id}`, data: { url }, icon: `${import.meta.env.BASE_URL}icon-192.png` }
+    const options: NotificationOptions = { body: item.body, tag: `work:${item.workId}`, data: { url }, icon: `${import.meta.env.BASE_URL}icon-192.png` }
     if (registration) await registration.showNotification(item.title, options).catch(() => undefined)
     else {
       try {

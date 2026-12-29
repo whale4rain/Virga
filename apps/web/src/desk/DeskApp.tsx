@@ -212,6 +212,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     if (!snapshot) return
     const items = works.filter(needsYou).map(view => ({
       id: `${view.work.id}:${view.work.ask?.at ?? view.stage}`,
+      workId: view.work.id,
       title: view.work.ask ? `${view.work.title} asks you` : `${view.work.title} needs you`,
       body: rowLine(view),
       hash: deskHash({ page: 'work', workId: view.work.id }),

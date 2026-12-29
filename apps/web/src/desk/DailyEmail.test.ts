@@ -3,16 +3,19 @@ import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
-import { DailyEmail, localHour, utcHour } from './DailyEmail'
+import { DailyEmail, hoursHere, localTime } from './DailyEmail'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-it('turns the hour here into the server\'s UTC hour and back', () => {
+it('shows each UTC hour as the time here, half-hour zones too, from local midnight', () => {
   // Halifax in winter: UTC-4, getTimezoneOffset() = 240.
-  expect(localHour(13, 240)).toBe(9)
-  expect(utcHour(9, 240)).toBe(13)
-  expect(utcHour(22, 240)).toBe(2)
-  expect(localHour(1, -60)).toBe(2)
+  expect(localTime(13, 240)).toBe('9:00')
+  expect(localTime(2, 240)).toBe('22:00')
+  // India: UTC+5:30.
+  expect(localTime(7, -330)).toBe('12:30')
+  expect(hoursHere(240)[0]).toBe(4)
+  expect(localTime(hoursHere(-330)[0], -330)).toBe('0:30')
+  expect(new Set(hoursHere(-330)).size).toBe(24)
 })
 
 it('saves the daily email, and stops it', async () => {
