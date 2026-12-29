@@ -57,9 +57,11 @@ function Plan({ steps, folded }: { steps: NonNullable<ConversationThread['checkl
   const [open, setOpen] = useState(!folded)
   return (
     <section className="d-section" aria-labelledby="d-work-plan">
-      <h3 id="d-work-plan" className="d-section-head">Plan<span className="d-when"> · {done} of {steps.length}</span>
-        {folded && <button type="button" className="d-btn quiet small d-section-toggle" aria-expanded={open} aria-label={open ? 'Hide the plan' : 'Show the plan'} onClick={() => setOpen(value => !value)}>{open ? 'Hide' : 'Show'}</button>}
-      </h3>
+      {/* The toggle sits beside the heading, not in it, so the region stays named "Plan · 3 of 3". */}
+      <div className="d-section-headrow">
+        <h3 id="d-work-plan" className="d-section-head">Plan<span className="d-when"> · {done} of {steps.length}</span></h3>
+        {folded && <button type="button" className="d-btn quiet small" aria-expanded={open} aria-label={open ? 'Hide the plan' : 'Show the plan'} onClick={() => setOpen(value => !value)}>{open ? 'Hide' : 'Show'}</button>}
+      </div>
       {open && <ol className="d-plan">
         {steps.map((step, index) => (
           <li key={`${index}-${step.title}`} className={step.status}>
@@ -94,7 +96,8 @@ function Result({ detail, isNew }: { detail: DeskWorkDetail; isNew: boolean }) {
   const last = work.latestReport
   const short = last ? shortened(last.text) : undefined
   const used = work.spent && (work.spent.tokens > 0 || work.spent.minutes > 0)
-    ? `Used ${work.spent.tokens.toLocaleString('en-US')} tokens over ${tookLine(work.spent.minutes * 60_000)} of work.`
+    // `spent` is the current run's only (a retry or a resume starts it afresh), so say so.
+    ? `Its last run used ${work.spent.tokens.toLocaleString('en-US')} tokens over ${tookLine(work.spent.minutes * 60_000)} of work.`
     : undefined
   return (
     <section className="d-section d-result" aria-labelledby="d-work-result">
@@ -103,6 +106,8 @@ function Result({ detail, isNew }: { detail: DeskWorkDetail; isNew: boolean }) {
       {ended.reason && <p className="d-prose">{ended.reason}</p>}
       {last && short && (
         <>
+          {/* A stopped or dropped Work's last word may be mid-run: name it, so it does not read as the result. */}
+          {last.kind !== 'ready' && <p className="d-meta">Its last report · {REPORT_WORD[last.kind]} · {when(last.at)}</p>}
           <p className="d-prose d-now">{all || !short.rest ? last.text : short.text}</p>
           {short.rest && <button type="button" className="d-btn quiet small d-more" aria-expanded={all} onClick={() => setAll(value => !value)}>{all ? 'Show less' : 'Show all'}</button>}
         </>

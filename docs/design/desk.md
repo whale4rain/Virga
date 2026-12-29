@@ -109,11 +109,13 @@ latest per Work stays, and notices in a row become one line ("2 Works need you: 
 
 A Work that ended opens on its **Result**, not its history: how it ended and when, how long after
 it was asked ("Merged Dec 29, 5:29 AM, 2 hours after it was asked"), the reason when there is
-one, its last report in full (what it did), and what it used ("Used 18,600 tokens over 4 minutes
-of work"). Its pull requests follow; its plan folds to one line ("Plan · 3 of 3", **Show**); the
-Activity below starts before the last report, so nothing is said twice. Writing to a finished
-Work (not a stopped one) picks it up again, and the composer says so ("Ask for more, and it picks
-this up again").
+one, its last report in full (what it did), and what its last run used ("Its last run used 18,600
+tokens over 4 minutes of work"). A last report that is not Ready is named as such ("Its last
+report · Progress"), so a stopped Work's progress note does not read as its result. Its pull
+requests follow; its plan folds to one line ("Plan · 3 of 3", **Show**); the Activity below
+starts before the last report, so nothing is said twice. Writing to a finished Work (not a
+stopped one) picks it up again, and the composer says so ("Ask for more, and it picks this up
+again").
 
 ## Following a Work
 

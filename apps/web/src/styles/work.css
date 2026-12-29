@@ -111,7 +111,7 @@ a.d-tile:hover { background: var(--d-active); }
 .d-find-none { padding: 12px 0; }
 /* The browser's own clear button is blue; Esc clears instead. */
 .d-find .d-field::-webkit-search-cancel-button { appearance: none; }
-.d-section-toggle { margin-left: 8px; vertical-align: baseline; }
+.d-section-headrow { display: flex; align-items: baseline; gap: 8px; }
 .d-result-line { font-size: var(--d-text-md); color: var(--d-text); margin-bottom: 6px; }
 .d-result .d-meta { margin-top: 8px; }
 /* On a phone the Work is a sheet over the composer, so "below" is not where it is. */

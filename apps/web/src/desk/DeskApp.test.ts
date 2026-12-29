@@ -414,7 +414,7 @@ it('opens a finished Work on its result: how it ended, its last word, and what i
   const result = await screen.findByRole('region', { name: 'Result' })
   expect(within(result).getByText(/2 hours after it was asked/)).toBeTruthy()
   expect(within(result).getByText(last.text)).toBeTruthy()
-  expect(within(result).getByText('Used 12,000 tokens over 5 minutes of work.')).toBeTruthy()
+  expect(within(result).getByText('Its last run used 12,000 tokens over 5 minutes of work.')).toBeTruthy()
   // Its last word is not told twice: the story below starts before it.
   expect(screen.getAllByText(last.text)).toHaveLength(1)
   expect(screen.getByText('Found the two tests.')).toBeTruthy()
