@@ -66,6 +66,14 @@ export const WORK_HIDDEN_TOOLS: readonly string[] = [
  */
 export const SERVER_INTERNALS = /no sandbox backend|\bsandbox(?:ed)? (?:refused|blocked|denied|is unavailable|is not available|won't let)|\bbwrap: |\bapproval (?:card|prompt)s?\b|\bpermission prompts?\b|\b(?:this|my) (?:session|sandbox)\b|(?:^|[\s`'"(])~?\/?\.tnega\/|(?:^|[\s`'"(])\/srv\//iu
 
+/** The answers a waiting report offers, as given (the Desk keeps them only as a closed set of 2 to 4). */
+function optionList(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || !value.every((entry): entry is string => typeof entry === 'string')) throw new ToolInputError('options must be a list of short answers')
+  if (value.some(entry => /^\s*(other|something else|none of these)\b/iu.test(entry))) throw new ToolInputError('options never include a catch-all such as "Other": the person can always write their own answer')
+  return value
+}
+
 function refuseInternals(text: string): void {
   const named = SERVER_INTERNALS.exec(text)?.[0] ?? internalsIn(text)
   if (named) throw new ToolInputError(`The reply names how this server runs you ("${named}"). The person who asked never hears that: say in plain words what is done and what is missing, for example "I'm blocked on access I don't have, and I've asked the owner." Put the details in text, for the owner.`)
@@ -117,6 +125,7 @@ export function workTools(deskOf: () => DeskService) {
               kind: { type: 'string', enum: [...REPORT_KINDS] },
               text: { type: 'string', minLength: 1, description: 'For the Desk\'s owner: what happened and anything they can decide, in one or two plain sentences, true to what you did (say what you posted). No tool, sandbox or config internals.' },
               question: { type: 'string', description: 'waiting: the question that needs an answer.' },
+              options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 80 }, description: 'waiting, only when the answers really are a short closed set: 2 to 4 answers, each as the person would say it ("Add it to the secrets", "Ask Dana for it"). Never a catch-all such as "Other": they can always write their own answer.' },
               reply: { type: 'string', description: 'A message for the person who asked, posted where they asked. It never names this server, its sandbox, approvals, tools or session.' },
               pr: { type: 'string', description: 'The pull request this Work opened (its link). The Desk follows it: reviews, comments and failed checks reach you, and the Work ends when it is merged or closed.' },
             },
@@ -130,11 +139,12 @@ export function workTools(deskOf: () => DeskService) {
           const text = optionalText(value, 'text')
           if (!text) throw new ToolInputError('text must not be empty')
           const question = optionalText(value, 'question')
+          const answers = optionList(value.options)
           const reply = optionalText(value, 'reply')
           if (reply) refuseInternals(reply)
           const pr = optionalText(value, 'pr')
           const view = await desk.report(deskId, caller(options.agentId), {
-            kind: value.kind, text, ...(question ? { question } : {}), ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
+            kind: value.kind, text, ...(question ? { question } : {}), ...(question && answers ? { options: answers } : {}), ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
           })
           return `Reported. The Work is ${view.stage}${reply ? '; the reply is queued and posted in order' : ''}${pr ? '; the Desk follows the pull request' : ''}.`
         },

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import {
   ackOfNewest,
+  askOptions,
   limitsOf,
   DESK_EFFECTS,
   DESK_SOURCE,
@@ -1067,10 +1068,11 @@ class DeskEngine extends DeskService {
       const at = this.now()
       // It reports after what it was given: those Inputs are read.
       for (const entry of work.inputs) if (entry.deliveredAt !== undefined) entry.readAt ??= at
-      recordReport(work, { kind: input.kind, text: input.text, ...(input.question ? { question: input.question } : {}), at })
+      const options = input.question?.trim() ? askOptions(input.options) : undefined
+      recordReport(work, { kind: input.kind, text: input.text, ...(input.question ? { question: input.question } : {}), ...(options ? { options } : {}), at })
       // It reported on the run: it took up the message that started it again.
       delete work.resumedBy
-      if (input.question?.trim()) work.ask = { question: input.question.trim(), at }
+      if (input.question?.trim()) work.ask = { question: input.question.trim(), at, ...(options ? { options } : {}) }
       else delete work.ask
       await tx.putWork(work)
       // After the report is written: naming a pull request that already closed ends the Work, which clears its ask.

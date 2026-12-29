@@ -516,7 +516,15 @@ export interface Report {
   text: string
   /** One concrete question for the person; the Work waits on it. */
   question?: string
+  /** A closed set of answers to the question (2 to 4, as the person would say them): the screen offers each as a reply. */
+  options?: string[]
   at: number
+}
+
+/** The answers a report may offer, or none: 2 to 4 distinct short ones, trimmed. */
+export function askOptions(options: readonly string[] | undefined): string[] | undefined {
+  const kept = [...new Set((options ?? []).map(option => option.trim()).filter(Boolean))]
+  return kept.length >= 2 && kept.length <= 4 && kept.every(option => option.length <= 80) ? kept : undefined
 }
 
 /** How many of a Work's reports it keeps. */
@@ -542,7 +550,7 @@ export interface Work {
   origin: { signalId: string; signalIds: string[]; topicId: string }
   replyPaths: ReplyPath[]
   inputs: WorkInput[]
-  ask?: { question: string; at: number }
+  ask?: { question: string; at: number; options?: string[] }
   latestReport?: Report
   /** Every report, oldest first, the newest {@link REPORT_HISTORY} kept; Works from before it have none. */
   reports?: Report[]

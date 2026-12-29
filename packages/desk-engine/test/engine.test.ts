@@ -1355,3 +1355,14 @@ it('hears a refused coordinator turn with nothing else going on, and does not st
   await settle()
   expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
 })
+
+it('keeps a waiting report\'s answers as the Work\'s ask, only as a closed set of 2 to 4', async () => {
+  const { engine, settle } = await desk()
+  const view = await engine.startOwnWork('desk-1', { title: 'Deploy key', scope: 'Find the key.', text: 'set up the deploy', by: 'acct-alice' })
+  await settle()
+  await engine.report('desk-1', 'thread-1', { kind: 'waiting', text: 'Needs the deploy key.', question: 'Where should the key come from?', options: [' Add it to the secrets ', 'Ask Dana for it', 'Ask Dana for it'] })
+  expect((await engine.work('desk-1', view.work.id))?.work.ask).toMatchObject({ question: 'Where should the key come from?', options: ['Add it to the secrets', 'Ask Dana for it'] })
+  clock += 1_000
+  await engine.report('desk-1', 'thread-1', { kind: 'waiting', text: 'Still needs it.', question: 'Which key?', options: ['Only one'] })
+  expect((await engine.work('desk-1', view.work.id))?.work.ask).not.toHaveProperty('options')
+})
