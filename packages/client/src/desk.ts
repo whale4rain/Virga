@@ -38,7 +38,7 @@ export interface DeskInput {
 }
 
 /** What a Desk change touched (`GET /api/desk/stream`): `signals` covers relays, `decisions` the forecast, `desk` members and people. */
-export const DESK_AREAS = ['desk', 'sources', 'policy', 'signals', 'decisions', 'works', 'memory'] as const
+export const DESK_AREAS = ['desk', 'sources', 'policy', 'signals', 'decisions', 'works', 'memory', 'usage'] as const
 export type DeskArea = typeof DESK_AREAS[number]
 
 /** One frame of `GET /api/desk/stream`. */
@@ -195,6 +195,26 @@ export interface DeskLimits {
   /** Works rules may start by themselves in 24 hours. */
   dailyWorks: number
   budget: { tokens: number; minutes: number }
+  /** Tokens the whole Desk may use in a calendar month (UTC); absent, no cap. Past it, new Work waits. */
+  monthlyTokens?: number
+  /** What a million tokens cost with the model provider, so usage shows a cost. */
+  tokenPrice?: { perMillion: number; currency: string }
+}
+
+/** One side of the Desk's use on a day. */
+export interface DeskUsed { tokens: number; minutes: number }
+
+/** `GET /api/desk/usage`: what the Desk used in a month (UTC), against its cap. */
+export interface DeskUsage {
+  /** `YYYY-MM`. */
+  month: string
+  tokens: number
+  minutes: number
+  cap?: number
+  /** New Work waits because the cap is used up. */
+  capped: boolean
+  cost?: { amount: number; currency: string }
+  days: Array<{ day: string; works: DeskUsed; coordinator: DeskUsed }>
 }
 
 export const DESK_DEFAULT_LIMITS: DeskLimits = { slots: 4, dailyWorks: 10, budget: { tokens: 400_000, minutes: 60 } }

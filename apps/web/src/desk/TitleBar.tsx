@@ -43,6 +43,9 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
     { kind: 'separator' },
     { kind: 'item', label: 'Open tnega', onSelect: () => { location.href = '/' } },
   ]
+  // What the Desk used is the owner's to see (desk.md, "Usage").
+  const usage: MenuEntry = { kind: 'item', label: 'Usage', hint: 'tokens this month', onSelect: () => go({ page: 'usage' }) }
+  if (data.snapshot.role !== 'member') menu.splice(menu.findIndex(entry => entry.kind === 'item' && entry.label === 'People') + 1, 0, usage)
 
   const deskMenu: MenuEntry[] = desks.map(entry => ({
     kind: 'radio',

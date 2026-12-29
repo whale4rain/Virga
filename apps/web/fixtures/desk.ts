@@ -86,7 +86,7 @@ function snapshotOf(now: number, empty: boolean): DeskSnapshot {
           'src-gh': { allowed: ['mia', 'lee', 'dana'], bots: ['renovate[bot]'] },
           'src-slack': { allowed: ['U01MIA', 'U02DANA'], bots: [] },
         },
-        limits: { slots: 4, dailyWorks: 10, budget: { tokens: 400_000, minutes: 60 } },
+        limits: { slots: 4, dailyWorks: 10, budget: { tokens: 400_000, minutes: 60 }, monthlyTokens: 30_000_000, tokenPrice: { perMillion: 2, currency: 'CNY' } },
       },
     },
   }
@@ -352,6 +352,20 @@ export function answer(scene: Scene, method: string, path: string): { status: nu
       ? [{ id: 'rp-1', topicId: 't-pg', purpose: 'ack', text: 'On it.', state: 'failing', tries: 4, error: 'GitHub answered 502 Bad Gateway', queuedAt: Date.now() - 90 * 60_000 }]
       : []
     return { status: 200, body: { work: { ...view, replies } } }
+  }
+  if (p === '/api/desk/usage') {
+    const month = new Date().toISOString().slice(0, 7)
+    const today = new Date().getUTCDate()
+    // A quiet start of the month, busier on weekdays; the quiet scene has used up its cap.
+    const days = Array.from({ length: today }, (_, index) => {
+      const day = index + 1
+      const weekday = new Date(`${month}-${String(day).padStart(2, '0')}T12:00:00Z`).getUTCDay()
+      const works = weekday === 0 || weekday === 6 ? 120_000 + day * 9_000 : 380_000 + ((day * 7919) % 11) * 61_000
+      return { day: `${month}-${String(day).padStart(2, '0')}`, works: { tokens: works, minutes: Math.round(works / 9_000) }, coordinator: { tokens: 60_000 + (day % 4) * 15_000, minutes: 3 } }
+    })
+    const tokens = days.reduce((sum, day) => sum + day.works.tokens + day.coordinator.tokens, 0)
+    const cap = scene.health.some(check => check.id === 'model' && !check.ok) ? tokens : 30_000_000
+    return { status: 200, body: { month, tokens, minutes: days.reduce((sum, day) => sum + day.works.minutes + day.coordinator.minutes, 0), cap, capped: tokens >= cap, cost: { amount: (tokens / 1_000_000) * 2, currency: 'CNY' }, days } }
   }
   if (p === '/api/desk/health') return { status: 200, body: { checks: scene.health } }
   if (p === '/api/desk/relays') return { status: 200, body: { relays: scene.relays } }

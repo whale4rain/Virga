@@ -7,7 +7,7 @@ import { deskWorkTouched } from '@virga/client/desk'
  * without a page.
  */
 
-export type DeskPage = 'today' | 'work' | 'forecast' | 'sources' | 'people' | 'rules'
+export type DeskPage = 'today' | 'work' | 'forecast' | 'sources' | 'people' | 'rules' | 'usage'
 
 export interface DeskRoute {
   page: DeskPage
@@ -15,7 +15,7 @@ export interface DeskRoute {
   workId?: string
 }
 
-export const DESK_PAGES: readonly DeskPage[] = ['today', 'work', 'forecast', 'sources', 'people', 'rules']
+export const DESK_PAGES: readonly DeskPage[] = ['today', 'work', 'forecast', 'sources', 'people', 'rules', 'usage']
 
 /** `#desk`, `#desk/work`, `#desk/work/<id>`, `#desk/forecast`…; anything else is not the Desk. */
 export function deskRouteFromHash(hash: string): DeskRoute | undefined {
@@ -301,11 +301,12 @@ export const PAGE_TITLE: Record<DeskPage, string> = {
   sources: 'Sources',
   people: 'People',
   rules: 'Rules',
+  usage: 'Usage',
 }
 
 /** Pages that need room: they open the panel wide. */
 export function widePage(page: DeskPage): boolean {
-  return page === 'sources' || page === 'people' || page === 'rules' || page === 'forecast'
+  return page === 'sources' || page === 'people' || page === 'rules' || page === 'forecast' || page === 'usage'
 }
 
 /** For the line under the greeting: your turn (a review too), tnega's, and nothing "ready" apart. */

@@ -36,6 +36,7 @@ const PAGES: readonly JumpTarget[] = [
   { id: 'page-rules', title: 'Rules', hint: 'who may ask', route: { page: 'rules' } },
   { id: 'page-forecast', title: 'Forecast', hint: 'what it would take on', route: { page: 'forecast' } },
   { id: 'page-people', title: 'People', hint: 'names you know', route: { page: 'people' } },
+  { id: 'page-usage', title: 'Usage', hint: 'tokens this month', route: { page: 'usage' } },
 ]
 
 /**

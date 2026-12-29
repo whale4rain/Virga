@@ -21,7 +21,7 @@ const works = [
 
 it('lists your turn first, then the rest, then the pages', () => {
   expect(jumpTargets(works, '').map(target => target.title)).toEqual([
-    'Renew the staging certificate', 'Upgrade staging Postgres', 'Bump Playwright', 'All work', 'Sources', 'Rules', 'Forecast', 'People',
+    'Renew the staging certificate', 'Upgrade staging Postgres', 'Bump Playwright', 'All work', 'Sources', 'Rules', 'Forecast', 'People', 'Usage',
   ])
 })
 

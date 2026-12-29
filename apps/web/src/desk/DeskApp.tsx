@@ -16,6 +16,7 @@ import { DeskForecast } from './DeskForecast'
 import { DeskSources } from './DeskSources'
 import { DeskRules } from './DeskRules'
 import { DeskPeople } from './DeskPeople'
+import { DeskUsage } from './DeskUsage'
 import { chooseDesk, chosenDesk } from './choice'
 
 /** How often the Desk is read again while the page is open, besides each change its stream announces. */
@@ -30,6 +31,8 @@ export interface DeskData {
   now: number
   /** The Desk's conversation, followed live; a shared Desk has none. */
   conversation: ConversationFeed
+  /** When the Desk last said its usage changed; Usage reads again on it. */
+  usageAt: number
 }
 
 /** A page the Desk shows before it has read anything: a title, a line and one way on. */
@@ -56,6 +59,7 @@ function Panel({ route, data }: { route: DeskRoute; data: DeskData }) {
     : route.page === 'forecast' ? <DeskForecast data={data} />
     : route.page === 'sources' ? <DeskSources data={data} />
     : route.page === 'people' ? <DeskPeople data={data} />
+    : route.page === 'usage' ? <DeskUsage data={data} usageAt={data.usageAt} />
     : <DeskRules data={data} />
   // On a phone the panel is a sheet: pulling its head down past a short way closes it.
   const pull = useRef<{ y: number; id: number } | undefined>(undefined)
@@ -106,6 +110,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
   const [error, setError] = useState<string | undefined>()
   const [signedOut, setSignedOut] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  const [usageAt, setUsageAt] = useState(0)
   const live = useRef(true)
 
   const reload = useCallback(async (): Promise<void> => {
@@ -142,8 +147,11 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     const following = new AbortController()
     let pending: ReturnType<typeof setTimeout> | undefined
     let first = true
-    void api.deskChanges(() => {
+    void api.deskChanges(change => {
       if (first) { first = false; return }
+      // Usage moves every minute while a Work runs: only Usage reads it again, not the whole Desk.
+      if (change.areas?.includes('usage')) setUsageAt(Date.now())
+      if (change.areas && change.areas.length > 0 && change.areas.every(area => area === 'usage')) return
       if (pending) return
       pending = setTimeout(() => { pending = undefined; void reload() }, 250)
     }, following.signal).catch(() => { void reload() })
@@ -221,7 +229,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     )
   }
 
-  const data: DeskData = { snapshot, works, reload, go, now, conversation }
+  const data: DeskData = { snapshot, works, reload, go, now, conversation, usageAt }
   const openWork = route.page === 'work' && route.workId ? works.find(view => view.work.id === route.workId) : undefined
 
   return (

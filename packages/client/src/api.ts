@@ -2,7 +2,7 @@ import { ApiError, errorFrom } from '@tnega/client/api'
 import { TNEGA_PROTOCOL } from '@tnega/client/types'
 import { conversationFromSnapshot, parseFrame, type ConversationState } from './conversation.js'
 import { DESK_AREAS, type DeskArea, type DeskChange } from './desk.js'
-import type { DeskCheck, DeskKey, DeskMember, DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+import type { DeskCheck, DeskKey, DeskMember, DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskUsage, DeskWorkDetail, DeskWorkView } from './desk.js'
 
 export { ApiError }
 
@@ -74,6 +74,8 @@ export function createDeskClient(options: DeskClientOptions = {}) {
       call<{ replay: DeskPolicyReplay }>(desk('/policy/replay'), { method: 'POST', body: { policy, ...(since !== undefined ? { since } : {}) } }),
     /** What keeps the Desk from working: the model, a Source's key or reach, replies that failed. */
     deskHealth: (signal?: AbortSignal) => call<{ ok: boolean; checks: DeskCheck[] }>(desk('/health'), { signal }),
+    /** What the Desk used in a month (`YYYY-MM`, UTC; default this month), against its cap (the owner). */
+    deskUsage: (month?: string, signal?: AbortSignal) => call<DeskUsage>(desk(month ? `/usage?month=${encodeURIComponent(month)}` : '/usage'), { signal }),
     /** The keys this server's Sources use, and whether each is saved in the Desk's folder (the owner). */
     deskKeys: (signal?: AbortSignal) => call<{ keys: DeskKey[] }>(desk('/keys'), { signal }),
     /** Keep a key the owner typed (`GITHUB_TOKEN`, `SLACK_BOT_TOKEN`, …); it is never shown back. */

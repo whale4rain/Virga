@@ -105,6 +105,19 @@ composer. More than two things (on a phone, more than one) start folded to one l
 them; **Show** opens it. Notices in the log fold away once their Work has moved on; only the
 latest per Work stays, and notices in a row become one line ("2 Works need you: …").
 
+## Usage
+
+How I work → **Usage** (the owner's; members do not see it) answers "what did this cost me":
+one number for the month ("19.2 million tokens"), then about how much in money when Rules hold
+a price, the hours of work, and how much went to Works against Virga's own conversation. With a
+monthly cap, a thin line and "64% of the 30 million token cap"; once it is used up the line and
+its sentence turn rust (it needs you) and say what happens: new Work waits, running Work
+finishes. **Change the cap** goes to Rules, where the cap and the price sit beside the other
+limits (empty means none; saving Rules keeps them). By day is one quiet bar per day, darker on
+hover or focus, each named for screen readers, with **Show as a table**. **Earlier** / **Later**
+step through months. Usage changes about every minute while a Work runs; only this page reads
+again on it, not the whole Desk.
+
 ## Finding a Work
 
 You rarely remember a Work's exact title. Find a work (and Ctrl K) matches any word you remember:

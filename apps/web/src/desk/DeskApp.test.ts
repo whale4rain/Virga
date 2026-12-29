@@ -439,3 +439,31 @@ it('searches older work by itself, and finds a Work by who asked', async () => {
   expect(panel.getByRole('status').textContent).toBe('1 work')
   expect(works).toHaveBeenCalledWith(undefined, { ended: 1000 })
 })
+
+it('shows what the Desk used this month against its cap, and keeps the cap when Rules are saved', async () => {
+  const month = new Date().toISOString().slice(0, 7)
+  const usage = vi.spyOn(api, 'deskUsage').mockResolvedValue({
+    month, tokens: 1_500_000, minutes: 95, cap: 2_000_000, capped: false, cost: { amount: 3.2, currency: 'USD' },
+    days: [{ day: `${month}-01`, works: { tokens: 1_200_000, minutes: 80 }, coordinator: { tokens: 300_000, minutes: 15 } }],
+  })
+  const capped: DeskSnapshot = { ...snapshot, policy: { ...snapshot.policy, body: { ...snapshot.policy.body, limits: { monthlyTokens: 2_000_000, tokenPrice: { perMillion: 2, currency: 'USD' } } } } }
+  vi.spyOn(api, 'desk').mockResolvedValue(capped)
+  show({ page: 'usage' })
+  expect(await screen.findByText('1.5 million tokens')).toBeTruthy()
+  expect(screen.getByText(/About \$3\.20/)).toBeTruthy()
+  expect(screen.getByRole('meter', { name: "This month's cap" }).getAttribute('aria-valuenow')).toBe('75')
+  expect(screen.getByText('75% of the 2 million token cap.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Show as a table' }))
+  expect(screen.getByRole('cell', { name: '1,200,000' })).toBeTruthy()
+  expect(usage).toHaveBeenCalledWith(month, expect.anything())
+
+  cleanup()
+  const save = vi.spyOn(api, 'deskSavePolicy').mockResolvedValue({ policy: capped.policy })
+  show({ page: 'rules' })
+  const cap = await screen.findByRole('spinbutton', { name: /Monthly token cap, in millions/ })
+  expect((cap instanceof HTMLInputElement) && cap.value).toBe('2')
+  fireEvent.change(cap, { target: { value: '3' } })
+  fireEvent.click(await screen.findByRole('button', { name: /^Save/ }))
+  await waitFor(() => expect(save).toHaveBeenCalled())
+  expect(save.mock.calls[0]?.[0].limits).toEqual({ monthlyTokens: 3_000_000, tokenPrice: { perMillion: 2, currency: 'USD' } })
+})

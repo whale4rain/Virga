@@ -34,6 +34,9 @@ function savedLimits(limits: DeskLimits): Partial<DeskLimits> | undefined {
   if (limits.slots !== DESK_DEFAULT_LIMITS.slots) out.slots = limits.slots
   if (limits.dailyWorks !== DESK_DEFAULT_LIMITS.dailyWorks) out.dailyWorks = limits.dailyWorks
   if (limits.budget.tokens !== DESK_DEFAULT_LIMITS.budget.tokens || limits.budget.minutes !== DESK_DEFAULT_LIMITS.budget.minutes) out.budget = { ...limits.budget }
+  // The month's cap and the price have no default: kept when set, so saving Rules never drops them.
+  if (limits.monthlyTokens !== undefined) out.monthlyTokens = limits.monthlyTokens
+  if (limits.tokenPrice !== undefined) out.tokenPrice = { ...limits.tokenPrice }
   return Object.keys(out).length ? out : undefined
 }
 
@@ -149,6 +152,19 @@ export function DeskRules({ data }: { data: DeskData }) {
   const part = (id: string): PartDraft => draft.sources[id] ?? { allowed: '', bots: '', admission: [] }
   const setPart = (id: string, patch: Partial<PartDraft>) => setDraft(current => ({ ...current, sources: { ...current.sources, [id]: { ...part(id), ...patch } } }))
   const setLimits = (patch: Partial<DeskLimits>) => setDraft(current => ({ ...current, limits: { ...current.limits, ...patch } }))
+  // An empty field means no cap, or no price: the key leaves the limits.
+  const setCap = (text: string) => setDraft(current => {
+    const { slots, dailyWorks, budget, tokenPrice } = current.limits
+    const rest: DeskLimits = { slots, dailyWorks, budget, ...(tokenPrice ? { tokenPrice } : {}) }
+    const millions = Number.parseFloat(text)
+    return { ...current, limits: text.trim() === '' || !Number.isFinite(millions) ? rest : { ...rest, monthlyTokens: Math.round(millions * 1_000_000) } }
+  })
+  const setPrice = (perMillionText: string, currency: string) => setDraft(current => {
+    const { slots, dailyWorks, budget, monthlyTokens } = current.limits
+    const rest: DeskLimits = { slots, dailyWorks, budget, ...(monthlyTokens !== undefined ? { monthlyTokens } : {}) }
+    const perMillion = Number.parseFloat(perMillionText)
+    return { ...current, limits: perMillionText.trim() === '' || !Number.isFinite(perMillion) ? rest : { ...rest, tokenPrice: { perMillion, currency: currency.toUpperCase() } } }
+  })
   const check = async () => {
     setBusy(true)
     setError(undefined)
@@ -271,6 +287,12 @@ export function DeskRules({ data }: { data: DeskData }) {
             <label className="d-label"><span>Tokens each new Work may use</span><input className="d-field" type="number" min={10000} step={10000} value={draft.limits.budget.tokens} onChange={event => setLimits({ budget: { ...draft.limits.budget, tokens: whole(event.target.value) } })} /></label>
             <label className="d-label"><span>Minutes each new Work may run</span><input className="d-field" type="number" min={1} max={1440} value={draft.limits.budget.minutes} onChange={event => setLimits({ budget: { ...draft.limits.budget, minutes: whole(event.target.value) } })} /></label>
           </div>
+          <div className="d-pair">
+            <label className="d-label"><span>Monthly token cap, in millions</span><input className="d-field" type="number" min={0.1} step={0.1} placeholder="No cap" value={draft.limits.monthlyTokens === undefined ? '' : draft.limits.monthlyTokens / 1_000_000} onChange={event => setCap(event.target.value)} /></label>
+            <label className="d-label"><span>Price per million tokens</span><input className="d-field" type="number" min={0} max={10000} step={0.01} placeholder="No price" value={draft.limits.tokenPrice?.perMillion ?? ''} onChange={event => setPrice(event.target.value, draft.limits.tokenPrice?.currency ?? 'USD')} /></label>
+            <label className="d-label"><span>Currency</span><input className="d-field" type="text" maxLength={3} pattern="[A-Za-z]{3}" placeholder="USD" disabled={draft.limits.tokenPrice === undefined} value={draft.limits.tokenPrice?.currency ?? ''} onChange={event => setPrice(String(draft.limits.tokenPrice?.perMillion ?? ''), event.target.value)} /></label>
+          </div>
+          <p className="d-card-note">The month&apos;s cap counts the Works and Virga&apos;s own conversation together. Past it, new Work waits until next month or a higher cap; Work already running finishes. See what it used in Usage.</p>
           <p className="d-card-note">Work you ask for may use one more slot than this. Past the day's count, a rule's work is only a forecast. A Work that goes past its budget stops and asks you.</p>
         </div>
       </section>
