@@ -36,10 +36,16 @@ async function probeSandbox(): Promise<CommandsStatus> {
     const status = await new LocalSandboxService(ctx, { workspaceRoot: tmpdir() }).status()
     return status.available
       ? { ok: true, detail: `in this machine's ${status.runner ?? 'local'} sandbox` }
-      : { ok: false, detail: status.detail ?? 'this machine has no sandbox that works' }
+      : { ok: false, detail: shortDetail(status.detail) }
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) }
   } finally {
     await ctx.fiber.dispose()
   }
+}
+
+/** The sandbox's own message is for operators: the owner gets its gist. */
+function shortDetail(detail: string | undefined): string {
+  if (!detail || /no sandbox backend is usable/iu.test(detail)) return 'no sandbox works on this machine (bubblewrap or Landlock is missing), and boxes are off'
+  return detail.split(/(?<=\.)\s/u)[0] ?? detail
 }

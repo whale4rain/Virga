@@ -19,6 +19,9 @@ let db: PGlite
 let clock = Date.UTC(2026, 10, 30, 9, 0)
 /** The coordinator's last turn error, as the composition layer would read it from its session. */
 let coordinatorFailure: string | undefined
+/** What a probe of the model answers: `undefined` when it answers. */
+let probeAnswer: string | undefined = 'LLM request failed with status 402'
+let probes = 0
 const cleanups: Array<() => Promise<void>> = []
 
 beforeAll(async () => {
@@ -31,6 +34,8 @@ afterAll(async () => {
 beforeEach(async () => {
   clock = Date.UTC(2026, 10, 30, 9, 0)
   coordinatorFailure = undefined
+  probeAnswer = 'LLM request failed with status 402'
+  probes = 0
   await db.exec(TABLES.map(table => `drop table if exists ${table} cascade;`).join('\n'))
 })
 afterEach(async () => {
@@ -57,7 +62,7 @@ async function desk() {
     await ctx.plugin(sources),
     await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
     await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', fetch: slackFetch, now: () => clock }),
-    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, coordinatorError: async () => coordinatorFailure }),
+    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, coordinatorError: async () => coordinatorFailure, probeModel: async () => { probes += 1; return probeAnswer } }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
   const engine: DeskService = ctx.get('desk')
@@ -1286,4 +1291,20 @@ it('waits out a model that refuses for lack of credit, tells the owner once, and
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
   expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
   expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text).at(-1)).toContain('answers again')
+})
+
+it('asks the model now and then while it refuses, and ends the outage when it answers with nothing else coming in', async () => {
+  const { engine, accepted, settle } = await desk()
+  const workId = await accepted(70, '@tnega-bot speed up the tests', 'Faster tests')
+  await engine.modelOutage('desk-1', { problem: 'credit', detail: 'Insufficient Balance', since: clock })
+  await settle()
+  expect(probes).toBe(1)
+  await settle()
+  expect(probes).toBe(1)
+  probeAnswer = undefined
+  clock += 6 * 60_000
+  await settle()
+  expect(probes).toBe(2)
+  expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
 })
