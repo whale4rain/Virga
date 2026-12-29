@@ -34,6 +34,7 @@ import {
   MODEL_PROBLEM_TEXT,
   modelProblem,
   internalsIn,
+  secretIn,
   onceEvery,
   errorText,
   type DeskLogger,
@@ -84,7 +85,7 @@ import {
   WORK_LIST_ENDED,
 } from '@virga/desk'
 import { DEFAULT_POLICY, acceptsInferred, actingRules, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
-import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules } from './act.js'
+import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules, waitingAssignments } from './act.js'
 import { contactName, contactSuggestions, relayable, relayView, withContact } from './relay.js'
 import type { DeskTx } from '@virga/desk-store'
 import type { EffectService } from '@tnega/effects'
@@ -131,6 +132,11 @@ export interface DeskEngineConfig {
   usageReadMs?: number
   /** Where the Desk says what it did and what failed (the server prints it); default: nowhere. */
   log?: DeskLogger
+  /**
+   * The values a Desk must never post outside: its saved keys and the server's own (the
+   * composition layer reads them). Webhook secrets of its Sources are added here.
+   */
+  secrets?: (desk: DeskRecord, sources: readonly SourceRecord[]) => Promise<readonly string[]>
 }
 
 const ASSESSMENT_TIMEOUT_MS = 10 * 60_000
@@ -232,6 +238,7 @@ class DeskEngine extends DeskService {
   private readonly modelWatchMs: number
   private readonly usageReadMs: number
   readonly log: DeskLogger
+  private readonly secretsOf: (desk: DeskRecord, sources: readonly SourceRecord[]) => Promise<readonly string[]>
   constructor(ctx: Context, config: DeskEngineConfig) {
     super(ctx)
     this.store = ctx.get('deskStore')
@@ -244,6 +251,7 @@ class DeskEngine extends DeskService {
     this.modelProbeMs = config.modelProbeMs ?? 5 * 60_000
     this.modelWatchMs = config.modelWatchMs ?? 15_000
     this.usageReadMs = config.usageReadMs ?? 5 * 60_000
+    this.secretsOf = config.secrets ?? (async () => [])
     this.log = onceEvery(config.log ?? (() => undefined), 10 * 60_000, this.now)
     this.timeoutMs = config.assessmentTimeoutMs ?? ASSESSMENT_TIMEOUT_MS
     this.maxExpiries = config.maxExpiries ?? MAX_EXPIRIES
@@ -825,11 +833,7 @@ class DeskEngine extends DeskService {
       await tx.putTopic(topic)
       await tx.enqueue({ kind: DESK_EFFECTS.candidate, key: deskEffectKey(tx.deskId, 'candidate', assessment.id, 'again', String(outage.since)), payload: { deskId: tx.deskId, assessmentId: assessment.id, again: String(outage.since) } })
     }
-    for (const work of await tx.works({ open: true })) {
-      const latest = (await tx.assignmentsOf(work.id)).at(-1)
-      if (latest?.status !== 'running') continue
-      await this.addInput(tx, work, { kind: 'notice', text: 'The model answers again after it refused for a while. Carry on with this Work where you stopped.' })
-    }
+    // Works whose own turn stopped on the refusal are told to carry on by the resume (desk-threads reads their turns).
     await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `model:back:${outage.since}`), payload: { deskId: tx.deskId, text: 'Virga\'s model answers again: waiting requests and Work go on.' } })
     await tx.enqueue({ kind: DESK_EFFECTS.resume, key: deskEffectKey(tx.deskId, 'resume', String(outage.since)), payload: { deskId: tx.deskId } })
   }
@@ -990,9 +994,13 @@ class DeskEngine extends DeskService {
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
     // Each run gets the Policy's budget as it is now: raising or lowering it in Rules reaches open Work.
     work.mandate.budget = { ...limits.budget }
-    const free = !await this.capped(tx, limits) && await slotFree(tx, limits, work)
+    const capped = await this.capped(tx, limits)
+    const free = !capped && await slotFree(tx, limits, work)
     // A waiting one keeps the turn it replaces, so its own launch stops that turn first (see above).
-    const assignment: Assignment = { id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now(), ...(!free && replaces ? { replaces } : {}) }
+    const assignment: Assignment = {
+      id: randomUUID(), deskId: tx.deskId, workId: work.id, status: free ? 'pending' : 'waiting', createdAt: this.now(),
+      ...(!free && replaces ? { replaces } : {}), ...(!free ? { waitingFor: capped ? 'cap' as const : 'slot' as const } : {}),
+    }
     delete work.delivery
     // A new Assignment gets a fresh budget.
     delete work.spent
@@ -1011,11 +1019,20 @@ class DeskEngine extends DeskService {
   /** Launches Assignments that waited for a slot, as slots free up. */
   private async fillSlots(tx: DeskTx): Promise<void> {
     const limits = limitsOf((await tx.policy())?.body ?? DEFAULT_POLICY)
-    if (await this.capped(tx, limits)) return
+    const capped = await this.capped(tx, limits)
+    // Waiting Works say why: the screen offers a higher cap, or more slots.
+    for (const waiting of await waitingAssignments(tx)) {
+      const why = capped ? 'cap' : 'slot'
+      if (waiting.waitingFor === why) continue
+      waiting.waitingFor = why
+      await tx.putAssignment(waiting)
+    }
+    if (capped) return
     for (const { work, assignment } of await launchable(tx, limits)) {
       const replaces = assignment.replaces
       assignment.status = 'pending'
       delete assignment.replaces
+      delete assignment.waitingFor
       await tx.putAssignment(assignment)
       await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id, ...(replaces ? { replaces } : {}) } })
     }
@@ -1037,9 +1054,31 @@ class DeskEngine extends DeskService {
 
   // Replies ----------------------------------------------------------------------
 
+  /** What this Desk must never post: the composition layer's secrets and its Sources' webhook secrets. */
+  private async knownSecrets(tx: DeskTx): Promise<string[]> {
+    // From this transaction's reads: asking the Desk again here would wait on its own lock.
+    const desk = await tx.desk()
+    const sources = await tx.sources()
+    const own = desk ? await this.secretsOf(desk, sources).catch(() => []) : []
+    const hooks = sources.flatMap(source => source.hookSecret ? [source.hookSecret] : [])
+    return [...own, ...hooks]
+  }
+
+  /** Tells the owner a reply was kept back for a secret; the reply itself stays out of the notice. */
+  private async secretHeld(tx: DeskTx, work: Work | undefined, what: string): Promise<void> {
+    this.log({ level: 'warn', deskId: tx.deskId, ...(work ? { workId: work.id } : {}), text: `a reply was not posted: it carried ${what}` })
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `secret:${work?.id ?? 'desk'}:${randomUUID()}`), payload: { deskId: tx.deskId, ...(work ? { workId: work.id } : {}), text: `A reply was not posted because it carried ${what}. Nothing left this server. If the key was real, it is still only here; open the Work to see what it tried to say.` } })
+  }
+
   private async queueReply(tx: DeskTx, work: Work | undefined, topic: Topic, purpose: OutboxPurpose, text: string): Promise<OutboxMessage | undefined> {
     const path = topic.replyPaths[0]
     if (!path) return undefined
+    // The last check before anything leaves: a secret is never posted, from whoever it came.
+    const secret = secretIn(text, await this.knownSecrets(tx))
+    if (secret) {
+      await this.secretHeld(tx, work, secret)
+      return undefined
+    }
     const earlier = work ? await tx.outbox(work.id) : []
     // A turn cut short by a restart runs again and says the same thing: within one run, it is posted once.
     const run = work ? (await tx.assignmentsOf(work.id)).at(-1)?.createdAt ?? 0 : 0
@@ -1183,8 +1222,22 @@ class DeskEngine extends DeskService {
     }, { lock: false })
   }
 
+  /**
+   * A Work's reply that carries a secret is refused before anything else, and the owner is told
+   * (that notice is kept even though the reply is not).
+   */
+  private async refuseSecret(deskId: string, threadId: string, text: string): Promise<void> {
+    const what = await this.store.atomic(deskId, async tx => {
+      const secret = secretIn(text, await this.knownSecrets(tx))
+      if (secret) await this.secretHeld(tx, (await tx.assignmentOfThread(threadId)) ? await this.workOf(tx, threadId) : undefined, secret)
+      return secret
+    })
+    if (what) throw new DeskError(`this reply was not posted: it carries ${what}. Never put a key, token or secret in a reply; say what you did without it. The owner was told`, 'DESK_INVALID')
+  }
+
   async ack(deskId: string, threadId: string, text: string): Promise<OutboxMessage> {
     if (!text.trim()) throw new DeskError('an acknowledgement needs text', 'DESK_INVALID')
+    await this.refuseSecret(deskId, threadId, text)
     const message = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
@@ -1206,6 +1259,7 @@ class DeskEngine extends DeskService {
   }
 
   async report(deskId: string, threadId: string, input: Omit<Report, 'at'> & { reply?: string; pr?: string }): Promise<WorkView> {
+    if (input.reply) await this.refuseSecret(deskId, threadId, input.reply)
     const view = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')

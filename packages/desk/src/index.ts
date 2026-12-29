@@ -105,6 +105,26 @@ export function internalsIn(text: string, workspace?: string): string | undefine
   return new RegExp(`(?:^|[\\s\`'"(])${escaped}(?=$|[\\s\`'")/\\\\:,.;])`, 'u').test(text) ? folder : undefined
 }
 
+const TOKEN_SHAPES: ReadonlyArray<{ pattern: RegExp; what: string }> = [
+  { pattern: /\bgh[pousr]_[A-Za-z0-9]{30,}/u, what: 'a GitHub token' },
+  { pattern: /\bgithub_pat_[A-Za-z0-9_]{40,}/u, what: 'a GitHub token' },
+  { pattern: /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}/u, what: 'an API key' },
+  { pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
+  { pattern: /\bxapp-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
+  { pattern: /\bAKIA[0-9A-Z]{16}\b/u, what: 'an AWS key' },
+  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/u, what: 'a private key' },
+]
+
+/**
+ * Whether a message for outside readers carries a secret: one of the Desk's own saved values
+ * (a key, a webhook secret), or something shaped like a token. Answers what it is, never the
+ * value, so the answer can go in a notice or a log.
+ */
+export function secretIn(text: string, known: readonly string[] = []): string | undefined {
+  for (const value of known) if (value.length >= 8 && text.includes(value)) return 'one of this Desk\'s saved keys'
+  return TOKEN_SHAPES.find(shape => shape.pattern.test(text))?.what
+}
+
 /** One sentence for the owner, and what to do. */
 export const MODEL_PROBLEM_TEXT: Record<ModelProblem, { title: string; fix: string }> = {
   credit: { title: 'Virga\'s model account is out of credit', fix: 'Add credit with the model provider, then ask Virga again.' },
@@ -715,6 +735,8 @@ export interface Assignment {
   endReason?: string
   /** A waiting Assignment's previous thread, whose turn its launch stops first. */
   replaces?: string
+  /** Why a waiting Assignment waits: every slot is taken, or this month's token cap is used up. */
+  waitingFor?: 'slot' | 'cap'
 }
 
 /** A Work following a Topic: the only thing that routes. */

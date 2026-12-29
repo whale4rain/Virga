@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { SessionEvent } from '@tnega/session'
 import { commandsStatus } from '../src/commands.js'
-import { backupCheck, keysFor, lastTurnError, unreachable } from '../src/index.js'
+import { backupCheck, keysFor, lastTurnError, serverSecrets, settingSecrets, unreachable } from '../src/index.js'
 import type { SourceRecord } from '@virga/desk'
 
 const end = (seq: number, error?: string): SessionEvent => ({ id: `e${seq}`, seq, ts: seq, type: 'turn/end', payload: { turn: seq, ...(error ? { error: { message: error } } : {}) } })
@@ -43,4 +43,10 @@ it('says so when the server\'s backups fail or stop, and nothing while they are 
   expect(backupCheck({ dir: '/b' }, now)).toBeUndefined()
   expect(backupCheck({ dir: '/b', newest: newest(50) }, now)).toMatchObject({ id: 'backup', ok: false, title: 'The server has made no backup for two days' })
   expect(backupCheck({ dir: '/b', newest: newest(1), failed: { at: now, error: 'pg_dump: server version mismatch' } }, now)).toMatchObject({ ok: false, detail: 'pg_dump: server version mismatch' })
+})
+
+it('knows the server\'s own secrets: keys in its environment, its master key and database password', () => {
+  expect(serverSecrets({ DEEPSEEK_API_KEY: 'sk-1234567890', GH_TOKEN: 'ghp_abcdefgh', PATH: '/usr/bin', SHORT_KEY: 'abc' })).toEqual(['sk-1234567890', 'ghp_abcdefgh'])
+  const settings: Record<string, string> = { TNEGA_MASTER_KEY: 'master-key-value', DATABASE_URL: 'postgres://virga:pa%24sword9@db/virga' }
+  expect(settingSecrets(name => settings[name])).toEqual(['master-key-value', 'pa$sword9'])
 })

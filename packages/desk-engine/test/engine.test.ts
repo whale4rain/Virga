@@ -84,7 +84,7 @@ async function desk() {
   const asked: Effect[] = []
   // The executor adapter's part: a launch puts the Work on thread `thread-<n>`.
   let threads = 0
-  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.usage]) {
+  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.usage, DESK_EFFECTS.resume]) {
     effects.handle(kind, async effect => {
       asked.push(effect)
       const { deskId, workId, assignmentId, assessmentId } = effect.payload
@@ -1313,12 +1313,14 @@ it('waits out a model that refuses for lack of credit, tells the owner once, and
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
   // The coordinator decided: nothing is shown to it again.
   expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(shown)
-  expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
+  // The Works whose turn stopped on it are told to carry on by the resume (desk-threads); none here.
+  expect((await engine.work('desk-1', workId))?.work.inputs.some(input => input.text.includes('answers again'))).toBe(false)
+  expect(ofKind(asked, DESK_EFFECTS.resume)).toHaveLength(1)
   expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text).at(-1)).toContain('answers again')
 })
 
 it('asks the model now and then while it refuses, and ends the outage when it answers with nothing else coming in', async () => {
-  const { engine, accepted, settle } = await desk()
+  const { engine, accepted, asked, settle } = await desk()
   const workId = await accepted(70, '@tnega-bot speed up the tests', 'Faster tests')
   await engine.modelOutage('desk-1', { problem: 'credit', detail: 'Insufficient Balance', since: clock })
   await settle()
@@ -1330,7 +1332,9 @@ it('asks the model now and then while it refuses, and ends the outage when it an
   await settle()
   expect(probes).toBe(2)
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
-  expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
+  // The Works whose turn stopped on it are told to carry on by the resume (desk-threads); none here.
+  expect((await engine.work('desk-1', workId))?.work.inputs.some(input => input.text.includes('answers again'))).toBe(false)
+  expect(ofKind(asked, DESK_EFFECTS.resume)).toHaveLength(1)
 })
 
 it('refuses a Work\'s reply that describes the server, so it says it again, and posts nothing', async () => {
@@ -1438,7 +1442,7 @@ it('adds up what Works and the coordinator use by day, and holds new Work once t
   // Over the cap: an accepted Work waits, and the owner hears it once.
   const held = await accepted(801, '@tnega-bot second', 'Second')
   await accepted(802, '@tnega-bot third', 'Third')
-  expect((await engine.work('desk-1', held))?.assignment?.status).toBe('waiting')
+  expect((await engine.work('desk-1', held))?.assignment).toMatchObject({ status: 'waiting', waitingFor: 'cap' })
   expect(ofKind(asked, DESK_EFFECTS.notify).filter(effect => String(effect.payload.text).includes('this month\'s'))).toHaveLength(1)
   // A higher cap lets it start.
   await engine.savePolicy('desk-1', policy(5_000_000), { by: 'acct-alice' })
@@ -1484,4 +1488,40 @@ it('keeps a result\'s handoff: what changed, what was checked, what is left', as
   expect(report?.verified?.[0]).toBe('pnpm test: 48 passed')
   expect(report?.verified?.[1]).toHaveLength(240)
   expect(report).not.toHaveProperty('risks')
+})
+
+it('never posts a secret: a Work\'s reply carrying one is refused, any other is held, and the owner hears it', async () => {
+  const { engine, source, hook, accepted, asked, settle, github } = await desk()
+  const workId = await accepted(940, '@tnega-bot set up the webhook', 'Webhook')
+  const before = github.comments.length
+  await expect(engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'done', reply: `Use the secret ${source.hookSecret ?? ''} in the settings.` })).rejects.toThrow(/carries one of this Desk's saved keys/)
+  await expect(engine.ack('desk-1', 'thread-1', 'Token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123')).rejects.toThrow(/carries a GitHub token/)
+  expect((await engine.work('desk-1', workId))?.work.ended).toBeUndefined()
+  // The coordinator's own ack goes through the same last check, and is held rather than refused.
+  await hook({ repo: REPO, number: 941, login: 'alice', body: '@tnega-bot again' })
+  await settle()
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Again', scope: 'Again.', ack: 'Using xoxb-1234567890-abcdef now' }])
+  expect(routed?.ok).toBe(true)
+  await settle()
+  expect(github.comments).toHaveLength(before)
+  const notices = ofKind(asked, DESK_EFFECTS.notify).map(effect => String(effect.payload.text)).filter(text => text.includes('was not posted'))
+  expect(notices).toHaveLength(3)
+  expect(notices.join(' ')).not.toContain(source.hookSecret ?? 'never')
+})
+
+it('frees the slot of a Work that only waits on its own pull request, and says why a Work waits', async () => {
+  const { engine, source, accepted, settle } = await desk()
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { slots: 1 } }, { by: 'acct-alice' })
+  await accepted(950, '@tnega-bot one', 'One')
+  // One slot, and the one kept for people's asks: the third waits for a slot.
+  await accepted(951, '@tnega-bot two', 'Two')
+  const third = await accepted(952, '@tnega-bot three', 'Three')
+  expect((await engine.work('desk-1', third))?.assignment).toMatchObject({ status: 'waiting', waitingFor: 'slot' })
+  // The first opens its pull request and says it is ready: it waits on the review, and its slot frees.
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'opened', pr: '#953' })
+  await settle()
+  const after = await engine.work('desk-1', third)
+  expect(after?.assignment?.status).toBe('running')
+  expect(after?.assignment?.waitingFor).toBeUndefined()
 })

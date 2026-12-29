@@ -396,7 +396,9 @@ export function assignment(value: unknown): Assignment {
   const endedAt = optNum(o, 'endedAt')
   const endReason = optStr(o, 'endReason')
   const replaces = optStr(o, 'replaces')
+  const waitingFor = o.waitingFor === 'slot' || o.waitingFor === 'cap' ? o.waitingFor : undefined
   return {
+    ...(waitingFor ? { waitingFor } : {}),
     id: str(o, 'id'), deskId: str(o, 'deskId'), workId: str(o, 'workId'),
     ...(threadId !== undefined ? { threadId } : {}), status: oneOf(o, 'status', ASSIGNMENT_STATUS), createdAt: num(o, 'createdAt'),
     ...(startedAt !== undefined ? { startedAt } : {}), ...(endedAt !== undefined ? { endedAt } : {}),

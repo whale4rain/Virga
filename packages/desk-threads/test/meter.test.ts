@@ -270,17 +270,22 @@ it('keeps a run that reported, or still runs, as it is', () => {
   expect(stalledRun([...events, ...progressOnly], START, START + 5_000, START + 600_000)).toEqual({ at: START + 42_000 })
 })
 
-it('asks the coordinator to answer the person after an outage, only when its last turn failed', async () => {
-  const { effects, events, sent } = await setup()
+it('asks the coordinator and the Works to go on after an outage, only those whose last turn failed', async () => {
+  const { ctx, desk, effects, events, sent } = await setup()
+  const { workId } = await running(ctx)
+  const told = async () => (await desk.work('desk-1', workId))?.work.inputs.filter(input => input.text.includes('answers again')).length
   events.push(...turn(START, START + 1_000))
   await effects.enqueue({ kind: DESK_EFFECTS.resume, key: 'desk-1:resume:1', payload: { deskId: 'desk-1' } })
   await effects.tick()
   expect(sent).toEqual([])
+  // Its turn went through: a finished or waiting Work is not told to do its work again.
+  expect(await told()).toBe(0)
   events.push({ id: `e${seq}`, seq: seq++, ts: START + 2_000, type: 'turn/start', payload: { turn: seq } })
   events.push({ id: `e${seq}`, seq: seq++, ts: START + 3_000, type: 'turn/end', payload: { turn: seq, error: { message: 'LLM request failed with status 402' } } })
   await effects.enqueue({ kind: DESK_EFFECTS.resume, key: 'desk-1:resume:2', payload: { deskId: 'desk-1' } })
   await effects.tick()
   expect(sent).toEqual([expect.objectContaining({ sender: { kind: 'agent', id: 'desk' }, recipients: [{ kind: 'agent', id: 'coord' }], kind: 'signal', text: expect.stringContaining('answer it now') })])
+  expect(await told()).toBe(1)
 })
 
 it('reads what the coordinator used every few minutes into the Desk\'s usage, and a Work\'s last reading after it ended', async () => {
