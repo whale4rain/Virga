@@ -1329,3 +1329,29 @@ it('refuses a Work\'s reply that describes the server, so it says it again, and 
   await settle()
   expect(github.comments.length).toBeGreaterThan(before)
 })
+
+it('hears a refused coordinator turn with nothing else going on, and does not start again on the same turn once the model answers', async () => {
+  const { engine, asked, settle } = await desk()
+  coordinatorFailure = 'LLM request failed with status 402: Insufficient Balance'
+  clock += 20_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
+  expect(ofKind(asked, DESK_EFFECTS.notify)).toHaveLength(1)
+  probeAnswer = undefined
+  clock += 2 * 60_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  clock += 20_000
+  await settle()
+  // The coordinator's failed turn is still its last: the same refusal does not start a second outage.
+  expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  coordinatorFailure = undefined
+  clock += 20_000
+  await settle()
+  // Refused again on a new turn: a new outage, and the check agrees.
+  coordinatorFailure = 'LLM request failed with status 402: Insufficient Balance'
+  probeAnswer = 'Insufficient Balance'
+  clock += 20_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
+})
