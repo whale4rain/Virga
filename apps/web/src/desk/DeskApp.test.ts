@@ -420,3 +420,22 @@ it('opens a finished Work on its result: how it ended, its last word, and what i
   expect(screen.getByText('Found the two tests.')).toBeTruthy()
   expect(screen.getByPlaceholderText('Ask for more, and it picks this up again')).toBeTruthy()
 })
+
+it('searches older work by itself, and finds a Work by who asked', async () => {
+  const { ask, ...rest } = asking.work
+  expect(ask).toBeTruthy()
+  const done = (id: string, title: string, at: number, who = 'alice'): DeskWorkView => ({
+    ...asking, stage: 'ended', group: 'done',
+    work: { ...rest, id, title, createdAt: at, ended: { at, by: 'thread', outcome: 'completed' }, mandate: { ...rest.mandate, askedBy: { sourceId: 'src-1', actor: { id: who, name: who === 'dana' ? 'Dana' : who, bot: false } } } },
+  })
+  const latest = Array.from({ length: 100 }, (_, index) => done(`w-${index}`, `Bump package ${index}`, Date.now() - index * 60_000))
+  const old = done('w-old', 'Rotate the staging password', Date.now() - 90 * 86_400_000, 'dana')
+  const works = vi.spyOn(api, 'deskWorks').mockImplementation(async (_signal, options) => ({ works: options?.ended ? [...latest, old] : latest }))
+  show({ page: 'work' })
+  fireEvent.change(await screen.findByRole('searchbox', { name: 'Find a work' }), { target: { value: 'dana' } })
+  const panel = within(screen.getByRole('complementary', { name: 'Work' }))
+  expect(await panel.findByText('Rotate the staging password')).toBeTruthy()
+  expect(panel.getByText('Asked by Dana')).toBeTruthy()
+  expect(panel.getByRole('status').textContent).toBe('1 work')
+  expect(works).toHaveBeenCalledWith(undefined, { ended: 1000 })
+})

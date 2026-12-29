@@ -105,6 +105,17 @@ composer. More than two things (on a phone, more than one) start folded to one l
 them; **Show** opens it. Notices in the log fold away once their Work has moved on; only the
 latest per Work stays, and notices in a row become one line ("2 Works need you: …").
 
+## Finding a Work
+
+You rarely remember a Work's exact title. Find a work (and Ctrl K) matches any word you remember:
+the title, who asked ("dana"), where ("#212", the repo), its scope and what it reported. Every
+word must appear somewhere; title matches come first. While you search, the list is one list,
+best first, with finished Works among the rest, and a row whose title does not show why it
+matched says where instead ("Asked by Dana", "pull request #212", or a few words of a report).
+The server sends only the latest 100 finished Works; a search reads the older ones by itself
+and says so ("Looking in older work too…"). The status line counts what it found, or says what
+to try when it found nothing.
+
 ## A finished Work
 
 A Work that ended opens on its **Result**, not its history: how it ended and when, how long after

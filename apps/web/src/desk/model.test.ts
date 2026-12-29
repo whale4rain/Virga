@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { DeskReply, DeskReport, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
-import { age, budgetLine, originLine, deskHash, deskRouteFromHash, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
+import { age, budgetLine, originLine, deskHash, deskRouteFromHash, findWorks, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
 import { settleNotices } from './Timeline'
 import { activityOf } from './WorkView'
 
@@ -137,4 +137,18 @@ it('folds notices about Works that moved on, and joins the rest in a row', () =>
   const notice = (id: string, workId: string, at: number): { kind: 'notice'; id: string; text: string; at: number; workId: string } => ({ kind: 'notice', id, text: 'A Work is stuck.', at, workId })
   const settled = settleNotices([notice('n1', 'a', 1), notice('n2', 'b', 2), notice('n3', 'a', 3), notice('n4', 'c', 4)], byId)
   expect(settled.map(entry => [entry.item.id, ...entry.also.map(item => item.id)])).toEqual([['n3', 'n4']])
+})
+
+it('finds a Work by who asked, where, or a word of what it did, and says where', () => {
+  const ended = view('ended', { title: 'Fix the install link', reports: [{ kind: 'ready', text: 'Pull request #212 fixes the link in both places and adds a check that fails when a docs link returns 404.', at: 3 }] }, 2)
+  const other = view('tnega.working', { title: 'Install the new runner' }, 4)
+  expect(findWorks([ended, other], 'alice')[0]?.where).toBe('Asked by alice')
+  expect(findWorks([ended], '#212')[0]?.where).toBe('issue #212')
+  const byReport = findWorks([ended, other], '404')
+  expect(byReport.map(match => match.view.work.title)).toEqual(['Fix the install link'])
+  expect(byReport[0]?.where).toContain('returns 404')
+  // A title match ranks above a match elsewhere; every word must appear somewhere.
+  expect(findWorks([ended, other], 'install').map(match => match.view.work.title)).toEqual(['Fix the install link', 'Install the new runner'])
+  expect(findWorks([ended, other], 'install runner').map(match => match.view.work.title)).toEqual(['Install the new runner'])
+  expect(findWorks([ended, other], 'install nowhere')).toEqual([])
 })

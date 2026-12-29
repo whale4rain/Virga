@@ -373,3 +373,63 @@ export function shortened(text: string, max = 280): { text: string; rest: boolea
   const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '))
   return { text: end > max / 3 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : max)}…`, rest: true }
 }
+
+/** What a search found in one Work: how well it matched, and where, when not in its title. */
+export interface WorkMatch {
+  view: DeskWorkView
+  score: number
+  /** Where the words were, when the title alone does not show why it matched: "Asked by Dana", "pull request #212", or a few words of a report. */
+  where?: string
+}
+
+/** The words of a search, lowercased; `#212` also finds `212`. */
+export function searchWords(query: string): string[] {
+  return query.toLowerCase().split(/\s+/).map(word => word.replace(/^#(?=\d)/, '')).filter(Boolean)
+}
+
+/** A few words of `text` around `word`, so a match in a long report can be shown in a row. */
+function around(text: string, word: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  const at = flat.toLowerCase().indexOf(word)
+  if (at < 0) return shortened(flat).text
+  const start = Math.max(0, flat.lastIndexOf(' ', Math.max(0, at - 30)) + 1)
+  const end = flat.indexOf(' ', Math.min(flat.length, at + word.length + 50))
+  return `${start > 0 ? '…' : ''}${flat.slice(start, end < 0 ? flat.length : end)}${end < 0 ? '' : '…'}`
+}
+
+/**
+ * Finds a Work by any word you remember of it (desk.md, "Finding a Work"): its
+ * title, who asked, where (an issue or pull request number, a repo), its scope,
+ * and what it reported. Every word must appear somewhere; title matches rank first.
+ */
+export function matchWork(view: DeskWorkView, words: readonly string[]): WorkMatch | undefined {
+  if (words.length === 0) return { view, score: 0 }
+  const work = view.work
+  const actor = work.mandate.askedBy.actor
+  const places = (view.topics ?? []).map(topic => ({ label: topicLabel(topic), text: `${topicLabel(topic)} ${topic.title ?? ''} ${topic.externalKey}`.toLowerCase() }))
+  const reports = work.reports ?? (work.latestReport ? [work.latestReport] : [])
+  const title = work.title.toLowerCase()
+  let score = 0
+  let where: string | undefined
+  for (const word of words) {
+    if (title.includes(word)) { score += 3; continue }
+    if (`${actor.name ?? ''} ${actor.id}`.toLowerCase().includes(word)) { score += 2; where ??= `Asked by ${actor.name ?? actor.id}`; continue }
+    const place = places.find(entry => entry.text.includes(word))
+    if (place) { score += 2; where ??= place.label; continue }
+    if (stageLabel(view).toLowerCase().includes(word)) { score += 1; continue }
+    if (work.mandate.scope.toLowerCase().includes(word)) { score += 1; where ??= around(work.mandate.scope, word); continue }
+    const report = [...reports].reverse().find(entry => entry.text.toLowerCase().includes(word))
+    if (report) { score += 1; where ??= around(report.text, word); continue }
+    return undefined
+  }
+  return where === undefined ? { view, score } : { view, score, where }
+}
+
+/** Every Work that matches, best first; ties keep their order. */
+export function findWorks(views: readonly DeskWorkView[], query: string): WorkMatch[] {
+  const words = searchWords(query)
+  return views.flatMap(view => { const match = matchWork(view, words); return match ? [match] : [] })
+    .map((match, index) => ({ match, index }))
+    .sort((a, b) => b.match.score - a.match.score || a.index - b.index)
+    .map(entry => entry.match)
+}

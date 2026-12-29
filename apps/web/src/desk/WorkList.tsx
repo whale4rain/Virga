@@ -1,15 +1,16 @@
 import { isNew, useSeen } from '../lib/seen'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import type { DeskWorkView } from '@virga/client/desk'
 import { deskDock, deskWorkTouched } from '@virga/client/desk'
 import { Signal } from '../ui/Signal'
-import { deskHash, GROUP_TITLE, rowLine, shortTime, signalOf, stageLabel } from './model'
+import { deskHash, findWorks, GROUP_TITLE, rowLine, searchWords, shortTime, signalOf, stageLabel } from './model'
 
 /** One Work as a row: its signal, its title (bold on your turn), one grey line, and a time when it has no bead. */
-export function WorkRow({ view, now, current, fresh = false, doing }: { view: DeskWorkView; now: number; current?: boolean; fresh?: boolean; doing?: string | undefined }) {
+export function WorkRow({ view, now, current, fresh = false, doing, where }: { view: DeskWorkView; now: number; current?: boolean; fresh?: boolean; doing?: string | undefined; where?: string | undefined }) {
   const kind = signalOf(view)
-  const line = view.stage === 'tnega.working' && doing ? doing : rowLine(view)
+  // A search row says where it found the words, when the title does not show it.
+  const line = where ?? (view.stage === 'tnega.working' && doing ? doing : rowLine(view))
   return (
     <a className={`d-work-row${kind === 'you' ? ' yours' : ''}${fresh ? ' fresh' : ''}`} href={deskHash({ page: 'work', workId: view.work.id })} aria-current={current ? 'page' : undefined}>
       <span className="d-work-row-text">
@@ -39,11 +40,9 @@ export function WorkList({ deskId, works, now, currentId, running }: { deskId: s
   const [older, setOlder] = useState<{ works: DeskWorkView[]; error?: string; busy: boolean } | undefined>()
   // The server sends the latest 100 ended Works; older ones are read when asked for.
   const all = older ? [...works, ...older.works.filter(view => view.group === 'done' && !works.some(other => other.work.id === view.work.id))] : works
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const found = words.length ? all.filter(view => words.every(word => `${view.work.title} ${stageLabel(view)}`.toLowerCase().includes(word))) : all
-  const groups = deskDock(found, { doneLimit: older ? OLDER_DONE : SERVER_DONE })
-  // A search shows finished Works too, unfolded: that is usually what it is for.
-  const openDone = showDone || words.length > 0
+  const words = searchWords(query)
+  const groups = deskDock(all, { doneLimit: older ? OLDER_DONE : SERVER_DONE })
+  const openDone = showDone
   const doneCount = works.filter(view => view.work.ended).length
   const loadOlder = () => {
     setOlder({ works: [], busy: true })
@@ -52,11 +51,13 @@ export function WorkList({ deskId, works, now, currentId, running }: { deskId: s
       caught => setOlder({ works: [], busy: false, error: caught instanceof Error ? caught.message : String(caught) }),
     )
   }
-  // The server sent only the latest ended Works: a search says so and can read the older ones too.
+  // The server sent only the latest ended Works: a search looks in the older ones too, by itself.
   const canOlder = doneCount >= SERVER_DONE && !older?.works.length
+  const searching = words.length > 0
+  useEffect(() => { if (searching && canOlder && !older) loadOlder() })
   const olderButton = canOlder && (
     <div className="d-actions d-more">
-      <button type="button" className="d-btn quiet small" disabled={older?.busy} onClick={loadOlder}>{words.length ? 'Look in older work too' : 'Show older'}</button>
+      <button type="button" className="d-btn quiet small" disabled={older?.busy} onClick={loadOlder}>{older?.error ? 'Try again' : 'Show older'}</button>
       {older?.error && <span className="d-meta" role="alert">{older.error}</span>}
     </div>
   )
@@ -68,8 +69,24 @@ export function WorkList({ deskId, works, now, currentId, running }: { deskId: s
         onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery('') } }} />
     </div>
   )
-  if (groups.length === 0 && words.length > 0) {
-    return <div className="d-work-list">{finder}<p className="d-meta d-find-none" role="status">No work called that{canOlder ? ' in the latest work' : ''}.</p>{olderButton}</div>
+  // A search is one list, best match first, finished Works among the rest: that is usually what it is for.
+  if (searching) {
+    const found = findWorks(all, query)
+    const status = older?.busy ? 'Looking in older work too…'
+      : found.length === 0 ? 'No work matches that. Try a name, an issue number or a word from what it did.'
+      : found.length === 1 ? '1 work' : `${found.length} works`
+    return (
+      <div className="d-work-list">
+        {finder}
+        <p className="d-meta d-find-none" role="status">{status}</p>
+        {older?.error && <div className="d-actions d-more"><span className="d-meta" role="alert">Older work could not be read: {older.error}</span><button type="button" className="d-btn quiet small" onClick={loadOlder}>Try again</button></div>}
+        {found.length > 0 && (
+          <section className="d-work-group" aria-label="Found">
+            {found.map(match => <WorkRow key={match.view.work.id} view={match.view} now={now} current={match.view.work.id === currentId} fresh={match.view.work.id !== currentId && isNew(seen, match.view)} where={match.where} doing={match.view.assignment?.threadId ? running?.[match.view.assignment.threadId] : undefined} />)}
+          </section>
+        )}
+      </div>
+    )
   }
   if (groups.length === 0) {
     return (

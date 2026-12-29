@@ -3,7 +3,7 @@ import type { DeskWorkView } from '@virga/client/desk'
 import { deskDock } from '@virga/client/desk'
 import { Signal } from '../ui/Signal'
 import type { DeskRoute } from './model'
-import { signalOf, stageLabel } from './model'
+import { findWorks, searchWords, signalOf, stageLabel } from './model'
 
 const JUMP_EVENT = 'virga-jump'
 
@@ -44,18 +44,14 @@ const PAGES: readonly JumpTarget[] = [
  * Every word of the query must appear in the title or its hint.
  */
 export function jumpTargets(works: readonly DeskWorkView[], query: string): JumpTarget[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const all: JumpTarget[] = [
-    ...deskDock(works, { doneLimit: 20 }).flatMap(group => group.works.map((view): JumpTarget => ({
-      id: view.work.id, title: view.work.title, hint: stageLabel(view), route: { page: 'work', workId: view.work.id }, view,
-    }))),
-    ...PAGES,
-  ]
-  if (words.length === 0) return all.slice(0, 12)
-  return all.filter(target => {
-    const text = `${target.title} ${target.hint}`.toLowerCase()
-    return words.every(word => text.includes(word))
-  }).slice(0, 12)
+  const words = searchWords(query)
+  const docked = deskDock(works, { doneLimit: 20 }).flatMap(group => group.works)
+  const target = (view: DeskWorkView, where?: string): JumpTarget => ({ id: view.work.id, title: view.work.title, hint: where ?? stageLabel(view), route: { page: 'work', workId: view.work.id }, view })
+  if (words.length === 0) return [...docked.map(view => target(view)), ...PAGES].slice(0, 12)
+  // A search finds any Work you remember a word of, not only the latest done (desk.md, "Finding a Work").
+  const pages = PAGES.filter(page => words.every(word => `${page.title} ${page.hint}`.toLowerCase().includes(word)))
+  const ordered = deskDock(works, { doneLimit: works.length }).flatMap(group => group.works)
+  return [...findWorks(ordered, query).map(match => target(match.view, match.where)), ...pages].slice(0, 12)
 }
 
 /**
