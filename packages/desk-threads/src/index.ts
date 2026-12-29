@@ -93,6 +93,9 @@ export function usedSince(events: readonly SessionEvent[], since: number, now: n
 /** Desk tools that settle a later message without a new report: handing it back, or calling it unrelated. */
 const DESK_ENDINGS: ReadonlySet<string> = new Set(['signal_hand_back', 'topic_unrelated'])
 
+/** How the Desk's one automatic retry of a run that stopped on an error begins. */
+const RUN_AGAIN = 'Your last turn stopped on an error'
+
 /**
  * Whether a thread's last turn ended, at least {@link DESK_METER_MS} ago and
  * with nothing running since, without the Work reporting during it (`reportedAt`,
@@ -250,6 +253,11 @@ class DeskThreads {
     // failure: the Work waits, its asker hears nothing, and the Desk's notice resumes it.
     const problem = modelProblem(stalled?.error)
     if (stalled?.error && problem) return await desk.modelOutage(deskId, { problem, detail: stalled.error, since: stalled.at ?? this.now() })
+    // A passing error (a dropped connection, a provider hiccup) gets one more go on the same thread
+    // before anyone is told: most such runs then finish on their own.
+    if (stalled?.error && !view.work.inputs.some(input => input.kind === 'notice' && input.at >= since && input.text.startsWith(RUN_AGAIN))) {
+      return await desk.nudge(deskId, workId, `${RUN_AGAIN} (${stalled.error}). Carry on where you stopped; if the same error comes back, report it with work_report.`)
+    }
     if (stalled) {
       await desk.report(deskId, assignment.threadId, stalled.error
         ? { kind: 'failed', text: `Its run stopped on an error: ${stalled.error}`, question: 'Run it again, or stop it?' }

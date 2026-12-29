@@ -964,6 +964,12 @@ export abstract class DeskService extends Service {
   /** Runs a Work again on its Mandate: a new Assignment, whatever its state (a person's command). */
   abstract retry(deskId: string, workId: string, by: string): Promise<WorkView>
   /**
+   * The Desk itself tells a running Work's thread something (a notice), such
+   * as to carry on after its turn stopped on a passing error. Does nothing for
+   * a Work that is not running.
+   */
+  abstract nudge(deskId: string, workId: string, text: string): Promise<void>
+  /**
    * Tells a Work something, as an Input to its thread. From the person, an
    * ended Work (not a stopped one) resumes; from the coordinator, the Work must be open.
    */

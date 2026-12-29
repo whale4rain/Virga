@@ -1332,6 +1332,15 @@ class DeskEngine extends DeskService {
     return view
   }
 
+  async nudge(deskId: string, workId: string, text: string): Promise<void> {
+    await this.store.atomic(deskId, async tx => {
+      const work = await tx.work(workId)
+      if (!work || work.ended || (await tx.assignmentsOf(work.id)).at(-1)?.status !== 'running') return
+      await this.addInput(tx, work, { kind: 'notice', text })
+    })
+    this.kick()
+  }
+
   async note(deskId: string, workId: string, input: { from: NoteFrom; by: string; text: string }): Promise<WorkView> {
     const text = input.text.trim()
     if (!text) throw new DeskError('a note needs text', 'DESK_INVALID')
