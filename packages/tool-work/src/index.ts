@@ -180,10 +180,10 @@ export function workTools(deskOf: () => DeskService) {
           if (!text) throw new ToolInputError('text must not be empty')
           const question = optionalText(value, 'question')
           const answers = optionList(value.options)
-          const handoff = Object.fromEntries((['changes', 'verified', 'risks'] as const).flatMap(key => {
-            const lines = lineList(value[key], key)
-            return lines ? [[key, lines]] : []
-          }))
+          const changes = lineList(value.changes, 'changes')
+          const verified = lineList(value.verified, 'verified')
+          const risks = lineList(value.risks, 'risks')
+          const handoff = { ...(changes ? { changes } : {}), ...(verified ? { verified } : {}), ...(risks ? { risks } : {}) }
           const reply = optionalText(value, 'reply')
           const pr = optionalText(value, 'pr')
           // A result that names a pull request the Work never opened or followed would send the
