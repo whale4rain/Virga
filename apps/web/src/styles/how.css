@@ -132,10 +132,9 @@ select.d-field {
 .d-usage-capped { color: var(--d-attention); font-size: var(--d-text-sm); line-height: 1.5; }
 .d-usage-card .d-actions { margin-top: 10px; align-items: center; }
 .d-usage-bars { display: flex; align-items: flex-end; gap: 2px; height: 96px; padding: 0; margin: 0; list-style: none; }
-.d-usage-bars li { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 4px; border-radius: 4px; outline-offset: 2px; }
-.d-usage-bars li:focus-visible { outline: 2px solid var(--d-focus); }
+.d-usage-bars li { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 4px; }
 .d-usage-bar { display: block; background: var(--d-border-strong); border-radius: 4px 4px 0 0; transition: background var(--d-fast) var(--d-ease); }
-.d-usage-bars li:hover .d-usage-bar, .d-usage-bars li:focus-visible .d-usage-bar { background: var(--d-text-3); }
+.d-usage-bars li:hover .d-usage-bar { background: var(--d-text-3); }
 .d-usage-day { font-size: var(--d-text-xs); color: var(--d-text-3); text-align: center; font-variant-numeric: tabular-nums; }
 .d-usage-bars li:not(:nth-child(5n + 1)) .d-usage-day { visibility: hidden; }
 .d-usage-table { width: 100%; border-collapse: collapse; font-size: var(--d-text-sm); font-variant-numeric: tabular-nums; }

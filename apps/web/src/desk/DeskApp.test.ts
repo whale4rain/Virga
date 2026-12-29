@@ -467,3 +467,32 @@ it('shows what the Desk used this month against its cap, and keeps the cap when 
   await waitFor(() => expect(save).toHaveBeenCalled())
   expect(save.mock.calls[0]?.[0].limits).toEqual({ monthlyTokens: 3_000_000, tokenPrice: { perMillion: 2, currency: 'USD' } })
 })
+
+it('says a cap below 0.1 million or a short currency before Save, and keeps Usage from members', async () => {
+  vi.spyOn(api, 'desk').mockResolvedValue({ ...snapshot, policy: { ...snapshot.policy, body: { ...snapshot.policy.body, limits: { tokenPrice: { perMillion: 2, currency: 'USD' } } } } })
+  show({ page: 'rules' })
+  const cap = await screen.findByRole('spinbutton', { name: /Monthly token cap, in millions/ })
+  fireEvent.change(cap, { target: { value: '0.05' } })
+  expect(screen.getAllByText(/from 0\.1 to 100,000 million/).length).toBeGreaterThan(0)
+  expect(screen.getByRole('button', { name: /^Save/ }).hasAttribute('disabled')).toBe(true)
+  fireEvent.change(cap, { target: { value: '1' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Currency' }), { target: { value: 'eu' } })
+  expect(screen.getAllByText(/three-letter code/).length).toBeGreaterThan(0)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Currency' }), { target: { value: 'eur' } })
+  expect(screen.getByRole('button', { name: /^Save/ }).hasAttribute('disabled')).toBe(false)
+
+  cleanup()
+  const usage = vi.spyOn(api, 'deskUsage')
+  vi.spyOn(api, 'desk').mockResolvedValue({ ...snapshot, role: 'member', you: 'acct-olga' })
+  show({ page: 'usage' })
+  expect(await screen.findByText(/owner's to see/)).toBeTruthy()
+  expect(usage).not.toHaveBeenCalled()
+})
+
+it('draws a bar for every day of the month, the days with no use too', async () => {
+  const { everyDay } = await import('./DeskUsage')
+  const days = everyDay('2026-02', [{ day: '2026-02-03', works: { tokens: 5, minutes: 1 }, coordinator: { tokens: 0, minutes: 0 } }])
+  expect(days).toHaveLength(28)
+  expect(days[2]?.works.tokens).toBe(5)
+  expect(everyDay('2026-12', [], '2026-12-29')).toHaveLength(29)
+})

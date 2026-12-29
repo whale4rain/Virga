@@ -107,6 +107,16 @@ function whole(value: string): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
+/** Why the month's cap or the price would be refused on Save (policy's limits check), or nothing. */
+export function limitsProblem(limits: DeskLimits): string | undefined {
+  const cap = limits.monthlyTokens
+  if (cap !== undefined && (cap < 100_000 || cap > 100_000_000_000)) return 'The monthly cap is from 0.1 to 100,000 million tokens; leave it empty for no cap.'
+  const price = limits.tokenPrice
+  if (price && (price.perMillion < 0 || price.perMillion > 10_000)) return 'The price per million tokens is from 0 to 10,000; leave it empty for no price.'
+  if (price && !/^[A-Z]{3}$/u.test(price.currency)) return 'The currency is a three-letter code, like USD or EUR.'
+  return undefined
+}
+
 /** One line for a replay's count of changes. */
 export function replaySummary(replay: DeskPolicyReplay): string {
   const parts = [
@@ -140,6 +150,7 @@ export function DeskRules({ data }: { data: DeskData }) {
   const sourceIds = sources.map(source => source.id)
   const body = bodyOf(draft, sourceIds)
   const changes = changeCount(bodyOf(draftOf(base.body), sourceIds), body)
+  const problem = limitsProblem(draft.limits)
 
   // A newer version saved elsewhere replaces an untouched form.
   if (policy.version !== base.version && changes === 0) {
@@ -292,6 +303,7 @@ export function DeskRules({ data }: { data: DeskData }) {
             <label className="d-label"><span>Price per million tokens</span><input className="d-field" type="number" min={0} max={10000} step={0.01} placeholder="No price" value={draft.limits.tokenPrice?.perMillion ?? ''} onChange={event => setPrice(event.target.value, draft.limits.tokenPrice?.currency ?? 'USD')} /></label>
             <label className="d-label"><span>Currency</span><input className="d-field" type="text" maxLength={3} pattern="[A-Za-z]{3}" placeholder="USD" disabled={draft.limits.tokenPrice === undefined} value={draft.limits.tokenPrice?.currency ?? ''} onChange={event => setPrice(String(draft.limits.tokenPrice?.perMillion ?? ''), event.target.value)} /></label>
           </div>
+          {problem && <p className="d-card-note" role="status">{problem}</p>}
           <p className="d-card-note">The month&apos;s cap counts the Works and Virga&apos;s own conversation together. Past it, new Work waits until next month or a higher cap; Work already running finishes. See what it used in Usage.</p>
           <p className="d-card-note">Work you ask for may use one more slot than this. Past the day's count, a rule's work is only a forecast. A Work that goes past its budget stops and asks you.</p>
         </div>
@@ -317,12 +329,14 @@ export function DeskRules({ data }: { data: DeskData }) {
 
       {changes > 0 && (
         <div className="d-savebar" role="region" aria-label="Unsaved changes">
-          <span className="grow">{owner
+          <span className="grow">{problem
+            ? problem
+            : owner
             ? `${changes === 1 ? '1 change' : `${changes} changes`}. Saving makes version ${base.version + 1}; work already running is told what changed for it.`
             : 'Only the Desk\'s owner can save rules. You can check what a change would do.'}</span>
           <button type="button" className="d-btn quiet" onClick={discard} disabled={busy}>Discard</button>
-          <button type="button" className="d-btn" onClick={() => void check()} disabled={busy}>Check against recent messages</button>
-          {owner && <button type="button" className="d-btn primary" onClick={() => void save()} disabled={busy}>Save as version {base.version + 1}</button>}
+          <button type="button" className="d-btn" onClick={() => void check()} disabled={busy || problem !== undefined}>Check against recent messages</button>
+          {owner && <button type="button" className="d-btn primary" onClick={() => void save()} disabled={busy || problem !== undefined}>Save as version {base.version + 1}</button>}
         </div>
       )}
     </div>

@@ -33,6 +33,18 @@ export function costWords(cost: { amount: number; currency: string }): string {
   }
 }
 
+/** Every day of `month` up to its last (or `through`, for the month under way), with no use as zero. */
+export function everyDay(month: string, days: Usage['days'], through?: string): Usage['days'] {
+  const [year = '1970', number = '01'] = month.split('-')
+  const last = new Date(Date.UTC(Number(year), Number(number), 0)).getUTCDate()
+  const upTo = through?.startsWith(month) ? Math.min(last, Number(through.slice(8, 10))) : last
+  const byDay = new Map(days.map(day => [day.day, day]))
+  return Array.from({ length: upTo }, (_, index) => {
+    const day = `${month}-${String(index + 1).padStart(2, '0')}`
+    return byDay.get(day) ?? { day, works: { tokens: 0, minutes: 0 }, coordinator: { tokens: 0, minutes: 0 } }
+  })
+}
+
 function hoursWords(minutes: number): string {
   const whole = Math.round(minutes)
   if (whole < 60) return whole === 1 ? '1 minute' : `${whole} minutes`
@@ -46,7 +58,15 @@ function hoursWords(minutes: number): string {
  * The owner's page; the cap and the price are set in Rules.
  */
 export function DeskUsage({ data, usageAt }: { data: DeskData; usageAt: number }) {
-  const thisMonth = new Date(data.now).toISOString().slice(0, 7)
+  if (data.snapshot.role === 'member') {
+    return <div className="d-page d-usage"><p className="d-meta">What the Desk used is its owner&apos;s to see.</p></div>
+  }
+  return <OwnerUsage data={data} usageAt={usageAt} />
+}
+
+function OwnerUsage({ data, usageAt }: { data: DeskData; usageAt: number }) {
+  const today = new Date(data.now).toISOString().slice(0, 10)
+  const thisMonth = today.slice(0, 7)
   const [month, setMonth] = useState(thisMonth)
   const [usage, setUsage] = useState<Usage | undefined>()
   const [error, setError] = useState<string | undefined>()
@@ -66,14 +86,16 @@ export function DeskUsage({ data, usageAt }: { data: DeskData; usageAt: number }
   const peak = shown ? Math.max(1, ...shown.days.map(day => day.works.tokens + day.coordinator.tokens)) : 1
   const used = shown?.cap ? Math.min(100, Math.round((shown.tokens / shown.cap) * 100)) : undefined
   const current = month === thisMonth
+  const bars = shown ? everyDay(month, shown.days, today) : []
+  const turn = (by: number) => { setError(undefined); setMonth(shiftMonth(month, by)) }
 
   return (
     <div className="d-page d-usage">
       <section className="d-part" aria-labelledby="d-usage-month">
         <div className="d-part-head">
           <h2 id="d-usage-month">{monthTitle(month)}</h2>
-          <button type="button" className="d-btn quiet small" aria-label={`Earlier: ${monthTitle(shiftMonth(month, -1))}`} onClick={() => setMonth(shiftMonth(month, -1))}>Earlier</button>
-          <button type="button" className="d-btn quiet small" disabled={current} aria-label={`Later: ${monthTitle(shiftMonth(month, 1))}`} onClick={() => setMonth(shiftMonth(month, 1))}>Later</button>
+          <button type="button" className="d-btn quiet small" aria-label={`Earlier: ${monthTitle(shiftMonth(month, -1))}`} onClick={() => turn(-1)}>Earlier</button>
+          <button type="button" className="d-btn quiet small" disabled={current} aria-label={`Later: ${monthTitle(shiftMonth(month, 1))}`} onClick={() => turn(1)}>Later</button>
         </div>
         {error && <div className="d-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
         {!shown && !error && <p className="d-meta" role="status">Reading usage…</p>}
@@ -128,11 +150,11 @@ export function DeskUsage({ data, usageAt }: { data: DeskData; usageAt: number }
             )
             : (
               <ol className="d-usage-bars" aria-label="Tokens by day">
-                {shown.days.map(day => {
+                {bars.map(day => {
                   const total = day.works.tokens + day.coordinator.tokens
                   const label = `${monthTitle(month).split(' ')[0]} ${Number(day.day.slice(8))}: ${tokenWords(total)} tokens`
                   return (
-                    <li key={day.day} title={label} aria-label={label} tabIndex={0}>
+                    <li key={day.day} title={label} aria-label={label}>
                       <span className="d-usage-bar" style={{ height: `${Math.max(total > 0 ? 3 : 0, (total / peak) * 100)}%` }} />
                       <span className="d-usage-day" aria-hidden>{Number(day.day.slice(8))}</span>
                     </li>
