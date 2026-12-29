@@ -55,12 +55,17 @@ const TROUBLE_WINDOW_MS = 7 * 24 * 60 * 60_000
 
 /** The coordinator's last ended turn failed: its error, else nothing. */
 export function lastTurnError(events: readonly SessionEvent[]): string | undefined {
+  return lastTurnFailure(events)?.error
+}
+
+/** The last turn's error and when that turn ended, if it failed. */
+export function lastTurnFailure(events: readonly SessionEvent[]): { error: string; at: number } | undefined {
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const event = events[i]
     if (event?.type !== 'turn/end') continue
     const error = event.payload.error
     if (!error) return undefined
-    return typeof error.message === 'string' ? error.message : 'the turn failed'
+    return { error: typeof error.message === 'string' ? error.message : 'the turn failed', at: event.ts }
   }
   return undefined
 }
@@ -86,12 +91,17 @@ export function unreachable(url: string | undefined): boolean {
 
 /** The error of the Desk coordinator's last turn, if it failed; `undefined` before any turn. */
 export async function coordinatorError(ctx: Context, deskId: string, host: (workspace: string) => Promise<DeskHost>): Promise<string | undefined> {
+  return (await coordinatorFailure(ctx, deskId, host))?.error
+}
+
+/** The coordinator's last turn, if it failed: its error and when it ended. */
+export async function coordinatorFailure(ctx: Context, deskId: string, host: (workspace: string) => Promise<DeskHost>): Promise<{ error: string; at: number } | undefined> {
   const record = await ctx.get('desk').desk(deskId)
   if (!record) return undefined
   try {
     const project = await host(record.workspace)
     const found = (await project.list()).find(item => item.id === deskId)
-    return found ? lastTurnError((await project.thread(deskId, found.coordinatorId)).events) : undefined
+    return found ? lastTurnFailure((await project.thread(deskId, found.coordinatorId)).events) : undefined
   } catch {
     // No turn yet, or the session is unreadable: nothing to say about the model.
     return undefined

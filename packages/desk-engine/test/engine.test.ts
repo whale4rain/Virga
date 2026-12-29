@@ -22,6 +22,16 @@ let coordinatorFailure: string | undefined
 /** What a probe of the model answers: `undefined` when it answers. */
 let probeAnswer: string | undefined = 'LLM request failed with status 402'
 let probes = 0
+/** The coordinator's last turn as its session would show it: a changed error is a new turn. */
+let lastFailure: string | undefined
+let failedAt = 0
+function failedTurn(): { error: string; at: number } | undefined {
+  if (coordinatorFailure !== lastFailure) {
+    lastFailure = coordinatorFailure
+    failedAt = clock
+  }
+  return coordinatorFailure === undefined ? undefined : { error: coordinatorFailure, at: failedAt }
+}
 const cleanups: Array<() => Promise<void>> = []
 
 beforeAll(async () => {
@@ -34,6 +44,7 @@ afterAll(async () => {
 beforeEach(async () => {
   clock = Date.UTC(2026, 10, 30, 9, 0)
   coordinatorFailure = undefined
+  lastFailure = undefined
   probeAnswer = 'LLM request failed with status 402'
   probes = 0
   await db.exec(TABLES.map(table => `drop table if exists ${table} cascade;`).join('\n'))
@@ -62,7 +73,7 @@ async function desk() {
     await ctx.plugin(sources),
     await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
     await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', fetch: slackFetch, now: () => clock }),
-    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, coordinatorError: async () => coordinatorFailure, probeModel: async () => { probes += 1; return probeAnswer } }),
+    await ctx.plugin(deskEngine, { passMs: 0, now: () => clock, coordinatorError: async () => failedTurn(), probeModel: async () => { probes += 1; return probeAnswer } }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
   const engine: DeskService = ctx.get('desk')
@@ -1293,9 +1304,12 @@ it('waits out a model that refuses for lack of credit, tells the owner once, and
   // The model answers: the coordinator decides, the outage ends, and the running Work is told to go on.
   coordinatorFailure = undefined
   const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  const shown = ofKind(asked, DESK_EFFECTS.candidate).length
   await engine.route('desk-1', [{ signalId, outcome: 'ignore', reason: 'a duplicate' }])
   await settle()
   expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  // The coordinator decided: nothing is shown to it again.
+  expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(shown)
   expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('answers again') })
   expect(ofKind(asked, DESK_EFFECTS.notify).map(effect => effect.payload.text).at(-1)).toContain('answers again')
 })
@@ -1365,4 +1379,24 @@ it('keeps a waiting report\'s answers as the Work\'s ask, only as a closed set o
   clock += 1_000
   await engine.report('desk-1', 'thread-1', { kind: 'waiting', text: 'Still needs it.', question: 'Which key?', options: ['Only one'] })
   expect((await engine.work('desk-1', view.work.id))?.work.ask).not.toHaveProperty('options')
+})
+
+it('shows a request the coordinator could not read again as soon as the model answers, not at its deadline', async () => {
+  const { engine, hook, asked, settle } = await desk()
+  await hook({ repo: REPO, number: 12, login: 'alice', body: '@tnega-bot add a changelog' })
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(1)
+  coordinatorFailure = 'LLM request failed with status 402: Insufficient Balance'
+  clock += 20_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
+  // Credit is added two minutes later: the first-minutes check finds it, and the request is shown again.
+  probeAnswer = undefined
+  clock += 2 * 60_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  const shown = ofKind(asked, DESK_EFFECTS.candidate)
+  expect(shown).toHaveLength(2)
+  expect(shown[1]?.payload).toMatchObject({ assessmentId: shown[0]?.payload.assessmentId, again: expect.any(String) })
+  expect(await engine.candidates('desk-1')).toHaveLength(1)
 })

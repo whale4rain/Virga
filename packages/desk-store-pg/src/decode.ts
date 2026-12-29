@@ -128,6 +128,7 @@ export function desk(value: unknown): DeskRecord {
   return {
     id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'),
     ...(contacts ? { contacts } : {}), ...(members ? { members } : {}), ...(modelOutage ? { modelOutage } : {}),
+    ...(typeof o.modelBackAt === 'number' ? { modelBackAt: o.modelBackAt } : {}),
   }
 }
 

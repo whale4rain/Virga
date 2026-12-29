@@ -51,6 +51,8 @@ export interface DeskRecord {
   members?: DeskMember[]
   /** The model refuses this Desk's turns (out of credit, key refused): Work waits until it answers again. */
   modelOutage?: ModelOutage
+  /** When the last outage ended: a coordinator turn the model refused before then belongs to it. */
+  modelBackAt?: number
 }
 
 /** Why the model refuses: `credit` (the account has no balance), `key` (the key is refused). */
@@ -75,12 +77,18 @@ export function modelProblem(error: string | undefined): ModelProblem | undefine
 }
 
 /**
- * Whether a Work's reply describes the server rather than the work: a sandbox, a path on the
- * server, a setting's name, a Node error. Such a reply is held, not posted where outsiders read.
+ * Whether a Work's reply describes this server rather than the work: its sandbox, its own
+ * settings, its state folder, or the Desk's folder on it. Only things this server produces:
+ * an error code or a path in the work itself (ENOENT, /tmp/cache) is the work's business.
  */
-export function internalsIn(text: string): string | undefined {
-  const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\blandlock\b|spawnSync|\bE(?:NOENT|ACCES|CONNREFUSED|PERM)\b|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|DATABASE_URL|\.tnega\/|(?:^|[\s`'"])\/(?:home|root|tmp|srv)\/\S+|[A-Za-z]:\\Users\\|\bat \S+ \(\S+:\d+:\d+\)/u.exec(text)
-  return found?.[0].trim()
+export function internalsIn(text: string, workspace?: string): string | undefined {
+  const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|\.tnega\/\S*/u.exec(text)
+  if (found) return found[0].trim()
+  // The Desk's folder as a path of its own, not part of a link or a longer name.
+  const folder = workspace?.replace(/[\\/]+$/u, '')
+  if (!folder || folder.split(/[\\/]/u).filter(Boolean).length < 2) return undefined
+  const escaped = folder.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+  return new RegExp(`(?:^|[\\s\`'"(])${escaped}(?=$|[\\s\`'")/\\\\:,.;])`, 'u').test(text) ? folder : undefined
 }
 
 /** One sentence for the owner, and what to do. */
@@ -815,7 +823,10 @@ export interface WebhookAnswer {
 
 /** The effects the Desk hands to `ctx.effects`. */
 export const DESK_EFFECTS = {
-  /** Put a candidate in front of the coordinator. Payload: `deskId`, `assessmentId`. */
+  /**
+   * Put a candidate in front of the coordinator. Payload: `deskId`, `assessmentId`, and `again`
+   * when it is shown a second time because the coordinator's model refused the first.
+   */
   candidate: 'desk.candidate',
   /**
    * Start a pending Assignment on a Thread. Payload: `deskId`, `workId`, `assignmentId`, and
