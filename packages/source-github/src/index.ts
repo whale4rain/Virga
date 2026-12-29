@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@virga/desk'
+import { topicSummary } from '@virga/desk'
 import { CHECKOUT_DEPTH, checkoutRepository } from './checkout.js'
 import type { OutgoingMessage, SendResult, SignalSink, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
 import { GithubPoller, type PollMemory } from './poll.js'
@@ -128,8 +129,9 @@ function topicFor(source: SourceRecord, issue: Obj | undefined, config: GithubSo
   const pull = issue?.pull_request !== undefined || str(issue, 'html_url')?.includes('/pull/') === true
   const title = str(issue, 'title')
   const url = str(issue, 'html_url')
+  const summary = topicSummary(str(issue, 'body'))
   const replyPath: ReplyPath = { sourceId: source.id, address: { repo: config.repo, number } }
-  return { externalKey: `${pull ? 'pr' : 'issue'}/${number}`, ...(title ? { title } : {}), ...(url ? { url } : {}), replyPath }
+  return { externalKey: `${pull ? 'pr' : 'issue'}/${number}`, ...(title ? { title } : {}), ...(url ? { url } : {}), ...(summary ? { summary } : {}), replyPath }
 }
 
 function actorOf(user: Obj | undefined): SignalInput['actor'] | undefined {

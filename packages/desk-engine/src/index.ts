@@ -79,6 +79,7 @@ import {
   quotedField,
   quotedLines,
   WORK_LIST_ENDED,
+  topicSummary,
 } from '@virga/desk'
 import { DEFAULT_POLICY, acceptsInferred, actingRules, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
 import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules, waitingAssignments } from './act.js'
@@ -484,6 +485,8 @@ class DeskEngine extends DeskService {
     const topic: Topic = existing ?? { id: randomUUID(), deskId: tx.deskId, sourceId, externalKey: ref.externalKey, replyPaths: [], queued: [] }
     if (ref.title) topic.title = ref.title
     if (ref.url) topic.url = ref.url
+    const summary = topicSummary(ref.summary)
+    if (summary) topic.summary = summary
     const path = ref.replyPath
     if (path && !topic.replyPaths.some(known => sameReplyPath(known, path))) topic.replyPaths.push(path)
     return topic

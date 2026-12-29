@@ -283,7 +283,19 @@ export interface TopicRef {
   externalKey: string
   title?: string
   url?: string
+  /** What the Topic is about, in the Source's own words (an issue's or pull request's body), clipped to {@link TOPIC_SUMMARY_CHARS}. Outside words: quote them. */
+  summary?: string
   replyPath?: ReplyPath
+}
+
+/** The most of a Topic's summary the Desk keeps. */
+export const TOPIC_SUMMARY_CHARS = 2_000
+
+/** A summary as the Desk keeps it: trimmed, at most {@link TOPIC_SUMMARY_CHARS}. */
+export function topicSummary(text: string | undefined): string | undefined {
+  const trimmed = text?.trim()
+  if (!trimmed) return undefined
+  return trimmed.length > TOPIC_SUMMARY_CHARS ? `${trimmed.slice(0, TOPIC_SUMMARY_CHARS)}…` : trimmed
 }
 
 /** What a Source hands to {@link DeskService.receive}. */
@@ -341,6 +353,8 @@ export interface Topic {
   externalKey: string
   title?: string
   url?: string
+  /** See {@link TopicRef.summary}; the latest one heard. */
+  summary?: string
   replyPaths: ReplyPath[]
   /** Gated Signals waiting for an Assessment, with their strength. */
   queued: QueuedSignal[]

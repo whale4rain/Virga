@@ -29,6 +29,15 @@ describe('github signals', () => {
     }])
   })
 
+  it("keeps the issue's body on its Topic, clipped", () => {
+    const [short] = signalsFromEvent(source, 'issue_comment', comment('@tnega-bot look', 'alice', { body: '  The test fails one run in ten.\n' }))
+    expect(short?.topics[0]?.summary).toBe('The test fails one run in ten.')
+    const [long] = signalsFromEvent(source, 'issue_comment', comment('@tnega-bot look', 'alice', { body: 'x'.repeat(5_000) }))
+    expect(long?.topics[0]?.summary).toHaveLength(2_001)
+    const [none] = signalsFromEvent(source, 'issue_comment', comment('@tnega-bot look', 'alice', { body: '' }))
+    expect(none?.topics[0]).not.toHaveProperty('summary')
+  })
+
   it('keys a pull request conversation apart from an issue', () => {
     const [signal] = signalsFromEvent(source, 'issue_comment', comment('@tnega-bot rebase', 'alice', { pull_request: {} }))
     expect(signal?.topics[0]?.externalKey).toBe('pr/12')
