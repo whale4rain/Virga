@@ -11,7 +11,7 @@ import { Bead, Signal } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import { deskWorkTouched } from '@virga/client/desk'
 import { limitsOf } from './DeskRules'
-import { askedInDesk, askerName, budgetLine, deskHash, waitsForSlot, originLine, nextStep, shortened, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
+import { askedInDesk, askerName, budgetLine, deskHash, waitsForCap, waitsForSlot, originLine, nextStep, shortened, originTopic, ownPullRequests, shortTime, signalOf, stageLabel, stuckReplies, topicLabel } from './model'
 
 const INPUT_WHO: Record<DeskInput['kind'], string> = {
   signal: 'New message',
@@ -333,6 +333,17 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           </section>
         )
       })()}
+
+      {waitsForCap(detail) && (
+        <section className="d-moment" aria-label="Why it waits">
+          <p className="d-moment-head">It waits for the monthly token cap</p>
+          <p className="d-moment-text">This month&apos;s token cap is used up, so new Work waits. Work already running finishes. It starts by itself after you raise the cap, or when the next month begins.</p>
+          <div className="d-actions">
+            <button type="button" className="d-btn" onClick={() => data.go({ page: 'rules' })}>Change the cap</button>
+            <button type="button" className="d-btn quiet" onClick={() => data.go({ page: 'usage' })}>See usage</button>
+          </div>
+        </section>
+      )}
 
       {work.delivery && (
         <div className="d-notice err" role="alert"><div className="grow"><strong>Its thread could not be reached</strong><span>{work.delivery.error}</span></div>

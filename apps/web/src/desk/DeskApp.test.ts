@@ -571,3 +571,17 @@ it('shows a finished Work\'s handoff: what changed, how it was checked, what is 
   expect(within(screen.getByRole('list', { name: 'How it was checked' })).getByText('pnpm test passed')).toBeTruthy()
   expect(within(screen.getByRole('list', { name: 'What is left' })).getByText('The docs still say 1.57')).toBeTruthy()
 })
+
+it('says a Work waits for the monthly cap, not a slot, and points to the cap', async () => {
+  const { ask, ...rest } = asking.work
+  expect(ask).toBeTruthy()
+  const waiting: DeskWorkDetail = { ...asking, stage: 'tnega.queued', group: 'tnega', topics: asking.topics ?? [], assignment: { id: 'a1', threadId: 'th1', status: 'waiting', waitingFor: 'cap' }, work: rest }
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [waiting] })
+  vi.spyOn(api, 'deskWork').mockResolvedValue({ work: waiting })
+  show({ page: 'work', workId: 'w1' })
+  const why = await screen.findByRole('region', { name: 'Why it waits' })
+  expect(within(why).getByText('It waits for the monthly token cap')).toBeTruthy()
+  expect(within(why).getByRole('button', { name: 'Change the cap' })).toBeTruthy()
+  expect(screen.queryByText('It waits for a free slot')).toBeNull()
+  expect(screen.getByText(/One piece of work waits for the monthly token cap\./)).toBeTruthy()
+})

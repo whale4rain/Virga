@@ -111,7 +111,9 @@ A Work accepted while every slot is taken is not "Starting" and not running: its
 not the working bead, its state is "Waiting for a free slot", its row says "Starts when a running
 Work ends", and the greeting counts it apart ("One piece of work waits for a free slot"). Its page
 says how many run at once, lists the Works holding the slots (links, where Stop is), and offers
-**Allow more at once** (Rules).
+**Allow more at once** (Rules). A Work that waits because the month's token cap is used up
+(`waitingFor: 'cap'`) says that instead ("Waiting: the month's token cap is used up"), offers
+**Change the cap** and **See usage**, and the greeting counts it apart again.
 
 ## Messages for you, from someone who may not ask
 

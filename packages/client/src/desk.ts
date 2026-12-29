@@ -102,8 +102,10 @@ export interface DeskFollow {
 export interface DeskAssignment {
   id: string
   threadId?: string
-  /** `waiting`: accepted, for a free slot. */
+  /** `waiting`: accepted, not started yet (`waitingFor` says why). */
   status: 'pending' | 'waiting' | 'running' | 'ended'
+  /** Why a `waiting` Assignment waits: every slot is taken, or the month's token cap is used up. */
+  waitingFor?: 'slot' | 'cap'
 }
 
 export interface DeskWorkView {
