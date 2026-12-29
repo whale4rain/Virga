@@ -205,7 +205,8 @@ class DeskThreads {
     })
   }
 
-  async candidate(deskId: string, assessmentId: string): Promise<void> {
+  /** `again` names a second showing of the same candidate (after an outage), so it is not taken for the first. */
+  async candidate(deskId: string, assessmentId: string, again?: string): Promise<void> {
     const desk = this.ctx.get('desk')
     const candidate = await desk.candidate(deskId, assessmentId)
     // Decided or expired meanwhile: nothing to show.
@@ -213,7 +214,7 @@ class DeskThreads {
     const project = await this.project(deskId)
     if (!project) throw new Error(`the Desk's project ${deskId} is gone`)
     await project.box.send({
-      messageId: messageId('candidate', assessmentId),
+      messageId: messageId('candidate', again ? `${assessmentId}:${again}` : assessmentId),
       sender: agentAddress(DESK_SENDER),
       recipients: [agentAddress(project.record.coordinatorId)],
       placement: { kind: 'main' },
@@ -372,7 +373,8 @@ export const deskThreads = {
         await adapter.notify(text(effect.payload, 'deskId'), effect.key, text(effect.payload, 'text'), typeof workId === 'string' && workId ? workId : undefined)
       }),
       effects.handle(DESK_EFFECTS.candidate, async effect => {
-        await adapter.candidate(text(effect.payload, 'deskId'), text(effect.payload, 'assessmentId'))
+        const again = effect.payload.again
+        await adapter.candidate(text(effect.payload, 'deskId'), text(effect.payload, 'assessmentId'), typeof again === 'string' ? again : undefined)
       }),
       effects.handle(DESK_EFFECTS.launch, async effect => {
         const replaces = effect.payload.replaces

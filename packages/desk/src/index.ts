@@ -810,7 +810,10 @@ export interface WebhookAnswer {
 
 /** The effects the Desk hands to `ctx.effects`. */
 export const DESK_EFFECTS = {
-  /** Put a candidate in front of the coordinator. Payload: `deskId`, `assessmentId`. */
+  /**
+   * Put a candidate in front of the coordinator. Payload: `deskId`, `assessmentId`, and `again`
+   * when it is shown a second time because the coordinator's model refused the first.
+   */
   candidate: 'desk.candidate',
   /**
    * Start a pending Assignment on a Thread. Payload: `deskId`, `workId`, `assignmentId`, and

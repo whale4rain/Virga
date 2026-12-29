@@ -769,6 +769,15 @@ class DeskEngine extends DeskService {
     delete desk.modelOutage
     await tx.putDesk(desk)
     this.endedRefusal.set(desk.id, outage.detail)
+    // Requests the coordinator was shown while its model refused were never read: show them again
+    // now, with a fresh deadline, rather than at the old one.
+    for (const topic of await tx.activeTopics()) {
+      const assessment = topic.assessment
+      if (!assessment || assessment.deadline === undefined) continue
+      assessment.deadline = this.now() + this.timeoutMs
+      await tx.putTopic(topic)
+      await tx.enqueue({ kind: DESK_EFFECTS.candidate, key: deskEffectKey(tx.deskId, 'candidate', assessment.id, 'again', String(outage.since)), payload: { deskId: tx.deskId, assessmentId: assessment.id, again: String(outage.since) } })
+    }
     for (const work of await tx.works({ open: true })) {
       const latest = (await tx.assignmentsOf(work.id)).at(-1)
       if (latest?.status !== 'running') continue

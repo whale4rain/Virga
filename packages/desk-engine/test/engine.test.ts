@@ -1277,3 +1277,23 @@ it('hears a refused coordinator turn with nothing else going on, and does not st
   await settle()
   expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
 })
+
+it('shows a request the coordinator could not read again as soon as the model answers, not at its deadline', async () => {
+  const { engine, hook, asked, settle } = await desk()
+  await hook({ repo: REPO, number: 12, login: 'alice', body: '@tnega-bot add a changelog' })
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(1)
+  coordinatorFailure = 'LLM request failed with status 402: Insufficient Balance'
+  clock += 20_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit' })
+  // Credit is added two minutes later: the first-minutes check finds it, and the request is shown again.
+  probeAnswer = undefined
+  clock += 2 * 60_000
+  await settle()
+  expect((await engine.desk('desk-1'))?.modelOutage).toBeUndefined()
+  const shown = ofKind(asked, DESK_EFFECTS.candidate)
+  expect(shown).toHaveLength(2)
+  expect(shown[1]?.payload).toMatchObject({ assessmentId: shown[0]?.payload.assessmentId, again: expect.any(String) })
+  expect(await engine.candidates('desk-1')).toHaveLength(1)
+})
