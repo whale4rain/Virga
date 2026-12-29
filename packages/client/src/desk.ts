@@ -53,6 +53,12 @@ export interface DeskReport {
   kind: 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
   text: string
   question?: string
+  /** Answers the person can pick for the question (2 to 4). */
+  options?: string[]
+  /** A result's handoff: what changed (one line per file), what was checked and how it went, what is left or risky. */
+  changes?: string[]
+  verified?: string[]
+  risks?: string[]
   at: number
 }
 
@@ -230,6 +236,10 @@ export interface DeskRelay {
   topic?: { title?: string; url?: string; externalKey: string }
   sourceKind: string
   sourceName: string
+  /** What makes it risky to act on: it asks for a secret, asks to delete or overwrite, or says someone already approved it. */
+  risks?: Array<'secret' | 'destructive' | 'claimed-approval'>
+  /** The same as one plain sentence for the card. */
+  risk?: string
 }
 
 /** A note the Desk keeps about a person (`contact:<id>`, `account:<source>:<id>`) or a rule (`rule:<id>`). */

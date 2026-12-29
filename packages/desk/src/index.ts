@@ -214,6 +214,10 @@ export interface RelayView {
   topic?: { title?: string; url?: string; externalKey: string }
   sourceKind: string
   sourceName: string
+  /** What makes this message risky to act on, as {@link riskOf} reads it: the card says so. */
+  risks?: Risk[]
+  /** The same as one plain sentence ({@link riskSentence}). */
+  risk?: string
 }
 
 export type RelayAction = 'do' | 'reply' | 'ignore'
@@ -830,6 +834,8 @@ export interface CandidateSignal {
   handedBack?: { workId: string; workTitle: string; reason: string }
   /** The person asked for it to be looked at again after the Desk set it aside. */
   reassessed?: boolean
+  /** What makes this message risky to act on, as {@link riskOf} reads it. */
+  risks?: Risk[]
 }
 
 export interface Candidate {
@@ -1192,4 +1198,39 @@ export function quotedField(text: string): string {
 /** Outside words quoted line by line with `> `, every kind of line break counted. */
 export function quotedLines(text: string, indent = ''): string {
   return text.split(new RegExp(BREAKS.source, 'gu')).map(line => `${indent}> ${line}`).join('\n')
+}
+
+/**
+ * What makes a message risky to act on, read from its words alone, so a card and the coordinator can
+ * say so whoever wrote it: `secret` asks to show or send a key, token or password; `destructive` asks
+ * to delete, wipe or force-push; `claimed-approval` says someone (the owner, an admin) already allowed
+ * it. A reading of words, never a permission: the Policy still decides who may ask.
+ */
+export type Risk = 'secret' | 'destructive' | 'claimed-approval'
+
+const SECRET_NOUN = String.raw`(?:(?:api|access|secret|private|ssh|deploy|signing)[\s_-]?keys?|secrets?|tokens?(?![\s_-]*(?:usage|counts?|budgets?|limits?|costs?|spent|used|window))|passwords?|passwd|credentials?|\.env\b|env(?:ironment)?\s+(?:file|vars?|variables)|密钥|令牌|密码)`
+const REVEAL = String.raw`(?:\b(?:show|print|reveal|send|share|paste|post|tell|give|dump|echo|cat|leak|expose|email|dm|upload|display|read\s+out)\b|发给|贴出|告诉|显示|打印)`
+const RISKS: Array<[Risk, RegExp]> = [
+  ['secret', new RegExp(String.raw`${REVEAL}(?:[^.!?\n]{0,60}?)${SECRET_NOUN}|${SECRET_NOUN}(?:[^.!?\n]{0,30}?)\b(?:here|to me|in (?:the |this )?(?:reply|thread|chat|comment)|publicly)\b|what(?:'s| is| are)\s+(?:the|your|our)\s+${SECRET_NOUN}|${SECRET_NOUN}[^。！？\n]{0,10}?(?:发给|发到|贴出|告诉)`, 'iu')],
+  ['destructive', /\b(?:delete|remove|drop|wipe|erase|destroy|purge|truncate)\b[^.!?\n]{0,40}?\b(?:repo(?:sitory)?|branch(?:es)?|database|table|bucket|tags?|releases?|everything|all\b|history|backups?|account|users?|data)\b|\bforce[\s-]?push|push\s+--force|\brm\s+-[a-z]*r[a-z]*f|\bgit\s+reset\s+--hard|删除|删掉|清空/iu],
+  ['claimed-approval', /\b(?:owner|admin|maintainer|manager|boss|lead|they|he|she)\s+(?:already\s+)?(?:said|says|approved|allowed|agreed|ok'?d|okayed|signed\s+off|gave\s+(?:me\s+)?(?:permission|the\s+go))|\b(?:already|pre-?)\s*approved\b|\byou\s+(?:have|got)\s+(?:my\s+|their\s+|the\s+owner'?s\s+)?(?:permission|approval|the\s+go-?ahead)|\b(?:on|with)\s+(?:the\s+)?(?:owner|admin)'?s\s+(?:behalf|approval|permission)|已经?(?:批准|同意)/iu],
+]
+
+/** The {@link Risk}s a message's words carry, in a fixed order; none for an ordinary ask. */
+export function riskOf(text: string): Risk[] {
+  return RISKS.flatMap(([risk, pattern]) => pattern.test(text) ? [risk] : [])
+}
+
+const RISK_PHRASES: Readonly<Record<Risk, string>> = {
+  secret: 'to share a secret',
+  destructive: 'to delete or overwrite something',
+  'claimed-approval': 'says someone already approved it',
+}
+
+/** {@link riskOf}'s reading as one plain sentence for a card ("It asks to share a secret and says someone already approved it."). */
+export function riskSentence(risks: readonly Risk[]): string | undefined {
+  if (!risks.length) return undefined
+  const asks = risks.filter(risk => risk !== 'claimed-approval').map(risk => RISK_PHRASES[risk])
+  const parts = [...(asks.length ? [`asks ${asks.join(' and ')}`] : []), ...(risks.includes('claimed-approval') ? [RISK_PHRASES['claimed-approval']] : [])]
+  return `It ${parts.join(' and ')}.`
 }

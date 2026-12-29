@@ -4,6 +4,7 @@ import {
   ackOfNewest,
   askOptions,
   handoffLines,
+  riskOf,
   OWNER_WAYS,
   withoutNames,
   limitsOf,
@@ -651,6 +652,7 @@ class DeskEngine extends DeskService {
         ...(contact ? { contact } : {}),
         ...(handedBack ? { handedBack } : {}),
         ...(disposition.reassessedBy ? { reassessed: true } : {}),
+        ...(riskOf(signal.body.text).length ? { risks: riskOf(signal.body.text) } : {}),
         ...(signal.addressed ? { addressed: signal.addressed } : {}),
         ...(signal.body.url ? { url: signal.body.url } : {}),
       })
