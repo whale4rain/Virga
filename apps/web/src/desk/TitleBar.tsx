@@ -1,7 +1,7 @@
 import { jumpKeys, openJump } from './Jump'
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
-import { keepPush, notifyState, pushing, turnNotifications, type NotifyState } from '../lib/notify'
+import { keepPush, notifyState, pushProblem, pushing, turnNotifications, type NotifyState } from '../lib/notify'
 import { ChevronDown } from 'lucide-react'
 import { chooseTheme, type ThemeChoice } from '../lib/theme'
 import { Cloud } from '../ui/Cloud'
@@ -59,7 +59,7 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
     menu.splice(menu.findIndex(entry => entry.kind === 'head' && entry.label === 'Appearance'), 0,
       notify === 'blocked'
         ? { kind: 'head', label: 'Notifications: the browser blocks them' }
-        : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? (pushing() ? 'on, even with the tab closed' : 'on in this browser') : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on', api).then(setNotify) } },
+        : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? (pushing() ? 'on, even with the tab closed' : pushProblem() ?? 'on in this browser') : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on', api).then(setNotify) } },
       { kind: 'separator' })
   }
   // What the Desk used is the owner's to see (desk.md, "Usage").

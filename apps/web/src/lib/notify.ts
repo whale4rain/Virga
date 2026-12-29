@@ -3,6 +3,7 @@
  * needs you, and, when you turn them on, the browser tells you when something new does.
  */
 
+import { ApiError } from './api'
 import { chosenDesk } from '../desk/choice'
 
 const KEY = 'virga.notify'
@@ -92,7 +93,15 @@ export function keepPush(push: PushApi): void {
   if (notifyState() === 'on') void startPush(push)
 }
 
+let problem: string | undefined
+
+/** Why this browser does not get pushes, when the server said (another person here takes them, say). */
+export function pushProblem(): string | undefined {
+  return problem
+}
+
 async function startPush(push: PushApi): Promise<void> {
+  problem = undefined
   try {
     const registration = await activeWorker()
     if (!registration || !('pushManager' in registration)) return
@@ -108,8 +117,11 @@ async function startPush(push: PushApi): Promise<void> {
     subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
     const device = await push.deskAddPushDevice(subscription.toJSON(), deviceName())
     localStorage.setItem(PUSH, JSON.stringify({ desk: chosenDesk() ?? '', id: device.id }))
-  } catch {
+  } catch (error) {
     // No push here (the browser refused, or the server has none): the page still tells you while it is open.
+    // The server's own words matter when it refused this browser (409: someone else here takes its pushes).
+    localStorage.removeItem(PUSH)
+    if (error instanceof ApiError && error.status === 409) problem = error.message
   }
 }
 
