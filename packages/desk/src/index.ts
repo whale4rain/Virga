@@ -924,6 +924,11 @@ export interface TopicChecks {
 export interface TopicStatus {
   title?: string
   checks?: TopicChecks
+  /**
+   * What the read found that a webhook would have brought (a failed check run), as the same
+   * Signals with the same ids: received, they reach the Work once, however they arrive.
+   */
+  signals?: SignalInput[]
 }
 
 /** A Work with the request it came from and the Topics it follows (`GET /api/desk/works/:id`). */
