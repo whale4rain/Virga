@@ -862,7 +862,17 @@ export function workMarker(workId: string): string {
 
 /** Whether a thread's goal is a Work's brief (see {@link workMarker}). */
 export function isWorkBrief(goal: string): boolean {
-  return /^\[Desk work [^\]\s]+\]/u.test(goal)
+  return workOfBrief(goal) !== undefined
+}
+
+/** The Work a thread's brief is for, if its goal is one (see {@link workMarker}). */
+export function workOfBrief(goal: string): string | undefined {
+  return /^\[Desk work ([^\]\s]+)\]/u.exec(goal)?.[1]
+}
+
+/** Where a Work's code is checked out, inside the Desk's folder (`/`-separated). */
+export function workFolder(workId: string): string {
+  return `works/${workId}`
 }
 
 /**

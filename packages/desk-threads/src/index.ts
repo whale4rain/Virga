@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { agentAddress, USER_ADDRESS, type BoxService } from '@tnega/box'
 import type { Context } from '@tnega/core'
 import type { EffectService } from '@tnega/effects'
-import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, modelProblem, quotedField, workMarker, type WorkView } from '@virga/desk'
+import { ackOfNewest, DESK_EFFECTS, DESK_SOURCE, modelProblem, quotedField, workFolder, workMarker, type WorkView } from '@virga/desk'
 import type { ProjectRecord } from '@tnega/project'
 import { sessionTotals } from '@tnega/project-host'
 import type { SessionEvent } from '@tnega/session'
@@ -187,7 +187,7 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs'], co
     ...(mandate.rules.length ? [`Taken on under the Desk's written rule${mandate.rules.length > 1 ? 's' : ''} ${mandate.rules.join(', ')}; if a later notice says a rule changed, stay within what it still allows.`] : []),
     `Budget: about ${mandate.budget.tokens.toLocaleString('en-US')} tokens (cache hits count a tenth) and ${mandate.budget.minutes} minutes.`,
     ...(context.code && 'path' in context.code
-      ? [`The code is ready in your workspace at ${context.code.path}: ${context.code.what} Read only what the work needs.`]
+      ? [`The code is checked out at ${context.code.path} in the Desk's folder, and your tools start there: ${context.code.what} Read only what the work needs.`]
       : repo ? [`The code is the GitHub repository ${repo}${context.code ? ` (the Desk could not clone it: ${context.code.error})` : ''}: if the work needs it, clone https://github.com/${repo}.git into your workspace with git, work on a branch, and open the pull request with gh. Read only what the work needs.`] : []),
     '',
     ...inputs.map(input => input.text),
@@ -241,7 +241,11 @@ class DeskThreads {
     // working forever, so the Desk records it for the person (the thread can still report later).
     const report = view.work.latestReport
     const waiting = view.work.inputs.some(input => input.deliveredAt === undefined)
-    const stalled = waiting ? undefined : stalledRun(events, since, report && report.kind !== 'progress' ? report.at : undefined, this.now())
+    // A Work with an open pull request of its own that said where it stands waits on that review:
+    // its reviews and checks come back to it, so even a progress report ends its turn well.
+    const onOwnPull = view.follows.some(follow => follow.own && !follow.closed)
+    const answered = report && (report.kind !== 'progress' || onOwnPull) ? report.at : undefined
+    const stalled = waiting ? undefined : stalledRun(events, since, answered, this.now())
     // The provider refusing the account (no credit, a bad key) is the Desk's outage, not this Work's
     // failure: the Work waits, its asker hears nothing, and the Desk's notice resumes it.
     const problem = modelProblem(stalled?.error)
@@ -394,7 +398,7 @@ class DeskThreads {
     // In a Desk folder that is itself a git repository, threads work in their own clones of it,
     // where a checkout here would not be: the thread then clones the code itself.
     if (await insideGitRepository(record.workspace)) return {}
-    const path = join('works', workId)
+    const path = workFolder(workId)
     try {
       const what = await kind.checkout(source, { dir: join(record.workspace, path), branch: `desk/${workId.slice(0, 8)}` })
       return what ? { code: { path, what } } : {}

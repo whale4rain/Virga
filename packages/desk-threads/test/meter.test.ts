@@ -179,6 +179,23 @@ it('records a run that stopped without a report, once, and tells the person', as
   expect((await desk.work('desk-1', workId))?.work.reports).toHaveLength(1)
 })
 
+it('keeps a Work that reported progress on its own open pull request as waiting on the review', async () => {
+  const { ctx, desk, effects, events } = await setup()
+  const { workId, assignmentId } = await running(ctx)
+  await ctx.get('deskStore').atomic('desk-1', async tx => {
+    await tx.putFollow({ deskId: 'desk-1', topicId: 'pr-topic', workId, own: true, context: false })
+  })
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
+  events.push(...turn(START + 1_000, START + 20_000))
+  clock = START + 10_000
+  await desk.report('desk-1', 'thread-1', { kind: 'progress', text: 'Pushed the review fix; waiting for another look.' })
+  clock = START + 4 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  expect((await desk.work('desk-1', workId))?.work.latestReport).toMatchObject({ kind: 'progress' })
+})
+
 it('waits out a run the model refused for lack of credit: no failure, the Desk records the outage once', async () => {
   const { ctx, desk, effects, events, sent } = await setup()
   const { workId, assignmentId } = await running(ctx)

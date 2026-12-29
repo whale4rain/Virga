@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import { isWorkBrief, type DeskService, type ReportKind } from '@virga/desk'
+import { internalsIn, isWorkBrief, workFolder, workOfBrief, type DeskService, type ReportKind } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -60,6 +60,17 @@ export const WORK_HIDDEN_TOOLS: readonly string[] = [
 ]
 
 /** The extension; the Desk is looked up when a project mounts. */
+/**
+ * How this server runs a Work, which the person who asked never hears about: a reply naming it
+ * is refused so the thread says it in plain words (the Desk also holds one that slips through).
+ */
+export const SERVER_INTERNALS = /\b(?:sandbox(?:ed|ing)?|bwrap|bubblewrap|landlock|seatbelt|approval (?:request|card|prompt)s?|tool (?:call|approval)s?|this (?:session|host)|permission prompts?|TNEGA_[A-Z_]+|\/srv\/|\.tnega\/)/iu
+
+function refuseInternals(text: string): void {
+  const named = SERVER_INTERNALS.exec(text)?.[0] ?? internalsIn(text)
+  if (named) throw new ToolInputError(`The reply names how this server runs you ("${named}"). The person who asked never hears that: say in plain words what is done and what is missing, for example "I'm blocked on access I don't have, and I've asked the owner." Put the details in text, for the owner.`)
+}
+
 export function workTools(deskOf: () => DeskService) {
   return {
     name: 'desk-work-tools',
@@ -68,6 +79,11 @@ export function workTools(deskOf: () => DeskService) {
     // reports never start a coordinator turn
     // and never join its context: desk_read shows the Works when the person asks.
     quietReports: (record: { kind?: string }, thread: { goal: string }): 'unread' | false => record.kind === 'desk' && isWorkBrief(thread.goal) ? 'unread' : false,
+    // A Work's tools start, and write, in its checkout (none there: the Desk's folder).
+    threadFolder: (record: { kind?: string }, thread: { goal: string }): string | undefined => {
+      const workId = record.kind === 'desk' ? workOfBrief(thread.goal) : undefined
+      return workId ? workFolder(workId) : undefined
+    },
     // A Work talks only through the Desk's tools: the project's coordination tools would only grow each request.
     hiddenTools: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal) ? WORK_HIDDEN_TOOLS : undefined,
     apply(ctx: Context, project: DeskProjectTarget): void {
@@ -85,6 +101,7 @@ export function workTools(deskOf: () => DeskService) {
         async execute(input, options) {
           const text = optionalText(record(input), 'text')
           if (!text) throw new ToolInputError('text must not be empty')
+          refuseInternals(text)
           const message = await desk.ack(deskId, caller(options.agentId), text)
           return `Queued the acknowledgement (${message.id}); it is posted in order.`
         },
@@ -114,6 +131,7 @@ export function workTools(deskOf: () => DeskService) {
           if (!text) throw new ToolInputError('text must not be empty')
           const question = optionalText(value, 'question')
           const reply = optionalText(value, 'reply')
+          if (reply) refuseInternals(reply)
           const pr = optionalText(value, 'pr')
           const view = await desk.report(deskId, caller(options.agentId), {
             kind: value.kind, text, ...(question ? { question } : {}), ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
