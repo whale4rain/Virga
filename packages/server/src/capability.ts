@@ -67,6 +67,8 @@ export interface DeskCapabilitySpec {
   githubApiBase?: string
   /** Where a Work's repository is cloned from, when not the web address that goes with `githubApiBase` (a test's local repositories). */
   githubCloneBase?: string
+  /** Where Slack's Web API is (a test's mock server); Slack's own by default. */
+  slackApiBase?: string
   /** How often the engine's pass runs; default 2 s. */
   passMs?: number
   /** The Project host of a folder: the same one the HTTP routes use. */
@@ -143,6 +145,7 @@ export const deskCapability: Plugin = {
       await ctx.plugin(sourceSlack, {
         token: (source: SourceRecord) => folderSecret(source, SLACK_BOT_TOKEN_SECRET),
         appToken: (source: SourceRecord) => folderSecret(source, SLACK_APP_TOKEN_SECRET),
+        ...(spec.slackApiBase ? { apiBase: spec.slackApiBase } : {}),
       })
     }
     if (extra.includes('feishu') || extra.includes('lark')) {

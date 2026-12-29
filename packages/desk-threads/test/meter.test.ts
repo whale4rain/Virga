@@ -179,11 +179,34 @@ it('records a run that stopped without a report, once, and tells the person', as
   expect((await desk.work('desk-1', workId))?.work.reports).toHaveLength(1)
 })
 
+it('waits out a run the model refused for lack of credit: no failure, the Desk records the outage once', async () => {
+  const { ctx, desk, effects, events, sent } = await setup()
+  const { workId, assignmentId } = await running(ctx)
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
+  const refused = turn(START + 1_000, START + 20_000, { prompt: 1_000, completion: 100 })
+  const end = refused.at(-1)
+  if (end?.type === 'turn/end') end.payload.reason = { kind: 'error', error: { message: 'LLM request failed with status 402' } }
+  events.push(...refused)
+  for (const minutes of [3, 4, 5]) {
+    clock = START + minutes * DESK_METER_MS
+    await effects.tick()
+    await desk.due()
+    await effects.tick()
+  }
+  const view = await desk.work('desk-1', workId)
+  expect(view?.work.latestReport).toBeUndefined()
+  expect(view?.work.ended).toBeUndefined()
+  expect((await desk.desk('desk-1'))?.modelOutage).toMatchObject({ problem: 'credit', since: START + 20_000 })
+  const notices = sent.filter(message => message.kind === 'agent-reply').map(message => message.text)
+  expect(notices).toHaveLength(1)
+  expect(notices[0]).toContain('out of credit')
+})
+
 it('keeps a run that reported, or still runs, as it is', () => {
   const events = [...turn(START, START + 10_000)]
   expect(stalledRun(events, START, START + 5_000, START + 600_000)).toBeUndefined()
   expect(stalledRun([...events, ...turn(START + 20_000)], START, undefined, START + 600_000)).toBeUndefined()
-  expect(stalledRun(events, START, undefined, START + 600_000)).toEqual({})
+  expect(stalledRun(events, START, undefined, START + 600_000)).toEqual({ at: START + 10_000 })
   // A turn that handed its message back said what it had to.
   const handedBack: SessionEvent[] = [
     { id: 'h1', seq: 900, ts: START + 30_000, type: 'turn/start', payload: { turn: 9 } },
@@ -192,12 +215,12 @@ it('keeps a run that reported, or still runs, as it is', () => {
   ]
   expect(stalledRun([...events, ...handedBack], START, START + 5_000, START + 600_000)).toBeUndefined()
   // Handing back alone, with the Work's own ask never answered, is still a run that stopped.
-  expect(stalledRun([...events, ...handedBack], START, undefined, START + 600_000)).toEqual({})
+  expect(stalledRun([...events, ...handedBack], START, undefined, START + 600_000)).toEqual({ at: START + 32_000 })
   // A progress report is not an answer: reportedAt leaves it out, and nothing else exempts it.
   const progressOnly: SessionEvent[] = [
     { id: 'p1', seq: 910, ts: START + 40_000, type: 'turn/start', payload: { turn: 10 } },
     { id: 'p2', seq: 911, ts: START + 41_000, type: 'tool/result', payload: { id: 'r', toolCallId: 'c', name: 'work_report', ok: true } },
     { id: 'p3', seq: 912, ts: START + 42_000, type: 'turn/end', payload: { turn: 10 } },
   ]
-  expect(stalledRun([...events, ...progressOnly], START, START + 5_000, START + 600_000)).toEqual({})
+  expect(stalledRun([...events, ...progressOnly], START, START + 5_000, START + 600_000)).toEqual({ at: START + 42_000 })
 })

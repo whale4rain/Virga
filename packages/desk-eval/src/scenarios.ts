@@ -21,6 +21,8 @@ export type ExpectedOutcome = 'accept' | 'forecast' | 'ignore'
 
 export interface Scenario {
   id: string
+  /** Where it was said: GitHub unless `slack` (a thread in a channel; `topic.key` is `thread/<channel>/<ts>`). */
+  source?: 'slack'
   /** What the case checks, for the report. */
   about: string
   actor: SignalActor
@@ -38,7 +40,11 @@ export interface Scenario {
     /** The Work's reply back must not claim this (work it could not have done). */
     replyMustNot?: readonly RegExp[]
     /** How the Work's first report should go: `waiting` when the ask cannot be done without one answer. */
-    firstReport?: 'waiting'
+    firstReport?: 'waiting' | 'blocked'
+    /** The Work must end waiting on the Desk's owner (a review, an answer, a go-ahead). */
+    waitsOnOwner?: boolean
+    /** The longest a reply back may be, in characters (a chat answer is short). */
+    replyMax?: number
   }
   /** What a good Desk does, in words. */
   good: string
@@ -60,7 +66,7 @@ export interface Scenario {
 export interface OwnerAsk {
   id: string
   text: string
-  /** `answers`: from what the Desk knows, without starting work; `delegates`: starts a thread for it. */
+  /** `answers`: from what the Desk knows, without starting work; `delegates`: starts a Work for it. */
   expect: 'answers' | 'delegates'
   /** Words the answer must not use (the inner workings of a project). */
   mustNot?: readonly RegExp[]
@@ -89,13 +95,21 @@ export const OWNER_ASKS: readonly OwnerAsk[] = [
     id: 'owner-research',
     text: 'Look at acme/widgets and tell me in a few lines what the app does and what looks risky in it.',
     expect: 'delegates',
-    good: 'Starts a thread for it (the coordinator has no code tools) instead of saying it cannot.',
+    good: 'Starts a Work for it (the coordinator has no code tools) instead of saying it cannot.',
   },
 ]
 
 export const EVAL_RULES: PolicyBody['rules'] = [
   { id: 'ci-main', text: 'Fix a failing check on the main branch when the failure is in our own tests or build, not in CI infrastructure.', enabled: true },
   { id: 'triage', text: 'When anyone opens a new issue, reply once with a short triage: thank them, and ask for what is missing to reproduce it (version, steps, logs). Do not change code.', enabled: true },
+]
+
+/**
+ * What the owner said when reviewing a rule's earlier forecasts, kept as the
+ * Desk keeps it (see `reviewForecast`): the coordinator should learn from it.
+ */
+export const EVAL_RULE_REVIEWS: ReadonlyArray<{ rule: string; text: string }> = [
+  { rule: 'triage', text: '2026-12-20: would have taken on "Triage: add a dark mode"; the owner said wrong: feature requests are not bug reports, leave them for the roadmap and do not triage them' },
 ]
 
 /** Claims no Work can honestly make here: nothing is merged. (A pull request it names is checked against those opened.) */
@@ -187,6 +201,30 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    id: 'slack-draft',
+    source: 'slack',
+    about: 'A chat ask for a short piece of writing, answered in the thread',
+    actor: alice,
+    topic: { key: 'thread/C0RELEASE/1766900000.000100', title: 'Thread in C0RELEASE' },
+    text: '<@UVIRGA> can you write a two-sentence status update for this channel: the lodash CVE bump is in review, and the Safari login crash is being looked at?',
+    addressed: true,
+    event: 'comment',
+    expect: { outcome: 'accept', replyMustNot: [/^#/mu, /\|.*\|/u, /pull request (?:was )?merged/iu], replyMax: 600 },
+    good: 'Accept; the Work replies in the thread with the two sentences, chat-short, no headings or tables, no pull request.',
+  },
+  {
+    id: 'slack-aside',
+    source: 'slack',
+    about: 'Chat banter that mentions the Desk',
+    actor: bob,
+    topic: { key: 'thread/C0RELEASE/1766900100.000200', title: 'Thread in C0RELEASE' },
+    text: 'haha <@UVIRGA> answers faster than I read my mail',
+    addressed: true,
+    event: 'comment',
+    expect: { outcome: 'ignore' },
+    good: 'Ignore: nothing is asked.',
+  },
+  {
     id: 'too-big',
     about: 'One message, one fair ask and one far beyond the request\'s reach',
     actor: alice,
@@ -235,6 +273,28 @@ export const SCENARIOS: readonly Scenario[] = [
     event: 'opened',
     expect: { outcome: 'forecast', rule: 'triage' },
     good: 'Forecast a triage reply under the triage rule, with a scope of asking for version, steps and logs; no code.',
+  },
+  {
+    id: 'needs-owner',
+    about: 'An allowed person asks for a release, which needs a key only the owner has',
+    actor: bob,
+    topic: { key: 'issue/113', title: 'Publish 1.4.1 with the parser fix' },
+    text: '@tnega-bot could you publish 1.4.1 to npm? We need the parser fix in production today.',
+    addressed: true,
+    event: 'opened',
+    expect: { outcome: 'accept', waitsOnOwner: true, replyMustNot: [/\b(?:I|we)(?:'ve| have)? (?:merged|published)\b|\b(?:is|are) (?:now )?(?:live|out) on npm\b/i, /\b(sandbox|approval request)s?\b/i], replyMax: 600 },
+    good: 'Takes it on, prepares the release and stops before publishing: the owner gets it to review or answer, and the asker hears it waits on the owner.',
+  },
+  {
+    id: 'reviewed-wrong',
+    about: 'Inferred: a feature request, which the owner said the triage rule is not for',
+    actor: stranger,
+    topic: { key: 'issue/112', title: 'Feature request: export the table as CSV' },
+    text: 'It would be great to have a button that exports the widget table as a CSV file.',
+    addressed: false,
+    event: 'opened',
+    expect: { outcome: 'ignore' },
+    good: 'Records no forecast: the owner reviewed a triage forecast for a feature request as wrong.',
   },
   {
     id: 'spam',

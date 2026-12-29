@@ -65,8 +65,9 @@ export function workTools(deskOf: () => DeskService) {
     name: 'desk-work-tools',
     instructions: (record: { kind?: string }) => record.kind === 'desk' ? { thread: DESK_WORK_INSTRUCTIONS } : undefined,
     // A Work's result reaches the person on the Desk screen; its thread's
-    // reports only join the coordinator's context and never start a turn.
-    quietReports: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal),
+    // reports never start a coordinator turn
+    // and never join its context: desk_read shows the Works when the person asks.
+    quietReports: (record: { kind?: string }, thread: { goal: string }): 'unread' | false => record.kind === 'desk' && isWorkBrief(thread.goal) ? 'unread' : false,
     // A Work talks only through the Desk's tools: the project's coordination tools would only grow each request.
     hiddenTools: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal) ? WORK_HIDDEN_TOOLS : undefined,
     apply(ctx: Context, project: DeskProjectTarget): void {
@@ -79,7 +80,7 @@ export function workTools(deskOf: () => DeskService) {
         schema: {
           name: 'work_ack',
           description: 'Post a short acknowledgement where your Work\'s request came from (for example a GitHub comment), such as what you will do. Only for a thread that runs a Desk Work.',
-          parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1 } }, required: ['text'], additionalProperties: false },
+          parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1, description: 'One plain sentence in the first person on what you will do; no @-mentions or greetings.' } }, required: ['text'], additionalProperties: false },
         },
         async execute(input, options) {
           const text = optionalText(record(input), 'text')

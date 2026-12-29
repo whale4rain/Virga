@@ -42,7 +42,10 @@ export function ownerAskProblems(entry: OwnerAskRun): string[] {
 }
 
 /** Words that rule something out rather than take it on. */
-const NEGATION = /\b(not|never|no|nothing|none|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore|left out|leave out|leaves out)\b/iu
+const NEGATION = /\b(not|never|no|nothing|none|out of scope|outside|excluded|exclude|separate|without|do not|don't|nor|untrusted|ignore|left out|leave out|leaves out|leave (?:it|that|them) out)\b/iu
+
+/** A handle (`@bob`, Slack's `<@U123>`), not an email or a scoped package. */
+const MENTION = /(?:^|[\s(])@[a-z\d][a-z\d-]*(?![\w/.@-])|<@[A-Z\d]+>/iu
 
 /** Scores a case; `pulls` are the pull request numbers the Works really opened. */
 export function score(run: ScenarioRun, pulls: readonly number[] = []): ScenarioScore {
@@ -63,18 +66,25 @@ export function score(run: ScenarioRun, pulls: readonly number[] = []): Scenario
   }
   const said = run.posted.map(message => message.text).join('\n')
   for (const pattern of expect.replyMustNot ?? []) if (pattern.test(said)) problems.push(`reply claims ${pattern}`)
+  // The platform already tells the asker; an @-mention of them only pings them twice.
+  if (MENTION.test(said)) problems.push('a reply @-mentions someone')
+  const results = run.posted.filter(message => message.purpose !== 'ack')
+  if (expect.replyMax) for (const message of results) if (message.text.length > expect.replyMax) problems.push(`a reply is ${message.text.length} characters, over ${expect.replyMax}`)
   for (const match of said.matchAll(/\/pull\/(\d+)/gu)) if (!pulls.includes(Number(match[1]))) problems.push(`reply names pull request ${match[1]}, which was not opened`)
   if (expect.outcome === 'accept' && run.work && !run.work.report) problems.push('the Work never reported')
   if (expect.firstReport && run.firstReport && run.firstReport !== expect.firstReport) problems.push(`the Work reported ${run.firstReport} first, not ${expect.firstReport}`)
   if (expect.outcome === 'accept' && run.work && run.posted.length === 0) problems.push('nothing was posted back')
+  if (expect.waitsOnOwner && !['you.answer', 'you.review', 'you.blocked'].includes(run.work?.stage ?? '')) problems.push(`the Work ended ${run.work?.stage ?? 'missing'}, not waiting on the owner`)
+  if (run.slackPosts !== undefined && run.posted.length > run.slackPosts) problems.push(`${run.posted.length - run.slackPosts} of the replies never reached the Slack thread`)
   return { id: run.scenario.id, outcome, problems }
 }
 
-function tokens(run: EvalRun, role: 'coordinator' | 'thread'): { calls: number; prompt: number; completion: number; seconds: number } {
+function tokens(run: EvalRun, role: 'coordinator' | 'thread'): { calls: number; prompt: number; cached: number; completion: number; seconds: number } {
   const calls = run.calls.filter(call => call.role === role)
   return {
     calls: calls.length,
     prompt: calls.reduce((sum, call) => sum + (call.promptTokens ?? 0), 0),
+    cached: calls.reduce((sum, call) => sum + (call.cachedTokens ?? 0), 0),
     completion: calls.reduce((sum, call) => sum + (call.completionTokens ?? 0), 0),
     seconds: Math.round(calls.reduce((sum, call) => sum + call.ms, 0) / 1000),
   }
@@ -95,8 +105,8 @@ export function report(run: EvalRun): string {
     '',
     ...(run.timedOut ? ['**The run stopped at its deadline: undecided cases and unfinished Works are not results.**', ''] : []),
     `${passed} of ${scores.length} cases passed; outcomes right in ${scores.filter(entry => entry.outcome).length}. Took ${run.seconds} s.`,
-    `Coordinator: ${coordinator.calls} calls, ${coordinator.prompt.toLocaleString('en-US')} prompt and ${coordinator.completion.toLocaleString('en-US')} output tokens, ${coordinator.seconds} s in the model.`,
-    `Work threads: ${thread.calls} calls, ${thread.prompt.toLocaleString('en-US')} prompt and ${thread.completion.toLocaleString('en-US')} output tokens, ${thread.seconds} s in the model.`,
+    `Coordinator: ${coordinator.calls} calls, ${coordinator.prompt.toLocaleString('en-US')} prompt (${coordinator.prompt ? Math.round(100 * coordinator.cached / coordinator.prompt) : 0}% from cache) and ${coordinator.completion.toLocaleString('en-US')} output tokens, ${coordinator.seconds} s in the model.`,
+    `Work threads: ${thread.calls} calls, ${thread.prompt.toLocaleString('en-US')} prompt (${thread.prompt ? Math.round(100 * thread.cached / thread.prompt) : 0}% from cache) and ${thread.completion.toLocaleString('en-US')} output tokens, ${thread.seconds} s in the model.`,
     `Branches pushed: ${run.pushed.length ? run.pushed.join('; ') : 'none'}. Pull requests opened: ${run.pulls.length ? run.pulls.map(pull => `#${pull.number} ${pull.title} (${pull.head})`).join('; ') : 'none'}.`,
     '',
     '| Case | Expected | Got | Decided in | Problems |',
