@@ -15,6 +15,7 @@ const TYPES: Readonly<Record<string, string>> = {
   '.png': 'image/png',
   '.woff2': 'font/woff2',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
 }
 
 /** The file a path under {@link VIRGA_WEB_PATH} names, inside `root`; the page itself for anything else. */
@@ -41,7 +42,8 @@ async function serve(req: IncomingMessage, res: ServerResponse, root: string, pa
   res.writeHead(200, {
     'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
     'content-length': body.byteLength,
-    'cache-control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=3600',
+    // The page and the service worker are read fresh, so an update reaches an installed Desk.
+    'cache-control': file.endsWith('index.html') || file.endsWith('sw.js') ? 'no-cache' : 'public, max-age=3600',
   })
   res.end(req.method === 'HEAD' ? undefined : body)
 }

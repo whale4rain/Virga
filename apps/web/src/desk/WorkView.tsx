@@ -21,7 +21,27 @@ const INPUT_WHO: Record<DeskInput['kind'], string> = {
 
 /** What a note, a notice or a quoted message says, without the Desk's frame line. */
 function inputText(input: DeskInput): string {
+  // The Desk's own plain line for what it told the agent, when it wrote one; else read from the text.
+  if (input.kind === 'notice') return input.shown ?? noticeWords(input.text)
   return input.text.replace(/^The person who owns this Desk wrote to you:\n/, '')
+}
+
+/**
+ * What the Desk told a Work's agent, in the owner's words (desk.md, "One Work"): the agent's own
+ * instructions ("Call work_report now…") are for the agent, never shown word for word.
+ */
+export function noticeWords(text: string): string {
+  if (text.startsWith('Your last turn ended without a result')) return 'Virga reminded it to report what it did.'
+  if (text.startsWith('Your last turn stopped on an error')) {
+    const error = /^Your last turn stopped on an error \((.*?)\)\./s.exec(text)?.[1]
+    return `Virga ran it again after an error stopped it${error ? `: ${error}` : ''}.`
+  }
+  if (text.startsWith('The person who owns this Desk asked to run this Work again')) return 'You asked to run it again.'
+  if (text.startsWith('The model answers again')) return 'Virga told it the model answers again.'
+  const policy = /^The Desk's Policy changed \(version (\d+)\), and it bears on this Work: (.*?)\. /s.exec(text)
+  if (policy) return `Your rules changed (version ${policy[1]}), and that bears on this Work: ${policy[2]}.`
+  // Anything else: its first sentence only, not the instructions after it.
+  return /^.*?[.!?](\s|$)/s.exec(text)?.[0]?.trim() ?? text
 }
 
 const REPORT_WORD: Record<DeskReport['kind'], string> = {
@@ -316,9 +336,10 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
 
       {(work.ask || step || answered) && (
         <section className="d-moment" aria-label={work.ask || answered ? 'Its question' : 'Its next step'}>
-          {(work.ask || step) && <p className="d-moment-head">{work.ask ? 'It asks you' : held ? 'Virga held back a reply' : step === 'rerun' ? 'It stopped' : 'Its budget ran out'}</p>}
-          {!work.ask && held && <p className="d-moment-text">It tried to post a reply that carried {held.what}, so nothing was posted and nothing left this server. Tell it below how to go on without the key, or stop it.</p>}
-          {(work.ask ?? answered) && <p className="d-moment-text">{work.ask?.question ?? answered?.question}</p>}
+          {(work.ask || step) && <p className="d-moment-head">{held ? 'Virga held back a reply' : work.ask ? 'It asks you' : step === 'rerun' ? 'It stopped' : 'Its budget ran out'}</p>}
+          {held && <p className="d-moment-text">It tried to post a reply that carried {held.what}, so nothing was posted and nothing left this server. Tell it below how to go on without the key, or stop it.</p>}
+          {/* A held reply's generic "Run it again, or stop it?" is said better above. */}
+          {!held && (work.ask ?? answered) && <p className="d-moment-text">{work.ask?.question ?? answered?.question}</p>}
           {step && (
             <div className="d-actions">
               <button type="button" className={`d-btn${held ? '' : ' primary'}`} disabled={busy} onClick={() => void act(() => api.deskRetryWork(workId))}>{step === 'budget' ? 'Run again with a fresh budget' : 'Run again'}</button>

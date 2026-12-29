@@ -1,0 +1,35 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { badgeIcon, notifyNew, notifyState, titleWithCount } from './notify'
+
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
+
+it('counts what needs you in the tab title and puts a bead on the icon', () => {
+  expect(titleWithCount('Virga', 0)).toBe('Virga')
+  expect(titleWithCount('Virga', 2)).toBe('(2) Virga')
+  const colours = { paper: '#fff', ink: '#000', rust: '#a00' }
+  expect(decodeURIComponent(badgeIcon(1, colours))).toContain('<circle')
+  expect(decodeURIComponent(badgeIcon(0, colours))).not.toContain('<circle')
+})
+
+it('tells the browser only about what is new, only when turned on, and never on the first reading', async () => {
+  const shown: string[] = []
+  class FakeNotification {
+    static permission = 'granted'
+    onclick: (() => void) | null = null
+    constructor(title: string) { shown.push(title) }
+    close() { return undefined }
+  }
+  vi.stubGlobal('Notification', FakeNotification)
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+  const seen = new Set<string>()
+  const first = [{ id: 'a', title: 'A needs you', body: 'x', hash: '#desk/work/a' }]
+  expect(notifyState()).toBe('off')
+  localStorage.setItem('virga.notify', 'on')
+  await notifyNew(first, seen, true)
+  expect(shown).toEqual([])
+  await notifyNew([...first, { id: 'b', title: 'B asks you', body: 'y', hash: '#desk/work/b' }], seen, false)
+  expect(shown).toEqual(['B asks you'])
+  await notifyNew([...first, { id: 'b', title: 'B asks you', body: 'y', hash: '#desk/work/b' }], seen, false)
+  expect(shown).toEqual(['B asks you'])
+})

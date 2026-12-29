@@ -99,8 +99,9 @@ function AskRow({ view, data, open, onOpen }: { view: DeskWorkView; data: DeskDa
   // A Work that could not reach its thread is run again from here too, as on its page: no row without a way on.
   const step = nextStep(view) ?? (!ask && view.stage === 'you.delivery' ? 'rerun' : undefined)
   // A blocked or failed Work without a question says what stopped it, briefly; its page has the rest.
-  const line = shortened(ask?.question ?? rowLine(view), 200).text
-  const options = open ? [] : [...new Set((ask?.options ?? []).map(option => option.trim()).filter(Boolean))].slice(0, 4)
+  const held = view.work.heldReply
+  const line = shortened(held ? rowLine(view) : ask?.question ?? rowLine(view), 200).text
+  const options = open || held ? [] : [...new Set((ask?.options ?? []).map(option => option.trim()).filter(Boolean))].slice(0, 4)
   const act = async (run: () => Promise<unknown>) => {
     setBusy(true)
     setError(undefined)

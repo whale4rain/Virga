@@ -1,4 +1,6 @@
 import { jumpKeys, openJump } from './Jump'
+import { useState } from 'react'
+import { notifyState, turnNotifications, type NotifyState } from '../lib/notify'
 import { ChevronDown } from 'lucide-react'
 import { chooseTheme, type ThemeChoice } from '../lib/theme'
 import { Cloud } from '../ui/Cloud'
@@ -26,6 +28,7 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
   const deskName = !current || current.role === 'owner' ? 'Virga' : `${current.name}'s Desk`
   const workOpen = route.page === 'work'
   const go = (next: DeskRoute) => data.go(next)
+  const [notify, setNotify] = useState<NotifyState>(() => notifyState())
 
   const menu: MenuEntry[] = [
     { kind: 'head', label: 'How I work' },
@@ -43,6 +46,14 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
     { kind: 'separator' },
     { kind: 'item', label: 'Open tnega', onSelect: () => { location.href = '/' } },
   ]
+  // Away from the screen: notifications in this browser, asked for only when you choose them.
+  if (notify !== 'unsupported') {
+    menu.splice(menu.findIndex(entry => entry.kind === 'head' && entry.label === 'Appearance'), 0,
+      notify === 'blocked'
+        ? { kind: 'item', label: 'Notifications are blocked', hint: 'allow them in the browser', onSelect: () => undefined }
+        : { kind: 'item', label: notify === 'on' ? 'Stop notifications here' : 'Notify me in this browser', hint: notify === 'on' ? 'they are on' : 'when something needs you', onSelect: () => { void turnNotifications(notify !== 'on').then(setNotify) } },
+      { kind: 'separator' })
+  }
   // What the Desk used is the owner's to see (desk.md, "Usage").
   const usage: MenuEntry = { kind: 'item', label: 'Usage', hint: 'tokens this month', onSelect: () => go({ page: 'usage' }) }
   if (data.snapshot.role !== 'member') menu.splice(menu.findIndex(entry => entry.kind === 'item' && entry.label === 'People') + 1, 0, usage)

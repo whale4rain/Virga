@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { DeskReply, DeskReport, DeskWorkStage, DeskWorkView } from '@virga/client/desk'
 import { age, budgetLine, signalOf, originLine, deskHash, deskRouteFromHash, findWorks, searchWords, greeting, laneOf, lanes, lightOf, loginList, nextStep, rowLine, shortened, stuckReplies, todaySummary, topicLabel, whyLine } from './model'
 import { settleNotices } from './Timeline'
-import { activityOf } from './WorkView'
+import { activityOf, noticeWords } from './WorkView'
 
 function view(stage: DeskWorkStage, extra: Partial<DeskWorkView['work']> = {}, at = 1): DeskWorkView {
   return {
@@ -181,4 +181,18 @@ it('joins Work chips within a day and on one side of "Since you were here"', () 
   expect(settleNotices([chip('a', noon), chip('b', noon + hour)], byId)).toHaveLength(1)
   expect(settleNotices([chip('a', noon), chip('b', noon + 24 * hour)], byId)).toHaveLength(2)
   expect(settleNotices([chip('a', noon), chip('b', noon + hour)], byId, noon + 1)).toHaveLength(2)
+})
+
+it('says a failing check first on a row, and #7 is issue or pull request 7 only', () => {
+  const red: DeskWorkView = { ...view('you.review'), follows: [{ topicId: 'tp', workId: 'w', own: true, context: false }], topics: [{ id: 'tp', sourceId: 's', externalKey: 'pr/44', checks: { state: 'failing', failing: ['test'] } }] }
+  expect(rowLine(red)).toMatch(/^1 check fails on pull request #44 · /)
+  const desk7 = { ...view('ended', { title: 'Tidy the docs' }), topics: [{ id: 'td', sourceId: 'desk', externalKey: 'desk/7' }] }
+  const issue7 = { ...view('ended', { title: 'Bump eslint' }), topics: [{ id: 't7', sourceId: 's', externalKey: 'issue/7' }] }
+  expect(findWorks([desk7, issue7], '#7').map(match => match.view.work.title)).toEqual(['Bump eslint'])
+})
+
+it('shows what the Desk told a Work\'s agent in the owner\'s words, never its instructions', () => {
+  expect(noticeWords('Your last turn ended without a result. Call work_report now: kind ready…')).toBe('Virga reminded it to report what it did.')
+  expect(noticeWords('Your last turn stopped on an error (ECONNRESET). Carry on where you stopped; if the same error comes back, report it with work_report.')).toBe('Virga ran it again after an error stopped it: ECONNRESET.')
+  expect(noticeWords('Something else happened. Then do X with tool_y.')).toBe('Something else happened.')
 })

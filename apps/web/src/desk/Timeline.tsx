@@ -4,7 +4,7 @@ import type { DeskWorkView } from '@virga/client/desk'
 import { deskWorkTouched } from '@virga/client/desk'
 import { Markdown } from '../ui/Markdown'
 import { Bead, Signal } from '../ui/Signal'
-import { deskHash, needsYou, waits, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, originLine } from './model'
+import { deskHash, failingPulls, needsYou, waits, originTopic, rowLine, shortTime, signalOf, stageLabel, topicLabel, originLine } from './model'
 
 function dayOf(at: number, now: number): string {
   const day = new Date(at)
@@ -58,7 +58,9 @@ export function chipsLine(views: readonly DeskWorkView[]): string {
     const word = view.stage === 'you.review' ? 'ready to look at' : view.work.ended ? 'done' : view.group === 'others' ? 'waiting on others' : waits(view) ? 'waiting to start' : 'running'
     counts.set(word, (counts.get(word) ?? 0) + 1)
   }
-  return [...counts].map(([word, n]) => `${n} ${word}`).join(', ')
+  const failing = views.filter(view => failingPulls(view).length > 0).length
+  // A red pull request does not hide among green ones.
+  return [...counts].map(([word, n]) => `${n} ${word}`).join(', ') + (failing ? ` · ${failing === 1 ? '1 has' : `${failing} have`} failing checks` : '')
 }
 
 /**

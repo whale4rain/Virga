@@ -92,6 +92,11 @@ export function lightOf(view: DeskWorkView): DeskLight {
   }
 }
 
+/** Its own open pull requests whose checks fail, as far as the Desk last read them. */
+export function failingPulls(view: DeskWorkView): DeskTopicView[] {
+  return ownPullRequests(view).filter(topic => !topic.closed && topic.checks?.state === 'failing')
+}
+
 /** A Work that needs you: it asks, is stuck, failed or could not reach its thread. Ready to look at is not "needs you" (desk.md, "One count"). */
 export function needsYou(view: DeskWorkView): boolean {
   return view.group === 'you' && view.stage !== 'you.review'
@@ -139,11 +144,20 @@ function endedLabel(view: DeskWorkView): string {
   }
 }
 
-/** One line under the title: the question, else the latest report, else what is happening. */
+/** One line under the title: the question, else the latest report, else what is happening; a failing check is said first. */
 export function rowLine(view: DeskWorkView): string {
+  const failing = failingPulls(view)
+  const line = rowWords(view)
+  if (failing.length === 0) return line
+  const names = failing.flatMap(topic => topic.checks?.failing ?? [])
+  return `${names.length === 1 ? '1 check fails' : names.length > 1 ? `${names.length} checks fail` : 'Checks fail'} on ${topicLabel(failing[0])} · ${line}`
+}
+
+function rowWords(view: DeskWorkView): string {
   const work = view.work
-  if (work.ask) return work.ask.question
+  // A held reply says what happened before its generic question ("Run it again, or stop it?").
   if (work.heldReply && view.group === 'you') return `Virga held back a reply: it carried ${work.heldReply.what}`
+  if (work.ask) return work.ask.question
   if (work.delivery) return `Its thread could not be reached: ${work.delivery.error}`
   if (waitsForSlot(view)) return 'Starts when a running Work ends'
   if (waitsForCap(view)) return 'Starts after the cap is raised, or next month'
@@ -458,7 +472,7 @@ export function matchWork(view: DeskWorkView, words: readonly string[]): WorkMat
   if (words.length === 0) return { view, score: 0 }
   const work = view.work
   const actor = work.mandate.askedBy.actor
-  const places = (view.topics ?? []).map(topic => ({ label: topicLabel(topic), text: `${topicLabel(topic)} ${topic.title ?? ''} ${topic.externalKey}`.toLowerCase() }))
+  const places = (view.topics ?? []).map(topic => ({ key: topic.externalKey, label: topicLabel(topic), text: `${topicLabel(topic)} ${topic.title ?? ''} ${topic.externalKey}`.toLowerCase() }))
   // What it reported, its handoff included (what changed, how it was checked, what is left), newest first.
   const reports = [...(work.reports ?? (work.latestReport ? [work.latestReport] : []))].reverse()
     .flatMap(report => [report.text, ...(report.changes ?? []), ...(report.verified ?? []), ...(report.risks ?? [])])
@@ -468,7 +482,10 @@ export function matchWork(view: DeskWorkView, words: readonly string[]): WorkMat
   for (const word of words) {
     if (holds(title, word)) { score += 3; continue }
     if (holds(`${actor.name ?? ''} ${actor.id}`.toLowerCase(), word)) { score += 2; where ??= `Asked by ${actor.name ?? actor.id}`; continue }
-    const place = places.find(entry => holds(entry.text, word))
+    // `#7` is issue or pull request 7 only, not any key that ends in 7.
+    const place = /^#\d+$/.test(word)
+      ? places.find(entry => new RegExp(`^(issue|pr)/${word.slice(1)}$`).test(entry.key))
+      : places.find(entry => holds(entry.text, word))
     if (place) { score += 2; where ??= place.label; continue }
     // `#7` names an issue or a pull request: it is found there, not in prose.
     if (/^#\d+$/.test(word)) return undefined

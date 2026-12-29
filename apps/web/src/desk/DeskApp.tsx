@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api'
 import { useHost } from '../lib/host'
 import { useTheme } from '../lib/theme'
 import { useConversation, type Conversation as ConversationFeed } from '../lib/conversation'
-import { deskHash, needsYou, PAGE_TITLE, widePage, type DeskRoute } from './model'
+import { deskHash, needsYou, PAGE_TITLE, rowLine, widePage, type DeskRoute } from './model'
 import { Conversation } from './Conversation'
 import { TitleBar } from './TitleBar'
 import { WorkList } from './WorkList'
@@ -16,6 +16,7 @@ import { DeskSources } from './DeskSources'
 import { DeskRules } from './DeskRules'
 import { DeskPeople } from './DeskPeople'
 import { DeskUsage } from './DeskUsage'
+import { notifyNew, setTabIcon, titleWithCount } from '../lib/notify'
 import { chooseDesk, chosenDesk } from './choice'
 
 /** How often the Desk is read again while the page is open, besides each change its stream announces. */
@@ -190,10 +191,29 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     wasOpen.current = panelOpen
   }, [panelOpen])
 
+  // Away from the screen (desk.md): the tab's title and icon count what needs you, and the browser
+  // tells you about what newly does, when you turned that on.
+  const needing = works.filter(needsYou)
   useEffect(() => {
     const work = route.workId ? works.find(view => view.work.id === route.workId) : undefined
-    document.title = work ? `${work.work.title} · Virga` : route.page === 'today' ? 'Virga' : `${PAGE_TITLE[route.page]} · Virga`
-  }, [route.page, route.workId, works])
+    const title = work ? `${work.work.title} · Virga` : route.page === 'today' ? 'Virga' : `${PAGE_TITLE[route.page]} · Virga`
+    document.title = titleWithCount(title, needing.length)
+    setTabIcon(needing.length)
+  }, [route.page, route.workId, works, needing.length])
+  const told = useRef<{ seen: Set<string>; first: boolean }>({ seen: new Set(), first: true })
+  const needKey = needing.map(view => `${view.work.id}:${view.work.ask?.at ?? view.stage}`).join(',')
+  useEffect(() => {
+    if (!snapshot) return
+    const items = works.filter(needsYou).map(view => ({
+      id: `${view.work.id}:${view.work.ask?.at ?? view.stage}`,
+      title: view.work.ask ? `${view.work.title} asks you` : `${view.work.title} needs you`,
+      body: rowLine(view),
+      hash: deskHash({ page: 'work', workId: view.work.id }),
+    }))
+    void notifyNew(items, told.current.seen, told.current.first)
+    told.current.first = false
+    // Read again only when what needs you changes.
+  }, [needKey, snapshot === undefined])
 
   if (!host.desk) {
     // A server with sign-in hides the Desk from someone signed out: ask them to sign in.

@@ -4,6 +4,7 @@ import { DeskApp } from './desk/DeskApp'
 import { deskRouteFromHash, type DeskRoute } from './desk/model'
 import { ConfirmHost } from './lib/dialogs'
 import { HostContext, loadHost, type Host } from './lib/host'
+import { registerWorker } from './lib/notify'
 // The super-agent designs' own look: Geist for words, Fraunces for the greeting, JetBrains Mono for code.
 import '@fontsource-variable/geist/wght.css'
 import '@fontsource-variable/noto-sans-sc/wght.css'
@@ -19,6 +20,8 @@ import './styles/how.css'
 export function routeOf(hash: string): DeskRoute {
   return deskRouteFromHash(hash) ?? { page: 'today' }
 }
+
+registerWorker()
 
 function Root() {
   const [hash, setHash] = useState(location.hash)
