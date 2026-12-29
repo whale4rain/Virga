@@ -52,7 +52,7 @@ async function boot(apiBase: string) {
   ]
   const engine: DeskService = ctx.get('desk')
   const effects = ctx.get('effects')
-  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.resume]) {
+  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt, DESK_EFFECTS.notify, DESK_EFFECTS.resume, DESK_EFFECTS.usage]) {
     effects.handle(kind, async effect => {
       const { deskId, workId, assignmentId, assessmentId } = effect.payload
       if (typeof deskId !== 'string') return

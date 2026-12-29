@@ -10,7 +10,7 @@ import { deskStorePg } from '@virga/desk-store-pg'
 import { sources } from '@virga/sources'
 import { DESK_METER, DESK_METER_MS, deskThreads, stalledRun, usedSince, type DeskProjectHost } from '../src/index.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_revision', 'desk_schema', 'effect', 'schedule']
 const START = Date.UTC(2026, 11, 9, 9, 0)
 
 let db: PGlite
@@ -281,4 +281,31 @@ it('asks the coordinator to answer the person after an outage, only when its las
   await effects.enqueue({ kind: DESK_EFFECTS.resume, key: 'desk-1:resume:2', payload: { deskId: 'desk-1' } })
   await effects.tick()
   expect(sent).toEqual([expect.objectContaining({ sender: { kind: 'agent', id: 'desk' }, recipients: [{ kind: 'agent', id: 'coord' }], kind: 'signal', text: expect.stringContaining('answer it now') })])
+})
+
+it('reads what the coordinator used every few minutes into the Desk\'s usage, and a Work\'s last reading after it ended', async () => {
+  const { ctx, desk, effects, events } = await setup()
+  clock = START
+  await desk.due()
+  events.push(...turn(START + 10_000, START + 70_000, { prompt: 20_000, completion: 2_000 }))
+  clock = START + 5 * 60_000
+  await desk.due()
+  await effects.tick()
+  expect((await desk.usage('desk-1')).days.at(-1)?.coordinator).toEqual({ tokens: 22_000, minutes: 1 })
+  // The next reading starts where this one ended: the same turn is not counted twice.
+  clock = START + 10 * 60_000
+  await desk.due()
+  await effects.tick()
+  expect((await desk.usage('desk-1')).days.at(-1)?.coordinator.tokens).toBe(22_000)
+
+  // A Work's run ends before the meter's next reading: that reading still counts it, once.
+  const { workId, assignmentId } = await running(ctx)
+  await ctx.get('deskStore').atomic('desk-1', async tx => {
+    const assignment = await tx.assignment(assignmentId)
+    if (assignment) await tx.putAssignment({ ...assignment, status: 'ended', endedAt: START + 80_000 })
+  })
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: clock })
+  await effects.tick()
+  expect((await desk.usage('desk-1')).days.at(-1)?.works.tokens).toBe(22_000)
+  expect((await effects.schedules(DESK_METER)).map(entry => entry.key)).toEqual([])
 })

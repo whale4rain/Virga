@@ -129,6 +129,7 @@ export function desk(value: unknown): DeskRecord {
     id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'),
     ...(contacts ? { contacts } : {}), ...(members ? { members } : {}), ...(modelOutage ? { modelOutage } : {}),
     ...(typeof o.modelBackAt === 'number' ? { modelBackAt: o.modelBackAt } : {}),
+    ...(typeof o.capNotice === 'string' ? { capNotice: o.capNotice } : {}),
   }
 }
 
@@ -233,9 +234,13 @@ function limits(value: unknown): Partial<DeskLimits> {
   const slots = optNum(o, 'slots')
   const dailyWorks = optNum(o, 'dailyWorks')
   const budget = o.budget ? obj(o.budget, 'budget') : undefined
+  const monthlyTokens = optNum(o, 'monthlyTokens')
+  const price = o.tokenPrice ? obj(o.tokenPrice, 'tokenPrice') : undefined
   return {
     ...(slots !== undefined ? { slots } : {}),
     ...(dailyWorks !== undefined ? { dailyWorks } : {}),
+    ...(monthlyTokens !== undefined ? { monthlyTokens } : {}),
+    ...(price ? { tokenPrice: { perMillion: num(price, 'perMillion'), currency: str(price, 'currency') } } : {}),
     ...(budget ? { budget: { tokens: num(budget, 'tokens'), minutes: num(budget, 'minutes') } } : {}),
   }
 }

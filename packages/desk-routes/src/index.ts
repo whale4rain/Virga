@@ -42,6 +42,9 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  *   (`{ subject, text }`, the owner's note), `DELETE /api/desk/memory/<id>`.
  * - `GET /api/desk/health` (the owner): `{ ok, checks }`, what keeps the Desk from working
  *   (the model, a Source's key or reach, replies that did not get through).
+ * - `GET /api/desk/usage?month=YYYY-MM` (the owner): tokens and minutes the Desk used that
+ *   month (default this one, UTC), day by day for its Works and its coordinator, with the
+ *   Policy's `limits.monthlyTokens` cap and, with `limits.tokenPrice`, a cost.
  * - `GET /api/desk/keys` (the owner): the keys this server's Sources use and
  *   whether each is saved, never a value; `PUT /api/desk/keys/<NAME>` (`{ value }`)
  *   keeps one in the Desk folder's secrets, `DELETE` forgets it.
@@ -385,6 +388,12 @@ export const deskRoutes = {
       if (extra) throw new HttpError(404, 'not found')
       await desk.forget(deskId, id)
       sendJson(res, 200, { ok: true })
+    })
+    handle('GET', '/api/desk/usage', 'exact', async (req, res, url) => {
+      // The owner's: what the Desk costs is theirs to see and cap.
+      const deskId = await signedIn(req, 'owner')
+      const month = url.searchParams.get('month') ?? undefined
+      sendJson(res, 200, await desk.usage(deskId, month ? { month } : {}))
     })
     const health = config.health
     if (health) {
