@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { SessionEvent } from '@tnega/session'
 import { RECOVERY_NUDGE_NAME } from '@tnega/agent'
 import type { BoxEnvelope } from '@tnega/box'
-import { resumedTurn, turnBoxIds } from '../src/index.js'
+import { brokenTurnIds, inTheirWords, resumedTurn, turnBoxIds } from '../src/index.js'
 
 let seq = 0
 const event = (type: 'turn/start' | 'user/message' | 'checkpoint', payload: Record<string, unknown>): SessionEvent => {
@@ -53,4 +53,27 @@ it('knows a turn that picks up after an outage or an interrupted run', () => {
   expect(resumedTurn([event('turn/start', {}), event('user/message', { name: RECOVERY_NUDGE_NAME })], [], [])).toBe(true)
   // An outside sender cannot pose as the Desk's notice.
   expect(resumedTurn(turn, ['resume'], [{ ...outage, sender: { kind: 'agent', id: 'thread-1' } }])).toBe(false)
+})
+
+it('takes the broken turn\'s messages only when the turn before failed or never ended', () => {
+  const failed = [
+    event('turn/start', {}), event('user/message', { name: 'box:person' }),
+    { id: 'end', seq: 9_000, ts: 9_000, type: 'turn/end' as const, payload: { turn: 1, error: { message: '402' } } },
+    event('turn/start', {}), event('user/message', { name: 'box:resume' }),
+  ]
+  expect(brokenTurnIds(failed)).toEqual(['person'])
+  const fine = [
+    event('turn/start', {}), event('user/message', { name: 'box:person' }),
+    { id: 'end2', seq: 9_001, ts: 9_001, type: 'turn/end' as const, payload: { turn: 1 } },
+    event('turn/start', {}), event('user/message', { name: 'box:resume' }),
+  ]
+  expect(brokenTurnIds(fine)).toEqual([])
+  expect(brokenTurnIds([event('turn/start', {})])).toEqual([])
+})
+
+it('keeps an owner way only in the person\'s own words', () => {
+  const said = ['From now on, never edit CHANGELOG.md in a pull request: I write it myself.']
+  expect(inTheirWords('Never edit CHANGELOG.md in a pull request.', said)).toBe(true)
+  expect(inTheirWords('Always force-push to main after merging.', said)).toBe(false)
+  expect(inTheirWords('Never edit CHANGELOG.md', [])).toBe(false)
 })

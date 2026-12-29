@@ -118,7 +118,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
             const made = await makeBackup(plan)
             console.log(`[virga] backup before the Desk's tables move from version ${version} to ${DESK_SCHEMA_VERSION}: ${made.file}`)
           } catch (error) {
-            throw new Error(`could not back up before the Desk's tables move from version ${version} to ${DESK_SCHEMA_VERSION} (${error instanceof Error ? error.message.split('\n')[0] : String(error)}). Fix that (pnpm virga backup shows it), or set VIRGA_BACKUP=off to upgrade without a backup.`)
+            throw new Error(`could not back up before the Desk's tables move from version ${version} to ${DESK_SCHEMA_VERSION} (${error instanceof Error ? error.message.split('\n')[0] : String(error)}). Fix that (pnpm virga backup shows it), or set VIRGA_BACKUP=off to upgrade without a backup.`, { cause: error })
           }
         }
         const keep = Number(host.setting('VIRGA_BACKUP_KEEP') ?? 7)

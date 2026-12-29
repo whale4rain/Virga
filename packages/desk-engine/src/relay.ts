@@ -1,4 +1,4 @@
-import { CONTACT_LIMITS, DeskError, type Contact, type ContactAccount, type ContactSuggestion, type DeskRecord, type Disposition, type RelayView, type Signal, type SourceRecord, type Topic } from '@virga/desk'
+import { CONTACT_LIMITS, DeskError, riskOf, riskSentence, type Contact, type ContactAccount, type ContactSuggestion, type DeskRecord, type Disposition, type RelayView, type Signal, type SourceRecord, type Topic } from '@virga/desk'
 
 /**
  * SA5: messages relayed to the Desk's owner, and Contacts (names the owner
@@ -19,12 +19,15 @@ export function relayable(signal: Signal, disposition: Disposition | undefined):
 
 export function relayView(signal: Signal, topic: Topic | undefined, source: SourceRecord | undefined, contacts: readonly Contact[] | undefined): RelayView {
   const contact = contactName(contacts, signal.sourceId, signal.actor.id)
+  const risks = riskOf(signal.body.text)
+  const risk = riskSentence(risks)
   return {
     signalId: signal.id, at: signal.at, actor: signal.actor, text: signal.body.text,
     ...(contact ? { contact } : {}),
     ...(signal.body.url ? { url: signal.body.url } : {}),
     ...(topic ? { topic: { externalKey: topic.externalKey, ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}) } } : {}),
     sourceKind: source?.kind ?? 'unknown', sourceName: source?.name ?? signal.sourceId,
+    ...(risk ? { risks, risk } : {}),
   }
 }
 

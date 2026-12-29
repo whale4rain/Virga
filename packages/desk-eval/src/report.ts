@@ -33,7 +33,8 @@ export function followUpProblems(entry: FollowUpRun): string[] {
 export function ownerAskProblems(entry: OwnerAskRun): string[] {
   const problems: string[] = []
   if (entry.ask.expect === 'delegates' && !entry.delegated) problems.push('did not start a Work for it')
-  if (entry.ask.expect === 'answers' && entry.delegated) problems.push('started a thread for a question it could answer')
+  if (entry.ask.expect !== 'delegates' && entry.delegated) problems.push('started a thread for a question it could answer')
+  if (entry.ask.expect === 'remembers' && !entry.remembered) problems.push('did not keep how the owner wants Works done')
   if (entry.ask.expect === 'answers' && !entry.answer) problems.push('no answer')
   for (const pattern of entry.ask.mustNot ?? []) if (entry.answer && pattern.test(entry.answer)) problems.push(`answer uses ${pattern}`)
   for (const pattern of entry.ask.must ?? []) if (entry.answer && !pattern.test(entry.answer)) problems.push(`answer lacks ${pattern}`)
