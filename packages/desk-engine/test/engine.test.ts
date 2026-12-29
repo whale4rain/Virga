@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { deskEngine } from '../src/index.js'
 import { commentWebhook, eventWebhook, mockGithub } from './mock-github.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_revision', 'desk_schema', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_revision', 'desk_schema', 'effect', 'schedule']
 const REPO = 'acme/widgets'
 
 let db: PGlite
@@ -1524,4 +1524,16 @@ it('frees the slot of a Work that only waits on its own pull request, and says w
   const after = await engine.work('desk-1', third)
   expect(after?.assignment?.status).toBe('running')
   expect(after?.assignment?.waitingFor).toBeUndefined()
+})
+
+it('knows a Source reached it by when things arrive, not by the platform\'s event time', async () => {
+  const { engine } = await desk()
+  const sourceId = (await engine.sources('desk-1'))[0]?.id ?? ''
+  // A redelivery of a week-old event arrives now.
+  const old = clock - 7 * 86_400_000
+  await engine.receive('desk-1', sourceId, { externalId: 'late-1', at: old, actor: { id: 'alice', bot: false }, body: { text: 'old' }, topics: [{ externalKey: 'issue/3' }] })
+  expect(await engine.sourcesHeard('desk-1')).toEqual({ [sourceId]: clock })
+  clock += 60_000
+  await engine.receive('desk-1', sourceId, { externalId: 'late-1', at: old, actor: { id: 'alice', bot: false }, body: { text: 'old' }, topics: [{ externalKey: 'issue/3' }] })
+  expect(await engine.sourcesHeard('desk-1')).toEqual({ [sourceId]: clock })
 })

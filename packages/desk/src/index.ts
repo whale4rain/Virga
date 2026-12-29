@@ -108,7 +108,8 @@ export function internalsIn(text: string, workspace?: string): string | undefine
 const TOKEN_SHAPES: ReadonlyArray<{ pattern: RegExp; what: string }> = [
   { pattern: /\bgh[pousr]_[A-Za-z0-9]{30,}/u, what: 'a GitHub token' },
   { pattern: /\bgithub_pat_[A-Za-z0-9_]{40,}/u, what: 'a GitHub token' },
-  { pattern: /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}/u, what: 'an API key' },
+  // A key has digits; kebab-case words ("sk-learn-compatible-…") do not.
+  { pattern: /\bsk-(?:proj-|ant-)?(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}/u, what: 'an API key' },
   { pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
   { pattern: /\bxapp-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
   { pattern: /\bAKIA[0-9A-Z]{16}\b/u, what: 'an AWS key' },
@@ -300,7 +301,21 @@ export interface TopicRef {
   externalKey: string
   title?: string
   url?: string
+  /** What the Topic is about, in the Source's own words (an issue's or pull request's body), clipped to {@link TOPIC_SUMMARY_CHARS}. Outside words: quote them. */
+  summary?: string
   replyPath?: ReplyPath
+}
+
+/** The most of a Topic's summary the Desk keeps. */
+export const TOPIC_SUMMARY_CHARS = 2_000
+
+/** A summary as the Desk keeps it: trimmed, at most {@link TOPIC_SUMMARY_CHARS}. */
+export function topicSummary(text: string | undefined): string | undefined {
+  const trimmed = text?.trim()
+  if (!trimmed) return undefined
+  // By characters, not UTF-16 units: half an emoji is not valid JSON for Postgres.
+  const chars = Array.from(trimmed)
+  return chars.length > TOPIC_SUMMARY_CHARS ? `${chars.slice(0, TOPIC_SUMMARY_CHARS).join('')}…` : trimmed
 }
 
 /** What a Source hands to {@link DeskService.receive}. */
@@ -358,6 +373,8 @@ export interface Topic {
   externalKey: string
   title?: string
   url?: string
+  /** See {@link TopicRef.summary}; the latest one heard. */
+  summary?: string
   replyPaths: ReplyPath[]
   /** Gated Signals waiting for an Assessment, with their strength. */
   queued: QueuedSignal[]

@@ -314,6 +314,12 @@ importers:
       '@tnega/llm':
         specifier: workspace:*
         version: link:../../tnega/packages/llm
+      '@tnega/process':
+        specifier: workspace:*
+        version: link:../../tnega/packages/process/process
+      '@tnega/process-local':
+        specifier: workspace:*
+        version: link:../../tnega/packages/process/process-local
       '@tnega/project':
         specifier: workspace:*
         version: link:../../tnega/packages/project/project

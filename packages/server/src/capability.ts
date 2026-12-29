@@ -324,5 +324,9 @@ export function deskProjectExtensions(deskOf: () => DeskService) {
 
 /** The values in the server's environment that are keys: a name ending in KEY, TOKEN, SECRET or PASSWORD. */
 export function serverSecrets(env: NodeJS.ProcessEnv): string[] {
-  return Object.entries(env).flatMap(([name, value]) => /(?:KEY|TOKEN|SECRET|PASSWORD)$/u.test(name) && value && value.trim().length >= 8 ? [value.trim()] : [])
+  // Not a path or words: a `*_KEY` that names a file would block every reply that names it.
+  return Object.entries(env).flatMap(([name, value]) => {
+    const held = value?.trim() ?? ''
+    return /(?:KEY|TOKEN|SECRET|PASSWORD)$/u.test(name) && held.length >= 8 && !/[\s/\\]/u.test(held) ? [held] : []
+  })
 }

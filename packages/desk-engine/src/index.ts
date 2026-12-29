@@ -83,6 +83,7 @@ import {
   quotedField,
   quotedLines,
   WORK_LIST_ENDED,
+  topicSummary,
 } from '@virga/desk'
 import { DEFAULT_POLICY, acceptsInferred, actingRules, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@virga/policy'
 import { launchable, overBudget, replay, rulesNotReady, slotFree, startedByRules, waitingAssignments } from './act.js'
@@ -452,6 +453,8 @@ class DeskEngine extends DeskService {
       const source = await tx.source(sourceId)
       if (!source) throw new DeskError(`Source ${sourceId} not found`, 'DESK_NOT_FOUND')
       if (!source.enabled) return { status: 'filtered', reason: 'source_off' } satisfies ReceiveResult
+      // Reached: by arrival, since a platform's event time can be days old (a poll, a redelivery).
+      await tx.sourceHeard(sourceId, this.now())
       const known = await tx.signalByExternal(sourceId, input.externalId)
       if (known) return { status: 'duplicate', signalId: known.id } satisfies ReceiveResult
       const topics: Topic[] = []
@@ -489,6 +492,8 @@ class DeskEngine extends DeskService {
     const topic: Topic = existing ?? { id: randomUUID(), deskId: tx.deskId, sourceId, externalKey: ref.externalKey, replyPaths: [], queued: [] }
     if (ref.title) topic.title = ref.title
     if (ref.url) topic.url = ref.url
+    const summary = topicSummary(ref.summary)
+    if (summary) topic.summary = summary
     const path = ref.replyPath
     if (path && !topic.replyPaths.some(known => sameReplyPath(known, path))) topic.replyPaths.push(path)
     return topic
@@ -1059,7 +1064,11 @@ class DeskEngine extends DeskService {
     // From this transaction's reads: asking the Desk again here would wait on its own lock.
     const desk = await tx.desk()
     const sources = await tx.sources()
-    const own = desk ? await this.secretsOf(desk, sources).catch(() => []) : []
+    const own = desk ? await this.secretsOf(desk, sources).catch((error: unknown) => {
+      // Token shapes still hold; the saved values could not be read this time.
+      this.log({ level: 'warn', deskId: tx.deskId, text: `could not read the Desk's keys to check a reply: ${errorText(error)}` })
+      return []
+    }) : []
     const hooks = sources.flatMap(source => source.hookSecret ? [source.hookSecret] : [])
     return [...own, ...hooks]
   }
@@ -1067,7 +1076,7 @@ class DeskEngine extends DeskService {
   /** Tells the owner a reply was kept back for a secret; the reply itself stays out of the notice. */
   private async secretHeld(tx: DeskTx, work: Work | undefined, what: string): Promise<void> {
     this.log({ level: 'warn', deskId: tx.deskId, ...(work ? { workId: work.id } : {}), text: `a reply was not posted: it carried ${what}` })
-    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `secret:${work?.id ?? 'desk'}:${randomUUID()}`), payload: { deskId: tx.deskId, ...(work ? { workId: work.id } : {}), text: `A reply was not posted because it carried ${what}. Nothing left this server. If the key was real, it is still only here; open the Work to see what it tried to say.` } })
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `secret:${work?.id ?? 'desk'}:${what}`), payload: { deskId: tx.deskId, ...(work ? { workId: work.id } : {}), text: `A reply was not posted because it carried ${what}. Nothing left this server. If the key was real, it is still only here; open the Work to see what it tried to say.` } })
   }
 
   private async queueReply(tx: DeskTx, work: Work | undefined, topic: Topic, purpose: OutboxPurpose, text: string): Promise<OutboxMessage | undefined> {
@@ -1650,6 +1659,9 @@ class DeskEngine extends DeskService {
         const text = input.text?.trim()
         if (!text) throw new DeskError('a reply needs text', 'DESK_INVALID')
         const topic = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
+        // The owner typed it: say so to them, and post nothing.
+        const secret = secretIn(text, await this.knownSecrets(tx))
+        if (secret) throw new DeskError(`this reply was not posted: it carries ${secret}. Leave the key out and send it again`, 'DESK_INVALID')
         if (!topic || !await this.queueReply(tx, undefined, topic, 'answer', text)) throw new DeskError('there is nowhere to reply to this message', 'DESK_INVALID')
       }
       const next: Disposition = { kind: 'filtered', reason: disposition.reason, relay: { action: input.action, by: input.by, at: this.now() } }

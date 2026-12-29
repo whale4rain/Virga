@@ -44,7 +44,8 @@ it('writes a log line on one line, and the same one at most once in a window', (
 it('finds a secret in a reply, by its saved value or its shape, and names it without the value', () => {
   expect(secretIn('Token is ghp_mocktoken123, use it', ['ghp_mocktoken123'])).toBe('one of this Desk\'s saved keys')
   expect(secretIn('use ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123 here')).toBe('a GitHub token')
-  expect(secretIn('key sk-proj-abcdefghijklmnopqrstuvwx')).toBe('an API key')
+  expect(secretIn('key sk-proj-abcdefgh1jklmnopqrstuvwx')).toBe('an API key')
+  expect(secretIn('we use sk-learn-compatible-transformers here')).toBeUndefined()
   expect(secretIn('xoxb-1234567890-abcdef')).toBe('a Slack token')
   expect(secretIn('-----BEGIN OPENSSH PRIVATE KEY-----')).toBe('a private key')
   expect(secretIn('Fixed in 3f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39; see the PR. Risk-free.', ['short'])).toBeUndefined()

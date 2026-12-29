@@ -14,6 +14,8 @@
     "@tnega/home": "workspace:*",
     "@tnega/host": "workspace:*",
     "@tnega/llm": "workspace:*",
+    "@tnega/process": "workspace:*",
+    "@tnega/process-local": "workspace:*",
     "@tnega/project": "workspace:*",
     "@tnega/runtime": "workspace:*",
     "@tnega/sandbox-local": "workspace:*",

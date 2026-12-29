@@ -215,9 +215,10 @@ export function topic(value: unknown): Topic {
   const o = obj(value, 'topic')
   const title = optStr(o, 'title')
   const url = optStr(o, 'url')
+  const summary = optStr(o, 'summary')
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), sourceId: str(o, 'sourceId'), externalKey: str(o, 'externalKey'),
-    ...(title !== undefined ? { title } : {}), ...(url !== undefined ? { url } : {}),
+    ...(title !== undefined ? { title } : {}), ...(url !== undefined ? { url } : {}), ...(summary !== undefined ? { summary } : {}),
     replyPaths: list(o, 'replyPaths', replyPath), queued: list(o, 'queued', queued),
     ...(o.assessment ? { assessment: assessment(o.assessment) } : {}),
     ...(o.closed ? { closed: closed(o.closed) } : {}),

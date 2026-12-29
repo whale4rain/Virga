@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
@@ -63,8 +63,26 @@ export function otherDatabase(databaseUrl: string, name: string): string {
 }
 
 async function tarFolder(folder: string, out: string, exclude: readonly string[]): Promise<void> {
-  const args = ['-cf', out, ...exclude.map(path => `--exclude=./${path.split(sep).join('/')}`), '-C', folder, '.']
-  await run('tar', args, { maxBuffer: 16 * 1024 * 1024 })
+  // A live server writes while this reads: a file that changed is taken as it was read (GNU tar exit 1), not a failed backup.
+  const args = ['-cf', out, '--warning=no-file-changed', '--ignore-failed-read', ...exclude.map(path => `--exclude=./${path.split(sep).join('/')}`), '-C', folder, '.']
+  try {
+    await run('tar', args, { maxBuffer: 16 * 1024 * 1024 })
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 1 && existsSync(out))) throw error
+  }
+}
+
+/** Moves a finished file into place whole; across disks, through a hidden copy beside it. */
+async function moveInto(from: string, to: string): Promise<void> {
+  try {
+    await rename(from, to)
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'EXDEV')) throw error
+    const beside = join(dirname(to), `.${basename(to)}.partial`)
+    await copyFile(from, beside)
+    await chmod(beside, 0o600)
+    await rename(beside, to)
+  }
 }
 
 /** Makes one backup file in `plan.dir`; answers where it is. */
@@ -90,12 +108,13 @@ export async function makeBackup(plan: BackupPlan, now: number = Date.now()): Pr
     await writeFile(join(stage, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
     const name = `${PREFIX}${new Date(now).toISOString().replace(/[:.]/gu, '-')}.tgz`
     const file = join(plan.dir, name)
-    const partial = `${file}.partial`
+    // Written in the private stage folder, then moved: it holds the master key, so never readable by others.
+    const partial = join(stage, `${name}.partial`)
     const parts = ['manifest.json', 'db.dump', ...['home.tar', 'members.tar', 'server.tar', 'config.json'].filter(part => existsSync(join(stage, part)))]
     await run('tar', ['-czf', partial, '-C', stage, ...parts])
     // Whole or not at all: a backup cut short never looks like one.
-    await run('mv', [partial, file])
-    await run('chmod', ['600', file])
+    await chmod(partial, 0o600)
+    await moveInto(partial, file)
     return { file, at: now, bytes: (await stat(file)).size }
   } finally {
     await rm(stage, { recursive: true, force: true })
