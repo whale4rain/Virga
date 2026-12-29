@@ -882,7 +882,8 @@ export interface CandidateSignal {
 export interface Candidate {
   assessmentId: string
   topicId: string
-  topic: { title?: string; url?: string; sourceKind: string; sourceName: string }
+  /** `summary` is the issue's or pull request's body as last heard: outside words, quoted wherever it is shown. */
+  topic: { title?: string; url?: string; summary?: string; sourceKind: string; sourceName: string }
   signals: CandidateSignal[]
   /** Works on this Topic, including ended ones, so the coordinator does not start a duplicate. */
   works: Array<{ id: string; title: string; stage: WorkStage }>
@@ -928,6 +929,8 @@ export interface TopicView {
   url?: string
   closed?: { at: number; outcome: 'merged' | 'closed' }
   lastSignalAt?: number
+  /** The issue's or pull request's body, as last heard ({@link TopicRef.summary}): outside words. */
+  summary?: string
 }
 
 /** A Work with the request it came from and the Topics it follows (`GET /api/desk/works/:id`). */

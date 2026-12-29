@@ -685,7 +685,7 @@ class DeskEngine extends DeskService {
     }
     return {
       assessmentId: assessment.id, topicId: topic.id,
-      topic: { ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}), sourceKind: source?.kind ?? 'unknown', sourceName: source?.name ?? topic.sourceId },
+      topic: { ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}), ...(topic.summary ? { summary: topic.summary } : {}), sourceKind: source?.kind ?? 'unknown', sourceName: source?.name ?? topic.sourceId },
       signals, works,
       ...(signals.some(entry => entry.strength === 'inferred') ? await this.rulesFor(tx) : {}),
     }
@@ -1922,6 +1922,7 @@ class DeskEngine extends DeskService {
         id: topic.id, sourceId: topic.sourceId, externalKey: topic.externalKey,
         ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}),
         ...(topic.closed ? { closed: topic.closed } : {}), ...(at !== undefined ? { lastSignalAt: at } : {}),
+        ...(topic.summary ? { summary: topic.summary } : {}),
       })
     }
     return topics
