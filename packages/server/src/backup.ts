@@ -106,10 +106,15 @@ async function openFile(from: string, to: string, passphrase: string): Promise<v
   const decipher = createDecipheriv('aes-256-gcm', await keyFrom(passphrase, salt), iv)
   decipher.setAuthTag(tag)
   const start = MAGIC.length + SALT_BYTES + IV_BYTES
+  if (size < start + TAG_BYTES) throw new Error(`${basename(from)} is cut short: it is not a whole backup`)
   try {
     await pipeline(createReadStream(from, { start, end: size - TAG_BYTES - 1 }), decipher, createWriteStream(to, { mode: 0o600 }))
   } catch (error) {
-    throw new Error('the passphrase does not open this backup (or the file was changed)', { cause: error })
+    // Only a failed check of the tag means the wrong passphrase; a full disk is a full disk.
+    if (error instanceof Error && /unable to authenticate|bad decrypt/iu.test(error.message)) {
+      throw new Error('the passphrase does not open this backup (or the file was changed)', { cause: error })
+    }
+    throw error
   }
 }
 
@@ -232,11 +237,15 @@ async function unpack(file: string, passphrase?: string): Promise<{ stage: strin
     } else {
       await run('tar', ['-xzf', file, '-C', stage])
     }
+    return { stage, manifest: manifestFrom(file, JSON.parse(await readFile(join(stage, 'manifest.json'), 'utf8'))) }
   } catch (error) {
+    // Opened, the files hold the master key in the clear: never left behind.
     await rm(stage, { recursive: true, force: true })
     throw error
   }
-  const raw: unknown = JSON.parse(await readFile(join(stage, 'manifest.json'), 'utf8'))
+}
+
+function manifestFrom(file: string, raw: unknown): BackupManifest {
   if (typeof raw !== 'object' || raw === null || Reflect.get(raw, 'format') !== 1) throw new Error(`${basename(file)} is not a Virga backup`)
   const text = (key: string): string | undefined => {
     const value: unknown = Reflect.get(raw, key)
@@ -248,12 +257,9 @@ async function unpack(file: string, passphrase?: string): Promise<{ stage: strin
   const configFile = text('configFile')
   const serverEnv = text('serverEnv')
   return {
-    stage,
-    manifest: {
-      format: 1, at: text('at') ?? '', schema: typeof schema === 'number' ? schema : 0, home: text('home') ?? '',
-      ...(membersRoot ? { membersRoot } : {}), ...(serverDir ? { serverDir } : {}), ...(configFile ? { configFile } : {}),
-      ...(serverEnv ? { serverEnv } : {}),
-    },
+    format: 1, at: text('at') ?? '', schema: typeof schema === 'number' ? schema : 0, home: text('home') ?? '',
+    ...(membersRoot ? { membersRoot } : {}), ...(serverDir ? { serverDir } : {}), ...(configFile ? { configFile } : {}),
+    ...(serverEnv ? { serverEnv } : {}),
   }
 }
 

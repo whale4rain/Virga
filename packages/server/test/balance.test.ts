@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { balanceCheck, balanceFrom, balanceUrl, cachedBalance, formatBalance, type ModelBalance } from '../src/index.js'
+import { balanceCheck, balanceFrom, modelBalance, balanceUrl, cachedBalance, formatBalance, type ModelBalance } from '../src/index.js'
 
 it('reads what is left from a DeepSeek-style answer, and nothing from another shape', () => {
   expect(balanceFrom({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '12.40', granted_balance: '0', topped_up_balance: '12.40' }] }))
@@ -41,4 +41,13 @@ it('asks at most every ten minutes, and keeps the last answer through a failed r
   fail = true
   expect(await cached()).toMatchObject({ amount: 1 })
   expect(reads).toBe(2)
+})
+
+it('keeps the last balance through a refused read', async () => {
+  let status = 200
+  const fetcher: typeof fetch = async () => status === 200 ? Response.json({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '5' }] }) : new Response('', { status })
+  const env = { VIRGA_BALANCE_URL: 'http://127.0.0.1:1/user/balance', TNEGA_API_KEY: 'sk-mock' }
+  expect(await modelBalance(env, fetcher)).toMatchObject({ amount: 5 })
+  status = 500
+  await expect(modelBalance(env, fetcher)).rejects.toThrow(/500/)
 })

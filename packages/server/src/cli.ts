@@ -50,7 +50,8 @@ async function backupCommand(args: readonly string[], env: NodeJS.ProcessEnv): P
   const { databaseUrl, setting } = await settingsOf(env)
   const plan = backupPlan(databaseUrl, setting)
   if (args[0] === 'check') {
-    const file = args[1] ?? (await backupsIn(plan.dir))[0]?.file
+    const named = args.slice(1).find((arg, at, rest) => !arg.startsWith('--') && !rest[at - 1]?.startsWith('--'))
+    const file = named ?? (await backupsIn(plan.dir))[0]?.file
     if (!file) throw new Error(`no backup in ${plan.dir}: run virga backup first`)
     const checked = await checkBackup(file, databaseUrl, await passphraseOf(args, setting))
     process.stdout.write(`ok: ${file} (made ${checked.at}) restores: Desk schema ${checked.schema}, ${checked.desks} Desks, ${checked.works} Works; with ${checked.files.join(', ') || 'no files'}\n`)

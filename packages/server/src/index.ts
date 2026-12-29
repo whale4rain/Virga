@@ -111,7 +111,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         commands: commandsStatus(name => host.setting(name)),
         probeModel: () => probeModel(),
         // The provider's balance, every 10 minutes, so the owner hears before it runs out (VIRGA_BALANCE=off: never).
-        ...(host.setting('VIRGA_BALANCE') !== 'off' ? { balance: cachedBalance(() => modelBalance()) } : {}),
+        ...(host.setting('VIRGA_BALANCE') !== 'off' ? { balance: cachedBalance(() => modelBalance(withSetting(process.env, 'VIRGA_BALANCE_URL', host.setting('VIRGA_BALANCE_URL')))) } : {}),
         ...(() => {
           const warn = Number(host.setting('VIRGA_BALANCE_WARN'))
           return Number.isFinite(warn) && warn > 0 ? { balanceWarn: warn } : {}
@@ -162,6 +162,11 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
       console.log(`[virga] the Desk is on: ${['GitHub', ...extraSources.map(kind => SOURCE_TITLES[kind])].join(', ')} webhooks reach /hooks/<id>; the Desk screen is at /virga/`)
     },
   }
+}
+
+/** The environment with one setting from server.env added, when it has one. */
+function withSetting(env: NodeJS.ProcessEnv, name: string, value: string | undefined): NodeJS.ProcessEnv {
+  return value ? { ...env, [name]: value } : env
 }
 
 /** The server's own secrets among its settings: the master key and the database password. */

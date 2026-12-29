@@ -175,7 +175,8 @@ export function checksOf(runs: ReadonlyArray<Obj | undefined>): TopicChecks | un
     const known = latest.get(name)
     if (!known || (num(run, 'id') ?? 0) > (num(known, 'id') ?? 0)) latest.set(name, run)
   }
-  const failing = [...latest].filter(([, run]) => FAILED_CHECKS.has(str(run, 'conclusion') ?? '')).map(([name]) => name).sort()
+  // A cancelled check never passed: on the page it is not green (it does not start a Work, though).
+  const failing = [...latest].filter(([, run]) => FAILED_CHECKS.has(str(run, 'conclusion') ?? '') || str(run, 'conclusion') === 'cancelled').map(([name]) => name).sort()
   if (failing.length > 0) return { state: 'failing', failing }
   if ([...latest.values()].some(run => str(run, 'status') !== 'completed')) return { state: 'pending' }
   return latest.size > 0 ? { state: 'passing' } : undefined
