@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { workMarker } from '@virga/desk'
-import { SERVER_INTERNALS, workTools } from '../src/index.js'
+import { SERVER_INTERNALS, withoutNames, workTools } from '../src/index.js'
 
 it('keeps a Desk Work thread\'s reports unread by the coordinator, and only those', () => {
   const tools = workTools(() => { throw new Error('the Desk is not needed here') })
@@ -27,4 +27,12 @@ it('starts a Desk Work\'s thread in its checkout', () => {
   expect(tools.threadFolder({ kind: 'desk' }, { goal: `${workMarker('w1')} Fix the typo` })).toBe('works/w1')
   expect(tools.threadFolder({ kind: 'desk' }, { goal: 'Look into it' })).toBeUndefined()
   expect(tools.threadFolder({ kind: 'coding' }, { goal: `${workMarker('w1')} Fix the typo` })).toBeUndefined()
+})
+
+it('checks only a reply\'s prose: links, code and repository names pass', () => {
+  const named = (text: string) => SERVER_INTERNALS.test(withoutNames(text))
+  expect(named('Opened https://github.com/whale4rain/virga-sandbox/pull/45 with the fix.')).toBe(false)
+  expect(named('Fixed `this session` handling in whale4rain/virga-sandbox and src/sandbox/roots.ts.')).toBe(false)
+  expect(named('No sandbox backend here, so I stopped.')).toBe(true)
+  expect(named('The log is in /srv/alice/works/w1/out.txt')).toBe(true)
 })

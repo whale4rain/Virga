@@ -74,9 +74,30 @@ function optionList(value: unknown): string[] | undefined {
   return value
 }
 
+/** A reply's prose, without its links, code spans, `owner/repo` names and relative paths. */
+export function withoutNames(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/gu, ' ')
+    .replace(/`[^`\n]*`/gu, ' ')
+    .replace(/\bhttps?:\/\/\S+/giu, ' ')
+    // `owner/repo` and relative paths in the code; an absolute or home path is still checked.
+    .replace(/(?:^|(?<=[\s(]))[A-Za-z\d][\w.-]*\/[\w./-]+/gu, ' ')
+}
+
 function refuseInternals(text: string): void {
-  const named = SERVER_INTERNALS.exec(text)?.[0] ?? internalsIn(text)
-  if (named) throw new ToolInputError(`The reply names how this server runs you ("${named}"). The person who asked never hears that: say in plain words what is done and what is missing, for example "I'm blocked on access I don't have, and I've asked the owner." Put the details in text, for the owner.`)
+  const named = internalsNamed(text)
+  if (named) throw new ToolInputError(refusal(named))
+}
+
+/** What in a reply's prose names how this server runs a Work, if anything. */
+function internalsNamed(text: string): string | undefined {
+  // Links, code and repository names are the work's own words: only the prose is checked.
+  const prose = withoutNames(text)
+  return SERVER_INTERNALS.exec(prose)?.[0] ?? internalsIn(prose)
+}
+
+function refusal(named: string): string {
+  return `The reply names how this server runs you ("${named}"). The person who asked never hears that: say in plain words what is done and what is missing, for example "I'm blocked on access I don't have, and I've asked the owner." Put the details in text, for the owner.`
 }
 
 export function workTools(deskOf: () => DeskService) {
@@ -141,8 +162,13 @@ export function workTools(deskOf: () => DeskService) {
           const question = optionalText(value, 'question')
           const answers = optionList(value.options)
           const reply = optionalText(value, 'reply')
-          if (reply) refuseInternals(reply)
           const pr = optionalText(value, 'pr')
+          const refused = reply ? internalsNamed(reply) : undefined
+          if (refused) {
+            // Where it stands still reaches the owner, so a thread that gives up here is not silent.
+            await desk.report(deskId, caller(options.agentId), { kind: 'progress', text, ...(pr ? { pr } : {}) })
+            throw new ToolInputError(`${refusal(refused)} Your text is kept as progress; call work_report again with kind ${value.kind} and the plain reply.`)
+          }
           const view = await desk.report(deskId, caller(options.agentId), {
             kind: value.kind, text, ...(question ? { question } : {}), ...(question && answers ? { options: answers } : {}), ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
           })

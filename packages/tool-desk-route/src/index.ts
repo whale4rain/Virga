@@ -1,6 +1,6 @@
 import type { Context } from '@tnega/core'
-import type {} from '@tnega/agent'
-import type {} from '@tnega/box'
+import { RECOVERY_NUDGE_NAME } from '@tnega/agent'
+import type { BoxEnvelope } from '@tnega/box'
 import type { SessionEvent } from '@tnega/session'
 import { quotedField, quotedLines, type Candidate, type DeskService, type RouteDecision, type RuleJudgement, type WorkEndOutcome, type WorkStage, type WorkView } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
@@ -68,10 +68,35 @@ export async function personSpokeThisTurn(ctx: Context, agentId: string | undefi
   const agent = agentId ? ctx.get('agents', false)?.get(agentId) : undefined
   const box = ctx.get('box', false)
   if (!agent || !box) return false
-  const ids = turnBoxIds(await agent.session.read())
-  if (!ids.length) return false
-  const said = new Set((await box.timeline()).filter(message => message.sender.kind === 'user' && message.kind === 'user-message').map(message => message.messageId))
-  return ids.some(id => said.has(id))
+  const events = await agent.session.read()
+  const ids = turnBoxIds(events)
+  const timeline = await box.timeline()
+  const said = new Set(timeline.filter(message => message.sender.kind === 'user' && message.kind === 'user-message').map(message => message.messageId))
+  if (ids.some(id => said.has(id))) return true
+  // A turn that picks up after an outage or a crash answers the person's last message, if it
+  // still has no answer: the turn that should have answered it never finished.
+  if (!resumedTurn(events, ids, timeline)) return false
+  const main = timeline.filter(message => message.placement.kind === 'main')
+  const last = main.findLastIndex(message => said.has(message.messageId))
+  return last >= 0 && !main.slice(last + 1).some(message => message.kind === 'agent-reply' && message.sender.kind === 'agent' && message.sender.id !== DESK_NOTICE_SENDER)
+}
+
+/** Who sends the Desk's own notices in its conversation (desk-threads). */
+const DESK_NOTICE_SENDER = 'desk'
+
+/** Whether the current turn was started by the Desk after an outage, or by tnega after an interrupted run. */
+export function resumedTurn(events: readonly SessionEvent[], ids: readonly string[], timeline: readonly BoxEnvelope[]): boolean {
+  let start = -1
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index]?.type === 'turn/start') {
+      start = index
+      break
+    }
+  }
+  const recovered = events.slice(Math.max(0, start)).some(event => event.type === 'user/message' && event.payload.name === RECOVERY_NUDGE_NAME)
+  const wanted = new Set(ids)
+  const afterOutage = timeline.some(message => wanted.has(message.messageId) && message.sender.kind === 'agent' && message.sender.id === DESK_NOTICE_SENDER && message.text.startsWith('[Desk: the model answers again]'))
+  return recovered || afterOutage
 }
 
 function candidateText(candidate: Candidate): string {
