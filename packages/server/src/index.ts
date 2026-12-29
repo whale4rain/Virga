@@ -6,6 +6,7 @@ import type { ServerExtension, ServerExtensionHost } from '@tnega/host'
 import type { SqlClient } from '@virga/desk-store-pg'
 import { GITHUB_TOKEN_SECRET, deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskCapabilitySpec, type DeskExtraSource } from './capability.js'
 import { commandsStatus } from './commands.js'
+import { probeModel } from './model-probe.js'
 import { virgaWeb } from './web.js'
 
 export * from './capability.js'
@@ -98,6 +99,7 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         ...(publicUrl ? { publicUrl } : {}),
         ...(host.setting('VIRGA_ALLOW_PRIVATE_HOSTS') === '1' ? { allowPrivateHosts: true } : {}),
         commands: commandsStatus(name => host.setting(name)),
+        probeModel: () => probeModel(),
       }
       await ctx.plugin(deskCapability, spec)
       const webRoot = options.webRoot ?? defaultWebRoot()
