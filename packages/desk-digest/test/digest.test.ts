@@ -61,7 +61,17 @@ it('sends each Desk its digest once a day at its hour, and again the next hour w
   ]
   fibers.push(await ctx.plugin(deskDigest, {
     deskFor: async (req: IncomingMessage) => req.headers['x-who'] === 'owner' ? { deskId: 'desk-1', role: 'owner' as const } : { deskId: 'desk-1', role: 'member' as const },
-    send: async (mail: DigestMail) => { if (fail) throw new Error('smtp down'); sent.push(mail) },
+    send: async (mail: DigestMail) => {
+      if (fail) {
+        // The owner changes the address while the mail is on its way, and the send fails.
+        await ctx.get('deskStore').atomic('desk-1', async tx => {
+          const setting = await tx.digest()
+          if (setting) await tx.setDigest({ ...setting, email: 'new@example.com' })
+        })
+        throw new Error('smtp down')
+      }
+      sent.push(mail)
+    },
     works: async () => [view('w1', 'Fix the flaky test', { group: 'you', stage: 'you.answer' })],
     now: () => clock,
   }))
@@ -82,7 +92,7 @@ it('sends each Desk its digest once a day at its hour, and again the next hour w
   await run()
   clock += 3_600_000
   await run()
-  expect(sent.map(mail => mail.to)).toEqual(['me@example.com'])
+  expect(sent.map(mail => mail.to)).toEqual(['new@example.com'])
   clock += 24 * 3_600_000
   await run()
   expect(sent).toHaveLength(2)

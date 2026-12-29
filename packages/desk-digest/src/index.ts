@@ -1,7 +1,6 @@
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
-import { HttpError, readJsonBody, sendJson } from '@tnega/web-kit'
-import { guarded } from '@virga/desk-push'
+import { HttpError, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
 import { errorText, type DeskLogger, type DigestSetting, type WorkView } from '@virga/desk'
 import nodemailer from 'nodemailer'
 
@@ -35,6 +34,21 @@ export interface DeskDigestConfig {
   works?(deskId: string): Promise<WorkView[]>
   now?(): number
   log?: DeskLogger
+}
+
+type RouteHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>
+
+/** A route that answers its own errors: an HttpError as it says, anything else without its text. */
+function guarded(run: RouteHandler): RouteHandler {
+  return async (req, res) => {
+    try {
+      await run(req, res)
+    } catch (error) {
+      const known = error instanceof HttpError
+      if (!known) console.error(`[virga] ${req.method ?? ''} ${req.url ?? ''}:`, error)
+      if (!res.headersSent) sendError(res, known ? error.status : 500, known ? errorMessage(error) : 'the Desk could not do this; the server\'s log says why')
+    }
+  }
 }
 
 /** The digest's schedule: one entry, every hour. */
@@ -151,8 +165,10 @@ export const deskDigest = {
           } catch (error) {
             // Not sent: given back, so the next hour tries again.
             await store.atomic(desk.id, async tx => {
-              const now = await tx.digest()
-              if (now?.sentDay === day) await tx.setDigest(claimed)
+              // Only the day goes back: an address or hour the owner changed meanwhile stays.
+              const current = await tx.digest()
+              if (current?.sentDay !== day) return
+              await tx.setDigest({ deskId: current.deskId, email: current.email, hour: current.hour, ...(claimed.sentDay ? { sentDay: claimed.sentDay } : {}) })
             })
             throw error
           }

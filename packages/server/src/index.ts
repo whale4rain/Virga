@@ -113,6 +113,11 @@ export function virga(options: VirgaOptions = {}): ServerExtension {
         probeModel: () => probeModel(),
         ...(host.setting('VIRGA_PUSH_SUBJECT') ? { pushSubject: host.setting('VIRGA_PUSH_SUBJECT') ?? '' } : {}),
         ...(() => {
+          // A push service beyond the browsers' own, such as a self-hosted one: VIRGA_PUSH_HOSTS=push.example.org,.push.example.net
+          const hosts = (host.setting('VIRGA_PUSH_HOSTS') ?? '').split(',').map(entry => entry.trim().toLowerCase()).filter(Boolean)
+          return hosts.length ? { pushHosts: hosts } : {}
+        })(),
+        ...(() => {
           // The daily digest's mail: VIRGA_SMTP_URL (smtps://user:password@host:465) from VIRGA_MAIL_FROM.
           const url = host.setting('VIRGA_SMTP_URL')
           const from = host.setting('VIRGA_MAIL_FROM')

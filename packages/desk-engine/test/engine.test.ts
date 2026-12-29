@@ -12,7 +12,7 @@ import { effectsPg } from '@tnega/effects-pg'
 import { deskEngine } from '../src/index.js'
 import { commentWebhook, eventWebhook, mockGithub } from './mock-github.js'
 
-const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_usage_work', 'desk_push_device', 'desk_digest', 'desk_revision', 'desk_schema', 'effect', 'schedule']
+const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'desk_memory', 'desk_usage', 'desk_usage_read', 'desk_source_heard', 'desk_usage_work', 'desk_push_device', 'desk_digest', 'desk_push_keys', 'desk_revision', 'desk_schema', 'effect', 'schedule']
 const REPO = 'acme/widgets'
 
 let db: PGlite

@@ -1,7 +1,7 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
 import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type DigestSetting, type PushDevice, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type UsageDay, type Used, type Work } from '@virga/desk'
-import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
+import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx, type PushKeys } from '@virga/desk-store'
 import type { DeskArea, DeskChange } from '@virga/desk'
 import * as decode from './decode.js'
 import { column, json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
@@ -141,6 +141,14 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
         primary key (desk_id, id), unique (desk_id, endpoint))`,
       `create table if not exists desk_digest (
         desk_id text primary key, email text not null, hour int not null, sent_day text)`,
+    ],
+  },
+  {
+    version: 9,
+    name: 'one key pair for signing pushes, shared by every server process',
+    statements: [
+      `create table if not exists desk_push_keys (
+        id int primary key check (id = 1), public_key text not null, private_key text not null)`,
     ],
   },
 ]
@@ -656,6 +664,13 @@ class PgDeskStore extends DeskStore {
 
   async desks(): Promise<DeskRecord[]> {
     return data((await this.sql.query('select data from desk order by id')).rows).map(decode.desk)
+  }
+
+  async pushKeys(fresh: PushKeys): Promise<PushKeys> {
+    await this.sql.query('insert into desk_push_keys (id, public_key, private_key) values (1, $1, $2) on conflict (id) do nothing', [fresh.publicKey, fresh.privateKey])
+    const row = (await this.sql.query('select public_key, private_key from desk_push_keys where id = 1')).rows[0]
+    if (row === undefined) throw new Error('the push keys could not be read back')
+    return { publicKey: textColumn(row, 'public_key'), privateKey: textColumn(row, 'private_key') }
   }
 
   async allSources(): Promise<SourceRecord[]> {

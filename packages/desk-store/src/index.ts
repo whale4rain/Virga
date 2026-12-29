@@ -193,6 +193,12 @@ export abstract class DeskStore extends Service {
 
   /** Every Desk, for the control loop's pass. */
   abstract desks(): Promise<DeskRecord[]>
+  /**
+   * The server's one key pair for signing pushes (VAPID): `fresh` is kept if
+   * there is none yet, and whichever is kept is answered, so every server
+   * process signs with the same pair.
+   */
+  abstract pushKeys(fresh: PushKeys): Promise<PushKeys>
   /** Every Desk's Sources, in one read. */
   abstract allSources(): Promise<SourceRecord[]>
 
@@ -209,6 +215,12 @@ export abstract class DeskStore extends Service {
    * Answers how many were sent.
    */
   abstract relayEffects(send: (effect: DeskEffectRow) => Promise<void>, limit?: number): Promise<number>
+}
+
+/** A VAPID key pair, base64url as the push services take them. */
+export interface PushKeys {
+  publicKey: string
+  privateKey: string
 }
 
 export const name = '@virga/desk-store'
