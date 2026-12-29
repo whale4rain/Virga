@@ -129,6 +129,8 @@ export interface DeskTopicView {
   closed?: { at: number; outcome: 'merged' | 'closed' }
   /** When the last message on it arrived, if any. */
   lastSignalAt?: number
+  /** An open pull request's checks on its latest commit, read live (a Work's page only). */
+  checks?: { state: 'passing' | 'failing' | 'pending'; failing?: string[] }
 }
 
 /** `GET /api/desk/works/:id`: a Work with what it came from and what it follows. */
@@ -227,6 +229,8 @@ export interface DeskUsage {
   capped: boolean
   cost?: { amount: number; currency: string }
   days: Array<{ day: string; works: DeskUsed; coordinator: DeskUsed }>
+  /** The month's top Works by tokens, across all their runs (counted from schema 6 on). */
+  works?: Array<{ workId: string; title: string; tokens: number; minutes: number; cost?: { amount: number; currency: string } }>
 }
 
 export const DESK_DEFAULT_LIMITS: DeskLimits = { slots: 4, dailyWorks: 10, budget: { tokens: 400_000, minutes: 60 } }

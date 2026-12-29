@@ -143,3 +143,7 @@ select.d-field {
 .d-usage-table thead th { color: var(--d-text-3); font-weight: 600; }
 .d-usage-table tbody tr:nth-child(odd) { background: var(--d-tile); }
 @media (prefers-reduced-motion: reduce) { .d-usage-bar { transition: none; } }
+.d-usage-works { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.d-usage-works li { display: flex; align-items: baseline; gap: 12px; padding: 10px 14px; border-radius: var(--d-radius-sm); background: var(--d-tile); }
+.d-usage-works li a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--d-text); }
+.d-usage-works li .d-meta { flex: none; font-variant-numeric: tabular-nums; }

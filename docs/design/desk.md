@@ -154,7 +154,10 @@ its sentence turn rust (it needs you) and say what happens: new Work waits, runn
 finishes. **Change the cap** goes to Rules, where the cap and the price sit beside the other
 limits (empty means none; saving Rules keeps them). By day is one quiet bar per day, darker on
 hover or focus, each named for screen readers, with **Show as a table**. **Earlier** / **Later**
-step through months. Usage changes about every minute while a Work runs; only this page reads
+step through months. Under the number, the model account's balance when the server can read it
+(health line `balance`: "¥41.20 left on the model account"), rust once it is low, so credit
+running out is seen before it does. **Works that used the most** lists the month's top Works
+(across all their runs) with tokens, cost and time, each a link to the Work. Usage changes about every minute while a Work runs; only this page reads
 again on it, not the whole Desk.
 
 ## Finding a Work

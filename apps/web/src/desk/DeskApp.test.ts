@@ -613,3 +613,25 @@ it('folds many settled Works in one row of the conversation into a line that cou
   expect(screen.getByRole('link', { name: 'Work' })).toBeTruthy()
   expect(screen.getByText('Six are ready to look at.')).toBeTruthy()
 })
+
+it('shows an open pull request\'s checks on its Work, and the month\'s top Works and the balance on Usage', async () => {
+  const { ask, ...rest } = asking.work
+  expect(ask).toBeTruthy()
+  const pr: DeskWorkDetail = {
+    ...asking, stage: 'tnega.working', group: 'tnega', follows: [{ topicId: 'tp', workId: 'w1', own: true, context: false }],
+    topics: [{ id: 'tp', sourceId: 'src-1', externalKey: 'pr/44', title: 'Bump Playwright', url: 'https://github.com/acme/app/pull/44', checks: { state: 'failing', failing: ['lint', 'test'] } }], work: rest,
+  }
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [pr] })
+  vi.spyOn(api, 'deskWork').mockResolvedValue({ work: pr })
+  show({ page: 'work', workId: 'w1' })
+  expect(await screen.findByRole('link', { name: 'Bump Playwright, Open, 2 checks fail: lint, test, on GitHub' })).toBeTruthy()
+  cleanup()
+  const month = new Date().toISOString().slice(0, 7)
+  vi.spyOn(api, 'deskUsage').mockResolvedValue({ month, tokens: 2_000_000, minutes: 60, capped: false, days: [], works: [{ workId: 'w1', title: 'Bump Playwright', tokens: 1_200_000, minutes: 40, cost: { amount: 2.4, currency: 'USD' } }] })
+  vi.spyOn(api, 'deskHealth').mockResolvedValue({ ok: false, checks: [{ id: 'balance', ok: false, title: 'The model account is low', detail: '$3.10 left on the model account' }] })
+  show({ page: 'usage' })
+  const top = await screen.findByRole('region', { name: 'Works that used the most' })
+  expect(within(top).getByRole('link', { name: 'Bump Playwright' })).toBeTruthy()
+  expect(within(top).getByText(/1\.2 million tokens · about \$2\.40/)).toBeTruthy()
+  expect(await screen.findByText('The model account is low: $3.10 left on the model account')).toBeTruthy()
+})

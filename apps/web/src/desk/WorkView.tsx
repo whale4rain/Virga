@@ -1,7 +1,7 @@
 import { GitPullRequest, MoreHorizontal } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { ConversationThread } from '@virga/client/conversation'
-import type { DeskInput, DeskReport, DeskWorkDetail } from '@virga/client/desk'
+import type { DeskInput, DeskReport, DeskTopicView, DeskWorkDetail } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
 import { Menu, type MenuEntry } from '../ui/Menu'
@@ -76,6 +76,17 @@ function Plan({ steps, folded }: { steps: NonNullable<ConversationThread['checkl
       </ol>}
     </section>
   )
+}
+
+/** An open pull request's checks in words: "checks pass", "2 checks fail: lint, test", "checks running". */
+export function checksLine(checks: DeskTopicView['checks']): string | undefined {
+  if (!checks) return undefined
+  if (checks.state === 'passing') return 'checks pass'
+  if (checks.state === 'pending') return 'checks running'
+  const failing = checks.failing ?? []
+  if (failing.length === 0) return 'checks fail'
+  const names = failing.slice(0, 3).join(', ') + (failing.length > 3 ? `, and ${failing.length - 3} more` : '')
+  return `${failing.length === 1 ? '1 check fails' : `${failing.length} checks fail`}: ${names}`
 }
 
 /** How long something took, in plain words: "40 minutes", "3 hours", "2 days". */
@@ -390,14 +401,15 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           {pulls.map(pull => {
             const label = topicLabel(pull).replace(/^pull request/, 'Pull request')
             const state = pull.closed ? (pull.closed.outcome === 'merged' ? 'Merged' : 'Closed') : 'Open'
+            const checks = pull.closed ? undefined : checksLine(pull.checks)
             const body = (
               <>
                 <GitPullRequest size={16} aria-hidden className="d-tile-icon" />
-                <span className="d-tile-text"><span className="d-tile-title">{pull.title ?? label}</span><span className="d-tile-line">{pull.title ? `${label} · ` : ''}{state}</span></span>
+                <span className="d-tile-text"><span className="d-tile-title">{pull.title ?? label}</span><span className="d-tile-line">{pull.title ? `${label} · ` : ''}{state}{checks ? ` · ${checks}` : ''}</span></span>
               </>
             )
             return pull.url
-              ? <a key={pull.id} className="d-tile" href={pull.url} target="_blank" rel="noreferrer" aria-label={`${pull.title ?? label}, ${state}, on GitHub`}>{body}</a>
+              ? <a key={pull.id} className="d-tile" href={pull.url} target="_blank" rel="noreferrer" aria-label={`${pull.title ?? label}, ${state}${checks ? `, ${checks}` : ''}, on GitHub`}>{body}</a>
               : <div key={pull.id} className="d-tile">{body}</div>
           })}
         </section>

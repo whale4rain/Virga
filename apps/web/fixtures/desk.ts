@@ -1,4 +1,4 @@
-import type { DeskCheck, DeskForecast, DeskRelay, DeskReply, DeskReport, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
+import type { DeskCheck, DeskForecast, DeskRelay, DeskReply, DeskReport, DeskTopicView, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
 
 /**
  * Made-up Desks for the preview server (`pnpm --filter @virga/web
@@ -365,7 +365,13 @@ export function answer(scene: Scene, method: string, path: string): { status: nu
     const replies: DeskReply[] = view.work.id === 'w-pg'
       ? [{ id: 'rp-1', topicId: 't-pg', purpose: 'ack', text: 'On it.', state: 'failing', tries: 4, error: 'GitHub answered 502 Bad Gateway', queuedAt: Date.now() - 90 * 60_000 }]
       : []
-    return { status: 200, body: { work: { ...view, replies } } }
+    // An open pull request's checks are read live on a Work's page only.
+    const failing: DeskTopicView['checks'] = { state: 'failing', failing: ['test (windows)'] }
+    const passing: DeskTopicView['checks'] = { state: 'passing' }
+    const topics = (view.topics ?? []).map(topic => topic.externalKey.startsWith('pr/') && !topic.closed
+      ? { ...topic, checks: topic.externalKey === 'pr/224' ? failing : passing }
+      : topic)
+    return { status: 200, body: { work: { ...view, topics, replies } } }
   }
   if (p === '/api/desk/usage') {
     const month = new Date().toISOString().slice(0, 7)
@@ -379,9 +385,14 @@ export function answer(scene: Scene, method: string, path: string): { status: nu
     })
     const tokens = days.reduce((sum, day) => sum + day.works.tokens + day.coordinator.tokens, 0)
     const cap = scene.health.some(check => check.id === 'model' && !check.ok) ? tokens : 30_000_000
-    return { status: 200, body: { month, tokens, minutes: days.reduce((sum, day) => sum + day.works.minutes + day.coordinator.minutes, 0), cap, capped: tokens >= cap, cost: { amount: (tokens / 1_000_000) * 2, currency: 'CNY' }, days } }
+    const works = [
+      { workId: 'w-pg', title: 'Upgrade staging Postgres to 17', tokens: 3_420_000, minutes: 260 },
+      { workId: 'w-cert', title: 'Renew the staging certificate', tokens: 1_910_000, minutes: 95 },
+      { workId: 'w-docs', title: 'Fix the broken install link', tokens: 18_600, minutes: 4 },
+    ].map(work => ({ ...work, cost: { amount: (work.tokens / 1_000_000) * 2, currency: 'CNY' } }))
+    return { status: 200, body: { works, month, tokens, minutes: days.reduce((sum, day) => sum + day.works.minutes + day.coordinator.minutes, 0), cap, capped: tokens >= cap, cost: { amount: (tokens / 1_000_000) * 2, currency: 'CNY' }, days } }
   }
-  if (p === '/api/desk/health') return { status: 200, body: { checks: scene.health } }
+  if (p === '/api/desk/health') return { status: 200, body: { checks: scene.health.some(check => check.id === 'model' && !check.ok) ? scene.health : [...scene.health, { id: 'balance', ok: true, title: 'Model account balance', detail: '¥41.20 left on the model account' }] } }
   if (p === '/api/desk/relays') return { status: 200, body: { relays: scene.relays } }
   if (p === '/api/desk/forecast') return { status: 200, body: scene.forecast }
   if (p === '/api/desk/contacts') return { status: 200, body: { contacts: [{ id: 'c-sam', name: 'Sam Ortiz', accounts: [{ sourceId: 'src-slack', actorId: 'U07SAM' }] }, { id: 'c-dana', name: 'Dana Kim', accounts: [{ sourceId: 'src-slack', actorId: 'U02DANA' }, { sourceId: 'src-gh', actorId: 'dana' }] }], suggestions: [] } }

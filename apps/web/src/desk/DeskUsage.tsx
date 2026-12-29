@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { DeskUsage as Usage } from '@virga/client/desk'
+import type { DeskCheck, DeskUsage as Usage } from '@virga/client/desk'
 import { api } from '../lib/api'
 import type { DeskData } from './DeskApp'
+import { deskHash } from './model'
 
 /** `2026-12` → `December 2026`. */
 export function monthTitle(month: string): string {
@@ -71,6 +72,13 @@ function OwnerUsage({ data, usageAt }: { data: DeskData; usageAt: number }) {
   const [usage, setUsage] = useState<Usage | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [table, setTable] = useState(false)
+  // The model account's balance, when the server can read it (health line `balance`).
+  const [balance, setBalance] = useState<DeskCheck | undefined>()
+  useEffect(() => {
+    const abort = new AbortController()
+    api.deskHealth(abort.signal).then(result => setBalance(result.checks.find(check => check.id === 'balance')), () => undefined)
+    return () => abort.abort()
+  }, [usageAt])
   useEffect(() => {
     const abort = new AbortController()
     api.deskUsage(month, abort.signal).then(
@@ -102,6 +110,8 @@ function OwnerUsage({ data, usageAt }: { data: DeskData; usageAt: number }) {
         {shown && (
           <div className="d-card d-usage-card">
             <p className="d-usage-total">{tokenWords(shown.tokens)} tokens</p>
+            {/* The model account's balance, so credit running out is seen before it does (health line `balance`). */}
+            {current && balance && <p className={balance.ok ? 'd-meta' : 'd-usage-capped'}>{balance.ok ? balance.detail ?? balance.title : `${balance.title}${balance.detail ? `: ${balance.detail}` : ''}${balance.fix ? `. ${balance.fix}` : ''}`}</p>}
             <p className="d-meta">
               {shown.cost ? <>About {costWords(shown.cost)} · </> : null}
               {hoursWords(shown.minutes)} of work
@@ -130,6 +140,20 @@ function OwnerUsage({ data, usageAt }: { data: DeskData; usageAt: number }) {
           </div>
         )}
       </section>
+
+      {shown?.works && shown.works.length > 0 && (
+        <section className="d-part" aria-labelledby="d-usage-works">
+          <div className="d-part-head"><h2 id="d-usage-works">Works that used the most</h2></div>
+          <ol className="d-usage-works">
+            {shown.works.map(entry => (
+              <li key={entry.workId}>
+                <a href={deskHash({ page: 'work', workId: entry.workId })}>{entry.title}</a>
+                <span className="d-meta">{tokenWords(entry.tokens)} tokens{entry.cost ? ` · about ${costWords(entry.cost)}` : ''} · {hoursWords(entry.minutes)}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       {shown && shown.days.length > 0 && (
         <section className="d-part" aria-labelledby="d-usage-days">
