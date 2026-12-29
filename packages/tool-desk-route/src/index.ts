@@ -2,7 +2,7 @@ import type { Context } from '@tnega/core'
 import type {} from '@tnega/agent'
 import type {} from '@tnega/box'
 import type { SessionEvent } from '@tnega/session'
-import { quotedField, quotedLines, type Candidate, type DeskService, type RouteDecision, type RuleJudgement, type WorkStage, type WorkView } from '@virga/desk'
+import { quotedField, quotedLines, type Candidate, type DeskService, type RouteDecision, type RuleJudgement, type WorkEndOutcome, type WorkStage, type WorkView } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -139,6 +139,17 @@ export const STAGE_WORDS: Readonly<Record<WorkStage, string>> = {
   ended: 'ended',
 }
 
+const DAY_MS = 24 * 60 * 60_000
+
+const ENDED_WORDS: Record<WorkEndOutcome, string> = { completed: 'done', merged: 'its pull request merged', closed: 'its pull request closed', dropped: 'dropped', stopped: 'stopped' }
+
+/** A Work that ended, as desk_read lists it: how it ended and the first line of its last report. */
+export function endedLine(view: WorkView): string {
+  const how = view.work.ended ? ENDED_WORDS[view.work.ended.outcome] : 'ended'
+  const said = view.work.latestReport?.text.split('\n')[0]?.slice(0, 200)
+  return `- work ${view.work.id} "${view.work.title}" (${how})${view.assignment?.threadId ? ` in thread ${view.assignment.threadId}` : ''}${said ? `: ${JSON.stringify(said)}` : ''}`
+}
+
 /** One Work as desk_read lists it for the coordinator; an open one with its scope, which approvals are judged against. */
 export function workLine(view: WorkView): string {
   const ask = view.work.ask ? `; asks: ${JSON.stringify(view.work.ask.question)}` : ''
@@ -241,15 +252,19 @@ export function deskRouteTools(deskOf: () => DeskService) {
         approval: deskOnly,
         schema: {
           name: 'desk_read',
-          description: 'List the outside requests waiting for your decision, and the Desk\'s Works under way.',
+          description: 'List the outside requests waiting for your decision, the Desk\'s Works under way, and what ended or was forecast in the last day.',
           parameters: { type: 'object', properties: {}, additionalProperties: false },
         },
         async execute() {
-          const [candidates, works] = await Promise.all([desk.candidates(deskId), desk.works(deskId)])
+          const since = Date.now() - DAY_MS
+          const [candidates, works, forecasts] = await Promise.all([desk.candidates(deskId), desk.works(deskId, { ended: since }), desk.forecasts(deskId, { since, limit: 20 })])
           const open = works.filter(view => view.group !== 'done')
+          const ended = works.filter(view => view.group === 'done' && (view.work.ended?.at ?? 0) >= since)
           return [
             candidates.length ? `Waiting for a decision:\n${candidates.map(candidateText).join('\n\n')}` : 'Nothing waits for a decision.',
             open.length ? `Works under way:\n${open.map(workLine).join('\n')}` : 'No Works under way.',
+            ...(ended.length ? [`Ended in the last day:\n${ended.map(endedLine).join('\n')}`] : []),
+            ...(forecasts.forecasts.length ? [`Forecasts recorded in the last day (Observe: started nothing): ${forecasts.forecasts.length}, ${forecasts.forecasts.filter(entry => entry.decision.would).length} of them would have started a Work.`] : []),
           ].join('\n\n')
         },
       })

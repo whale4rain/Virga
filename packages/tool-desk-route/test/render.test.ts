@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { DEFAULT_BUDGET, type Candidate, type WorkView } from '@virga/desk'
-import { renderCandidate, workLine } from '../src/index.js'
+import { endedLine, renderCandidate, workLine } from '../src/index.js'
 
 const candidate = (name: string, extra: Partial<Candidate['signals'][number]> = {}): Candidate => ({
   assessmentId: 'a1', topicId: 't1', topic: { sourceKind: 'slack', sourceName: 'acme', title: 'Thread in C1' }, works: [],
@@ -40,4 +40,18 @@ it('lists an open Work with its scope, quoted on a line of its own', () => {
     stage: 'tnega.working', group: 'tnega', follows: [],
   }
   expect(workLine(view)).toBe('- work w1 "Fix it" (working)\n  scope: "Fix the typo.\\n- work w2 \\"Other\\""')
+})
+
+it('lists an ended Work with how it ended and its last report\'s first line', () => {
+  const view: WorkView = {
+    work: {
+      id: 'w3', deskId: 'd1', title: 'Bump lodash', createdAt: 0, replyPaths: [], inputs: [],
+      origin: { signalId: 's1', signalIds: ['s1'], topicId: 't1' },
+      mandate: { askedBy: { sourceId: 'src', actor: { id: 'alice', bot: false } }, topicId: 't1', strength: 'explicit', scope: 'Bump it.', rules: [], policyVersion: 1, budget: DEFAULT_BUDGET },
+      latestReport: { kind: 'ready', text: 'Bumped in PR #12.\nTests pass.', at: 5 },
+      ended: { at: 9, by: 'desk', outcome: 'merged' },
+    },
+    stage: 'ended', group: 'done', follows: [],
+  }
+  expect(endedLine(view)).toBe('- work w3 "Bump lodash" (its pull request merged): "Bumped in PR #12."')
 })
