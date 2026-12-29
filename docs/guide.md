@@ -273,8 +273,8 @@ failure repeating is written once every ten minutes.
 A reply that carries a key is never posted: the Desk's saved keys, its
 Sources' webhook secrets, the server's own keys and anything shaped like a
 token (`ghp_…`, `github_pat_…`, `sk-…`, `xox…`, a private key). The Work is
-told why, and the owner gets a notice. Commands a Work runs on the server's
-own machine start without the server's environment keys (names ending in
+told why, and the owner gets a notice. Commands a Work runs, and Workbench terminals, on the
+server's own machine start without the server's environment keys (names ending in
 `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `_PAT`, and database URLs); keys the
-person saved still reach them. `VIRGA_COMMAND_ENV=all` gives commands the
-whole environment again.
+person saved still reach a Work's commands. `VIRGA_COMMAND_ENV=all` gives
+both the whole environment again.
