@@ -30,6 +30,7 @@ import {
   MODEL_PROBLEM_TEXT,
   modelProblem,
   internalsIn,
+  secretIn,
   onceEvery,
   errorText,
   type DeskLogger,
@@ -127,6 +128,11 @@ export interface DeskEngineConfig {
   usageReadMs?: number
   /** Where the Desk says what it did and what failed (the server prints it); default: nowhere. */
   log?: DeskLogger
+  /**
+   * The values a Desk must never post outside: its saved keys and the server's own (the
+   * composition layer reads them). Webhook secrets of its Sources are added here.
+   */
+  secrets?: (desk: DeskRecord, sources: readonly SourceRecord[]) => Promise<readonly string[]>
 }
 
 const ASSESSMENT_TIMEOUT_MS = 10 * 60_000
@@ -227,6 +233,7 @@ class DeskEngine extends DeskService {
   private readonly modelWatchMs: number
   private readonly usageReadMs: number
   readonly log: DeskLogger
+  private readonly secretsOf: (desk: DeskRecord, sources: readonly SourceRecord[]) => Promise<readonly string[]>
   constructor(ctx: Context, config: DeskEngineConfig) {
     super(ctx)
     this.store = ctx.get('deskStore')
@@ -239,6 +246,7 @@ class DeskEngine extends DeskService {
     this.modelProbeMs = config.modelProbeMs ?? 5 * 60_000
     this.modelWatchMs = config.modelWatchMs ?? 15_000
     this.usageReadMs = config.usageReadMs ?? 5 * 60_000
+    this.secretsOf = config.secrets ?? (async () => [])
     this.log = onceEvery(config.log ?? (() => undefined), 10 * 60_000, this.now)
     this.timeoutMs = config.assessmentTimeoutMs ?? ASSESSMENT_TIMEOUT_MS
     this.maxExpiries = config.maxExpiries ?? MAX_EXPIRIES
@@ -1027,9 +1035,31 @@ class DeskEngine extends DeskService {
 
   // Replies ----------------------------------------------------------------------
 
+  /** What this Desk must never post: the composition layer's secrets and its Sources' webhook secrets. */
+  private async knownSecrets(tx: DeskTx): Promise<string[]> {
+    // From this transaction's reads: asking the Desk again here would wait on its own lock.
+    const desk = await tx.desk()
+    const sources = await tx.sources()
+    const own = desk ? await this.secretsOf(desk, sources).catch(() => []) : []
+    const hooks = sources.flatMap(source => source.hookSecret ? [source.hookSecret] : [])
+    return [...own, ...hooks]
+  }
+
+  /** Tells the owner a reply was kept back for a secret; the reply itself stays out of the notice. */
+  private async secretHeld(tx: DeskTx, work: Work | undefined, what: string): Promise<void> {
+    this.log({ level: 'warn', deskId: tx.deskId, ...(work ? { workId: work.id } : {}), text: `a reply was not posted: it carried ${what}` })
+    await tx.enqueue({ kind: DESK_EFFECTS.notify, key: deskEffectKey(tx.deskId, 'notify', `secret:${work?.id ?? 'desk'}:${randomUUID()}`), payload: { deskId: tx.deskId, ...(work ? { workId: work.id } : {}), text: `A reply was not posted because it carried ${what}. Nothing left this server. If the key was real, it is still only here; open the Work to see what it tried to say.` } })
+  }
+
   private async queueReply(tx: DeskTx, work: Work | undefined, topic: Topic, purpose: OutboxPurpose, text: string): Promise<OutboxMessage | undefined> {
     const path = topic.replyPaths[0]
     if (!path) return undefined
+    // The last check before anything leaves: a secret is never posted, from whoever it came.
+    const secret = secretIn(text, await this.knownSecrets(tx))
+    if (secret) {
+      await this.secretHeld(tx, work, secret)
+      return undefined
+    }
     const earlier = work ? await tx.outbox(work.id) : []
     // A turn cut short by a restart runs again and says the same thing: within one run, it is posted once.
     const run = work ? (await tx.assignmentsOf(work.id)).at(-1)?.createdAt ?? 0 : 0
@@ -1173,8 +1203,22 @@ class DeskEngine extends DeskService {
     }, { lock: false })
   }
 
+  /**
+   * A Work's reply that carries a secret is refused before anything else, and the owner is told
+   * (that notice is kept even though the reply is not).
+   */
+  private async refuseSecret(deskId: string, threadId: string, text: string): Promise<void> {
+    const what = await this.store.atomic(deskId, async tx => {
+      const secret = secretIn(text, await this.knownSecrets(tx))
+      if (secret) await this.secretHeld(tx, (await tx.assignmentOfThread(threadId)) ? await this.workOf(tx, threadId) : undefined, secret)
+      return secret
+    })
+    if (what) throw new DeskError(`this reply was not posted: it carries ${what}. Never put a key, token or secret in a reply; say what you did without it. The owner was told`, 'DESK_INVALID')
+  }
+
   async ack(deskId: string, threadId: string, text: string): Promise<OutboxMessage> {
     if (!text.trim()) throw new DeskError('an acknowledgement needs text', 'DESK_INVALID')
+    await this.refuseSecret(deskId, threadId, text)
     const message = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')
@@ -1196,6 +1240,7 @@ class DeskEngine extends DeskService {
   }
 
   async report(deskId: string, threadId: string, input: Omit<Report, 'at'> & { reply?: string; pr?: string }): Promise<WorkView> {
+    if (input.reply) await this.refuseSecret(deskId, threadId, input.reply)
     const view = await this.store.atomic(deskId, async tx => {
       const work = await this.workOf(tx, threadId)
       if (work.ended) throw new DeskError('this Work has ended', 'DESK_INVALID')

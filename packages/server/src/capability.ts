@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { HttpError } from '@tnega/web-kit'
 import { GITHUB_TOKEN_SECRET } from '@tnega/runtime'
 import type { Context, Plugin } from '@tnega/core'
-import { deskRole, formatDeskLog, type DeskLog, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
+import { deskRole, formatDeskLog, type DeskLog, type DeskRecord, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
 import { sourceCalendar } from '@virga/source-calendar'
@@ -77,6 +77,8 @@ export interface DeskCapabilitySpec {
   passMs?: number
   /** The Project host of a folder: the same one the HTTP routes use. */
   host(workspace: string): Promise<DeskHost>
+  /** Secrets from the server's settings (server.env) that are not in its environment. */
+  serverSecrets?: string[]
   /** The server's automatic backups, for the health list. */
   backups?: () => Promise<BackupStatus>
   /** Where the Desk's log lines go; default: the server's stdout and stderr. */
@@ -174,6 +176,17 @@ export const deskCapability: Plugin = {
     })
     await ctx.plugin(deskEngine, {
       log,
+      // Never posted outside: the Desk's saved keys, and the server's own from its environment.
+      secrets: async (record: DeskRecord, sources: readonly SourceRecord[]) => {
+        const names = new Set<string>([GITHUB_TOKEN_SECRET])
+        for (const source of sources) for (const name of keysFor(source)) names.add(name)
+        const values: string[] = []
+        for (const name of names) {
+          const value = name === GITHUB_TOKEN_SECRET ? await spec.githubToken(record.workspace) : await spec.secret?.(record.workspace, name)
+          if (value) values.push(value)
+        }
+        return [...values, ...serverSecrets(process.env), ...spec.serverSecrets ?? []]
+      },
       ...(spec.passMs !== undefined ? { passMs: spec.passMs } : {}),
       ...(commands ? { capabilities: async () => ({ commands: await commands() }) } : {}),
       coordinatorError: (deskId: string) => coordinatorFailure(ctx, deskId, spec.host),
@@ -307,4 +320,9 @@ function deskKeys(
  */
 export function deskProjectExtensions(deskOf: () => DeskService) {
   return [deskRouteTools(deskOf), workTools(deskOf)]
+}
+
+/** The values in the server's environment that are keys: a name ending in KEY, TOKEN, SECRET or PASSWORD. */
+export function serverSecrets(env: NodeJS.ProcessEnv): string[] {
+  return Object.entries(env).flatMap(([name, value]) => /(?:KEY|TOKEN|SECRET|PASSWORD)$/u.test(name) && value && value.trim().length >= 8 ? [value.trim()] : [])
 }

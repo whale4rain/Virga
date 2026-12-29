@@ -1466,3 +1466,23 @@ it('writes what failed to the server\'s log, once in a while rather than every p
   await engine.report('desk-1', 'thread-1', { kind: 'dropped', text: 'not needed' })
   expect(logged).toContainEqual({ level: 'info', deskId: 'desk-1', workId, text: 'Work ended (dropped): not needed' })
 })
+
+it('never posts a secret: a Work\'s reply carrying one is refused, any other is held, and the owner hears it', async () => {
+  const { engine, source, hook, accepted, asked, settle, github } = await desk()
+  const workId = await accepted(940, '@tnega-bot set up the webhook', 'Webhook')
+  const before = github.comments.length
+  await expect(engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'done', reply: `Use the secret ${source.hookSecret ?? ''} in the settings.` })).rejects.toThrow(/carries one of this Desk's saved keys/)
+  await expect(engine.ack('desk-1', 'thread-1', 'Token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123')).rejects.toThrow(/carries a GitHub token/)
+  expect((await engine.work('desk-1', workId))?.work.ended).toBeUndefined()
+  // The coordinator's own ack goes through the same last check, and is held rather than refused.
+  await hook({ repo: REPO, number: 941, login: 'alice', body: '@tnega-bot again' })
+  await settle()
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Again', scope: 'Again.', ack: 'Using xoxb-1234567890-abcdef now' }])
+  expect(routed?.ok).toBe(true)
+  await settle()
+  expect(github.comments).toHaveLength(before)
+  const notices = ofKind(asked, DESK_EFFECTS.notify).map(effect => String(effect.payload.text)).filter(text => text.includes('was not posted'))
+  expect(notices).toHaveLength(3)
+  expect(notices.join(' ')).not.toContain(source.hookSecret ?? 'never')
+})
