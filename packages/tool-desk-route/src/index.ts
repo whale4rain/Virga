@@ -139,7 +139,8 @@ export const STAGE_WORDS: Readonly<Record<WorkStage, string>> = {
   ended: 'ended',
 }
 
-function workLine(view: WorkView): string {
+/** One Work as desk_read lists it for the coordinator; an open one with its scope, which approvals are judged against. */
+export function workLine(view: WorkView): string {
   const ask = view.work.ask ? `; asks: ${JSON.stringify(view.work.ask.question)}` : ''
   // The scope is what an approval request from its thread is judged against.
   const scope = view.stage === 'ended' ? '' : `\n  scope: ${JSON.stringify(view.work.mandate.scope)}`
