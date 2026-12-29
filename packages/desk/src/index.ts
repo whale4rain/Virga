@@ -676,6 +676,8 @@ export interface WorkInput {
   deliveredAt?: number
   /** The thread has it: its Box delivery was acknowledged, or it reported after the delivery. */
   readAt?: number
+  /** For a notice the Desk wrote to the agent: what the owner's screen shows instead of `text`, in plain words that name no tools. */
+  shown?: string
 }
 
 export type ReportKind = 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
@@ -1199,7 +1201,7 @@ export abstract class DeskService extends Service {
    * as to carry on after its turn stopped on a passing error. Does nothing for
    * a Work that is not running; says whether it told the thread.
    */
-  abstract nudge(deskId: string, workId: string, text: string): Promise<boolean>
+  abstract nudge(deskId: string, workId: string, text: string, shown?: string): Promise<boolean>
   /**
    * Tells a Work something, as an Input to its thread. From the person, an
    * ended Work (not a stopped one) resumes; from the coordinator, the Work must be open.

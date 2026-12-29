@@ -432,6 +432,7 @@ class DeskEngine extends DeskService {
         kind: 'notice',
         text: `The Desk's Policy changed (version ${after.version}), and it bears on this Work: ${reasons.join('; ')}. `
           + 'Finish only what is still within your mandate, or report blocked and say what you need.',
+        shown: `The Desk's rules changed (version ${after.version}) in a way that bears on this Work, and it was told.`,
       })
     }
     for (const topic of await tx.activeTopics()) {
@@ -1073,11 +1074,11 @@ class DeskEngine extends DeskService {
     }
   }
 
-  private async addInput(tx: DeskTx, work: Work, input: { kind: 'signal' | 'note' | 'notice'; signalId?: string; text: string }): Promise<void> {
+  private async addInput(tx: DeskTx, work: Work, input: { kind: 'signal' | 'note' | 'notice'; signalId?: string; text: string; shown?: string }): Promise<void> {
     // A message from outside is stamped after every ack of its Work (their queue times can run a
     // little ahead of the clock), so none of them counts as its acknowledgement.
     const acked = input.kind === 'signal' ? (await tx.outbox(work.id)).filter(message => message.purpose === 'ack').map(message => message.queuedAt + 1) : []
-    const entry = { id: randomUUID(), kind: input.kind, text: input.text, at: Math.max(this.now(), ...acked), ...(input.signalId ? { signalId: input.signalId } : {}) }
+    const entry = { id: randomUUID(), kind: input.kind, text: input.text, at: Math.max(this.now(), ...acked), ...(input.signalId ? { signalId: input.signalId } : {}), ...(input.shown ? { shown: input.shown } : {}) }
     work.inputs.push(entry)
     await tx.putWork(work)
     const latest = (await tx.assignmentsOf(work.id)).at(-1)
@@ -1590,18 +1591,18 @@ class DeskEngine extends DeskService {
       // The new Assignment first, so the notice waits for its launch instead of going to the old turn.
       await this.startAssignment(tx, work)
       // Something for the thread to wake on, also when nothing new came in.
-      await this.addInput(tx, work, { kind: 'notice', text: 'The person who owns this Desk asked to run this Work again on the same mandate.' })
+      await this.addInput(tx, work, { kind: 'notice', text: 'The person who owns this Desk asked to run this Work again on the same mandate.', shown: 'You asked to run it again.' })
       return await this.view(tx, work)
     })
     this.kick()
     return view
   }
 
-  async nudge(deskId: string, workId: string, text: string): Promise<boolean> {
+  async nudge(deskId: string, workId: string, text: string, shown?: string): Promise<boolean> {
     const told = await this.store.atomic(deskId, async tx => {
       const work = await tx.work(workId)
       if (!work || work.ended || (await tx.assignmentsOf(work.id)).at(-1)?.status !== 'running') return false
-      await this.addInput(tx, work, { kind: 'notice', text })
+      await this.addInput(tx, work, { kind: 'notice', text, ...(shown ? { shown } : {}) })
       return true
     })
     this.kick()

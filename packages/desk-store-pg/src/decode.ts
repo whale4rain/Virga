@@ -343,10 +343,12 @@ function input(value: unknown): WorkInput {
   const signalId = optStr(o, 'signalId')
   const deliveredAt = optNum(o, 'deliveredAt')
   const readAt = optNum(o, 'readAt')
+  const shown = optStr(o, 'shown')
   return {
     id: str(o, 'id'), kind: oneOf(o, 'kind', INPUT_KINDS), ...(signalId !== undefined ? { signalId } : {}),
     text: str(o, 'text'), at: num(o, 'at'), ...(deliveredAt !== undefined ? { deliveredAt } : {}),
     ...(readAt !== undefined ? { readAt } : {}),
+    ...(shown !== undefined ? { shown } : {}),
   }
 }
 

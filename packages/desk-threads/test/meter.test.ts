@@ -351,7 +351,7 @@ it('reminds a run that ended without a result once (a refused reply, say), then 
   await effects.tick()
   const nudged = await desk.work('desk-1', workId)
   expect(nudged?.work.latestReport).toBeUndefined()
-  expect(nudged?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('If a reply was refused, send it again without what was refused') })
+  expect(nudged?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('If a reply was refused, send it again without what was refused'), shown: 'Its run ended without a result; the Desk reminded it to report.' })
   expect(sent.filter(message => message.kind === 'agent-reply')).toEqual([])
 
   // It ends without a result again: now the owner is asked.
