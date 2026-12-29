@@ -105,6 +105,16 @@ composer. More than two things (on a phone, more than one) start folded to one l
 them; **Show** opens it. Notices in the log fold away once their Work has moved on; only the
 latest per Work stays, and notices in a row become one line ("2 Works need you: …").
 
+## A finished Work
+
+A Work that ended opens on its **Result**, not its history: how it ended and when, how long after
+it was asked ("Merged Dec 29, 5:29 AM, 2 hours after it was asked"), the reason when there is
+one, its last report in full (what it did), and what it used ("Used 18,600 tokens over 4 minutes
+of work"). Its pull requests follow; its plan folds to one line ("Plan · 3 of 3", **Show**); the
+Activity below starts before the last report, so nothing is said twice. Writing to a finished
+Work (not a stopped one) picks it up again, and the composer says so ("Ask for more, and it picks
+this up again").
+
 ## Following a Work
 
 While a Work's thread runs, its page says what the thread is doing this moment ("Running

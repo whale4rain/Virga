@@ -229,7 +229,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
       <TitleBar data={data} route={route} theme={theme} yourTurn={deskYourTurn(works)} onSwitchDesk={() => void reload()} />
       {error && <div className="d-offline" role="status">Lost touch with the server. Trying again… <span className="d-meta">{error}</span></div>}
       <div className="d-body">
-        <Conversation data={data} openWork={openWork ? { id: openWork.work.id, title: openWork.work.title } : undefined} />
+        <Conversation data={data} openWork={openWork ? { id: openWork.work.id, title: openWork.work.title, resumes: openWork.work.ended !== undefined && openWork.work.ended.outcome !== 'stopped' } : undefined} />
         {panelOpen && <Panel route={route} data={data} />}
       </div>
       <Jump works={works} go={go} />

@@ -184,6 +184,7 @@ function busyWorks(now: number): DeskWorkDetail[] {
     },
     {
       stage: 'ended', group: 'done',
+      assignment: { id: 'as-docs', threadId: 'th-docs', status: 'ended' },
       follows: [{ topicId: 't-pr212', workId: 'w-docs', own: true, context: false, closed: { at: now - 7 * HOUR, outcome: 'merged' } }],
       topics: [{ id: 't-pr212', sourceId: gh, externalKey: 'pr/212', title: 'Fix the broken install link', url: 'https://github.com/acme/app/pull/212', closed: { at: now - 7 * HOUR, outcome: 'merged' } }],
       work: {
@@ -191,7 +192,12 @@ function busyWorks(now: number): DeskWorkDetail[] {
         mandate: { askedBy: { sourceId: gh, actor: { id: 'dana', name: 'Dana', bot: false } }, topicId: 't-pr212', strength: 'explicit', scope: 'Fix the link.', rules: [], policyVersion: 7 },
         origin: { signalId: 'sig-docs', topicId: 't-pr212' },
         ended: { at: now - 7 * HOUR, by: 'github', outcome: 'merged' },
-        latestReport: { kind: 'ready', text: 'Pull request #212 fixes the link.', at: now - 8 * HOUR },
+        reports: [
+          { kind: 'progress', text: 'Found the link in README.md and docs/install.md; both point to the old /setup page.', at: now - 9 * HOUR + 10 * MIN },
+          { kind: 'ready', text: 'Pull request #212 fixes the link in both places and adds a check that fails when a docs link returns 404. Dana approved it.', at: now - 8 * HOUR },
+        ],
+        latestReport: { kind: 'ready', text: 'Pull request #212 fixes the link in both places and adds a check that fails when a docs link returns 404. Dana approved it.', at: now - 8 * HOUR },
+        spent: { tokens: 18_600, minutes: 4, at: now - 8 * HOUR },
       },
     },
     {
@@ -235,6 +241,14 @@ function busyConversation(now: number): Scene['conversation'] {
           { title: 'Test the upgrade on a copy', status: 'active' },
           { title: 'Upgrade on Saturday at 10:00', status: 'pending' },
           { title: 'Measure replica lag for an hour', status: 'pending' },
+        ],
+      },
+      {
+        id: 'th-docs', projectId: DESK_ID, label: 'Fix the broken install link', goal: '', state: 'idle', depth: 1, permission: 'default', createdAt: now - 9 * HOUR, updatedAt: now - 8 * HOUR,
+        checklist: [
+          { title: 'Find every link to the old page', status: 'done' },
+          { title: 'Fix them and add a link check', status: 'done' },
+          { title: 'Open the pull request', status: 'done' },
         ],
       },
     ],

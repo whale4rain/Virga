@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { DeskForecast, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
+import type { DeskForecast, DeskReport, DeskSnapshot, DeskWorkDetail, DeskWorkView } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
 import { HostContext, type Host } from '../lib/host'
 import { ConfirmHost } from '../lib/dialogs'
@@ -397,4 +397,26 @@ it('lists what needs you in one block, opens an answer box only on demand, and a
   const dialog = (await screen.findByText('Stop Fix the docs build?')).parentElement
   if (dialog) fireEvent.click(within(dialog).getByText('Stop', { selector: 'button' }))
   await waitFor(() => expect(stop).toHaveBeenCalledWith('w2', 'Stopped instead of run again'))
+})
+
+it('opens a finished Work on its result: how it ended, its last word, and what it used', async () => {
+  const { ask, ...rest } = asking.work
+  expect(ask).toBeTruthy()
+  const at = Date.now() - 3_600_000
+  const last: DeskReport = { kind: 'ready', text: 'Pull request #9 bumps it and pins the two tests.', at: at - 60_000 }
+  const done: DeskWorkDetail = {
+    ...asking, stage: 'ended', group: 'done', topics: asking.topics ?? [],
+    work: { ...rest, createdAt: at - 2 * 3_600_000, ended: { at, by: 'github', outcome: 'merged' }, reports: [{ kind: 'progress', text: 'Found the two tests.', at: at - 600_000 }, last], latestReport: last, spent: { tokens: 12_000, minutes: 5, at } },
+  }
+  vi.spyOn(api, 'deskWorks').mockResolvedValue({ works: [done] })
+  vi.spyOn(api, 'deskWork').mockResolvedValue({ work: done })
+  show({ page: 'work', workId: 'w1' })
+  const result = await screen.findByRole('region', { name: 'Result' })
+  expect(within(result).getByText(/2 hours after it was asked/)).toBeTruthy()
+  expect(within(result).getByText(last.text)).toBeTruthy()
+  expect(within(result).getByText('Used 12,000 tokens over 5 minutes of work.')).toBeTruthy()
+  // Its last word is not told twice: the story below starts before it.
+  expect(screen.getAllByText(last.text)).toHaveLength(1)
+  expect(screen.getByText('Found the two tests.')).toBeTruthy()
+  expect(screen.getByPlaceholderText('Ask for more, and it picks this up again')).toBeTruthy()
 })

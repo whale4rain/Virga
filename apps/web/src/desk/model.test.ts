@@ -119,14 +119,14 @@ it('says what finished while you were away, after what is still open', () => {
   expect(todaySummary({ ...none, needs: 1, working: 2, ready: 1 }, { finished: 1 })).toBe('One thing waits for you. Two pieces of work are running, one is ready to look at, and one piece of work finished since you were here.')
 })
 
-it('leaves a running Work\'s latest report out of its story, since Now already says it', () => {
+it('leaves a Work\'s latest report out of its story, since Now or the Result already says it', () => {
   const first: DeskReport = { kind: 'progress', text: 'Listed the extensions.', at: 2 }
   const last: DeskReport = { kind: 'progress', text: 'Testing on a copy.', at: 3 }
   const running = view('tnega.working', { reports: [first, last], latestReport: last })
   const detail = { ...running, topics: running.topics ?? [] }
   expect(activityOf(detail).map(entry => entry.id)).toEqual(['r0-2'])
   const ended = view('ended', { reports: [first, last], latestReport: last, ended: { at: 4, by: 'tnega', outcome: 'completed' } })
-  expect(activityOf({ ...ended, topics: ended.topics ?? [] })).toHaveLength(2)
+  expect(activityOf({ ...ended, topics: ended.topics ?? [] }).map(entry => entry.id)).toEqual(['r0-2'])
 })
 
 it('folds notices about Works that moved on, and joins the rest in a row', () => {

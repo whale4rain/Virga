@@ -40,9 +40,9 @@ type ActivityEntry =
 export function activityOf(detail: DeskWorkDetail): ActivityEntry[] {
   const work = detail.work
   const all = work.reports ?? (work.latestReport ? [work.latestReport] : [])
-  // While it runs, its latest report is already the Now line: the story starts before it.
+  // Its latest report is already the Now line, or the Result once it ended: the story starts before it.
   const latest = work.latestReport
-  const reports = !work.ended && latest ? all.filter(report => !(report.at === latest.at && report.text === latest.text)) : all
+  const reports = latest ? all.filter(report => !(report.at === latest.at && report.text === latest.text)) : all
   const entries: ActivityEntry[] = [
     ...reports.map((report, index): ActivityEntry => ({ kind: 'report', id: `r${index}-${report.at}`, at: report.at, report })),
     ...work.inputs.filter(input => input.signalId !== work.origin.signalId).map((input): ActivityEntry => ({ kind: 'input', id: input.id, at: input.at, input })),
@@ -51,12 +51,16 @@ export function activityOf(detail: DeskWorkDetail): ActivityEntry[] {
 }
 
 /** Its thread's checklist (desk.md, "One Work": "what it is doing"). */
-function Plan({ steps }: { steps: NonNullable<ConversationThread['checklist']> }) {
+function Plan({ steps, folded }: { steps: NonNullable<ConversationThread['checklist']>; folded: boolean }) {
   const done = steps.filter(step => step.status === 'done').length
+  // Once the Work has ended, its plan is history: one line, open on request.
+  const [open, setOpen] = useState(!folded)
   return (
     <section className="d-section" aria-labelledby="d-work-plan">
-      <h3 id="d-work-plan" className="d-section-head">Plan<span className="d-when"> · {done} of {steps.length}</span></h3>
-      <ol className="d-plan">
+      <h3 id="d-work-plan" className="d-section-head">Plan<span className="d-when"> · {done} of {steps.length}</span>
+        {folded && <button type="button" className="d-btn quiet small d-section-toggle" aria-expanded={open} aria-label={open ? 'Hide the plan' : 'Show the plan'} onClick={() => setOpen(value => !value)}>{open ? 'Hide' : 'Show'}</button>}
+      </h3>
+      {open && <ol className="d-plan">
         {steps.map((step, index) => (
           <li key={`${index}-${step.title}`} className={step.status}>
             {step.status === 'active'
@@ -66,7 +70,45 @@ function Plan({ steps }: { steps: NonNullable<ConversationThread['checklist']> }
             <span className="visually-hidden">{step.status === 'done' ? ', done' : step.status === 'active' ? ', now' : ''}</span>
           </li>
         ))}
-      </ol>
+      </ol>}
+    </section>
+  )
+}
+
+/** How long something took, in plain words: "40 minutes", "3 hours", "2 days". */
+export function tookLine(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000))
+  if (minutes < 60) return minutes === 1 ? '1 minute' : `${minutes} minutes`
+  const hours = Math.round(minutes / 60)
+  if (hours < 36) return hours === 1 ? '1 hour' : `${hours} hours`
+  const days = Math.round(hours / 24)
+  return days === 1 ? '1 day' : `${days} days`
+}
+
+/** What a finished Work did (desk.md, "A finished Work"): how it ended, its last word, what it used. */
+function Result({ detail, isNew }: { detail: DeskWorkDetail; isNew: boolean }) {
+  const work = detail.work
+  const ended = work.ended
+  const [all, setAll] = useState(false)
+  if (!ended) return null
+  const last = work.latestReport
+  const short = last ? shortened(last.text) : undefined
+  const used = work.spent && (work.spent.tokens > 0 || work.spent.minutes > 0)
+    ? `Used ${work.spent.tokens.toLocaleString('en-US')} tokens over ${tookLine(work.spent.minutes * 60_000)} of work.`
+    : undefined
+  return (
+    <section className="d-section d-result" aria-labelledby="d-work-result">
+      <h3 id="d-work-result" className="d-section-head">Result{isNew && <span className="d-section-new"> · new since you last looked</span>}</h3>
+      <p className="d-result-line">{stageLabel(detail)} {when(ended.at)}, {tookLine(ended.at - work.createdAt)} after it was asked.</p>
+      {ended.reason && <p className="d-prose">{ended.reason}</p>}
+      {last && short && (
+        <>
+          <p className="d-prose d-now">{all || !short.rest ? last.text : short.text}</p>
+          {short.rest && <button type="button" className="d-btn quiet small d-more" aria-expanded={all} onClick={() => setAll(value => !value)}>{all ? 'Show less' : 'Show all'}</button>}
+        </>
+      )}
+      {used && <p className="d-meta">{used}</p>}
+      {ended.outcome !== 'stopped' && <p className="d-meta d-result-hint">To ask for more, write to it below; it picks up where it left off.</p>}
     </section>
   )
 }
@@ -246,15 +288,15 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
       ))}
       {(error ?? loadError) && <div className="d-notice err" role="alert"><div className="grow"><span>{error ?? loadError}</span></div></div>}
 
-      {(work.latestReport || work.ended || doing !== undefined) && (
+      <Result detail={detail} isNew={lastLooked !== undefined && (work.ended?.at ?? 0) > lastLooked} />
+
+      {!work.ended && (work.latestReport || doing !== undefined) && (
         <section className="d-section" aria-labelledby="d-work-now">
           <h3 id="d-work-now" className="d-section-head">
-            {ended ? 'How it ended' : 'Now'}
-            {lastLooked !== undefined && Math.max(work.ended?.at ?? 0, work.latestReport?.at ?? 0) > lastLooked && <span className="d-section-new"> · new since you last looked</span>}
+            Now
+            {lastLooked !== undefined && (work.latestReport?.at ?? 0) > lastLooked && <span className="d-section-new"> · new since you last looked</span>}
           </h3>
-          {work.ended
-            ? <p className="d-prose">{stageLabel(detail)} {when(work.ended.at)}{work.ended.reason ? `. ${work.ended.reason}` : '.'}</p>
-            : work.latestReport && (() => {
+          {work.latestReport && (() => {
               const short = shortened(work.latestReport.text)
               return (
                 <>
@@ -270,7 +312,7 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
         </section>
       )}
 
-      {steps && steps.length > 0 && <Plan steps={steps} />}
+      {!ended && steps && steps.length > 0 && <Plan steps={steps} folded={false} />}
 
       {pulls.length > 0 && (
         <section className="d-section" aria-labelledby="d-work-pulls">
@@ -290,6 +332,8 @@ export function WorkView({ data, workId }: { data: DeskData; workId: string }) {
           })}
         </section>
       )}
+
+      {ended && steps && steps.length > 0 && <Plan steps={steps} folded />}
 
       <section className="d-section" aria-labelledby="d-work-origin">
         <h3 id="d-work-origin" className="d-section-head">Where it came from</h3>

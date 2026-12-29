@@ -78,7 +78,7 @@ function finishedWhileAway(view: DeskData['works'][number], since: number): bool
   return ended !== undefined && ended.at > since && (ended.outcome === 'completed' || ended.outcome === 'merged')
 }
 
-export function Conversation({ data, openWork }: { data: DeskData; openWork?: { id: string; title: string } | undefined }) {
+export function Conversation({ data, openWork }: { data: DeskData; openWork?: { id: string; title: string; resumes?: boolean } | undefined }) {
   const { relays, setRelays, error: relayError } = useRelays(data.now)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | undefined>()
   // Decisions answered here, hidden at once even if reading the conversation again fails.
@@ -165,7 +165,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
   }
 
   const scope: ComposerScope | undefined = openWork
-    ? { name: openWork.title, onClear: () => data.go({ page: 'work' }), placeholder: 'Tell this work something' }
+    ? { name: openWork.title, onClear: () => data.go({ page: 'work' }), placeholder: openWork.resumes ? 'Ask for more, and it picks this up again' : 'Tell this work something' }
     : member ? undefined : { name: 'Virga', placeholder: 'Ask Virga anything, or paste a link to an issue' }
 
   return (
