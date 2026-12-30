@@ -529,6 +529,8 @@ export interface DigestSetting {
   email: string
   hour: number
   sentDay?: string
+  /** The Desk screen's address as the owner opened it when they set this (`https://desk.example/virga/`): the mail's links when the server has no public URL. */
+  screen?: string
 }
 
 /** What a push says: shown as a notification, opening `url`; one `tag` replaces the last of its kind. */

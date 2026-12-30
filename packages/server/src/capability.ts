@@ -285,7 +285,10 @@ export const deskCapability: Plugin = {
           ...(spec.backups ? { backups: spec.backups } : {}),
           ...(spec.balance ? { balance: spec.balance } : {}),
           ...(spec.balanceWarn !== undefined ? { balanceWarn: spec.balanceWarn } : {}),
-          away: { push: true, mail: spec.mail !== undefined },
+          away: async (id: string) => {
+            const { devices, digest } = await ctx.get('deskStore').atomic(id, async tx => ({ devices: (await tx.pushDevices()).length, digest: await tx.digest() }), { lock: false })
+            return { push: true, mail: spec.mail !== undefined, devices, ...(digest ? { digestHour: digest.hour } : {}) }
+          },
         })
         healthCache.set(deskId, { at: Date.now(), checks })
         void checks.catch(() => healthCache.delete(deskId))

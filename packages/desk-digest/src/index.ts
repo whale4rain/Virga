@@ -74,7 +74,8 @@ export function emailOf(value: unknown): string {
 /** The mail for one Desk's day, or `undefined` when there is nothing to say. */
 export function digestMail(to: string, views: readonly WorkView[], now: number, screenUrl?: string): DigestMail | undefined {
   const since = now - 24 * HOUR_MS
-  const link = (view: WorkView) => screenUrl ? `\n   ${screenUrl.replace(/\/+$/u, '')}/#desk/work/${encodeURIComponent(view.work.id)}` : ''
+  const screen = screenUrl?.replace(/\/+$/u, '')
+  const link = (view: WorkView) => screen ? `\n   ${screen}/#desk/work/${encodeURIComponent(view.work.id)}` : ''
   const line = (view: WorkView, said?: string) => ` - ${view.work.title}${said ? `: ${said}` : ''}${link(view)}`
   const needs = views.filter(view => view.group === 'you')
   const done = views.filter(view => view.work.ended && view.work.ended.at >= since && view.work.ended.outcome !== 'stopped' && view.work.ended.outcome !== 'dropped')
@@ -91,7 +92,25 @@ export function digestMail(to: string, views: readonly WorkView[], now: number, 
   const subject = needs.length
     ? `${needs.length} ${needs.length === 1 ? 'thing needs' : 'things need'} you${done.length ? `, ${done.length} finished` : ''}`
     : `${done.length} finished${waiting.length ? `, ${waiting.length} waiting` : ''}`
-  return { to, subject: `Your Desk: ${subject}`, text: `${parts.join('\n\n')}\n\nThis comes once a day. Turn it off on the Desk's Usage page.\n` }
+  const open = screen ? `Open your Desk: ${screen}/\n\n` : ''
+  const off = 'This comes once a day. Turn it off in Rules, under "A daily email".'
+  return { to, subject: `Your Desk: ${subject}`, text: `${open}${parts.join('\n\n')}\n\n${off}\n` }
+}
+
+/**
+ * The Desk screen's address as this request came to it (the browser's
+ * Origin), for the mail's links when the server has no public URL.
+ */
+export function screenOf(req: IncomingMessage): string | undefined {
+  const origin = req.headers.origin
+  if (typeof origin !== 'string') return undefined
+  try {
+    const url = new URL(origin)
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return undefined
+    return `${url.origin}/virga/`
+  } catch {
+    return undefined
+  }
 }
 
 /** Mounts the routes and the hourly digest: `await ctx.plugin(deskDigest, config)`. */
@@ -135,7 +154,8 @@ export const deskDigest = {
         await store.atomic(deskId, async tx => {
           const known = await tx.digest()
           // A new hour or address waits for its hour; today's, if sent, stays sent.
-          const setting: DigestSetting = { deskId, email, hour, ...(known?.sentDay ? { sentDay: known.sentDay } : {}) }
+          const screen = screenOf(req) ?? known?.screen
+          const setting: DigestSetting = { deskId, email, hour, ...(known?.sentDay ? { sentDay: known.sentDay } : {}), ...(screen ? { screen } : {}) }
           await tx.setDigest(setting)
         })
         sendJson(res, 200, { email, hour, available: true })
@@ -159,7 +179,7 @@ export const deskDigest = {
             return setting
           })
           if (!claimed) continue
-          const mail = digestMail(claimed.email, await works(desk.id), at, config.screenUrl)
+          const mail = digestMail(claimed.email, await works(desk.id), at, config.screenUrl ?? claimed.screen)
           try {
             if (mail) await send(mail)
           } catch (error) {
@@ -168,7 +188,7 @@ export const deskDigest = {
               // Only the day goes back: an address or hour the owner changed meanwhile stays.
               const current = await tx.digest()
               if (current?.sentDay !== day) return
-              await tx.setDigest({ deskId: current.deskId, email: current.email, hour: current.hour, ...(claimed.sentDay ? { sentDay: claimed.sentDay } : {}) })
+              await tx.setDigest({ deskId: current.deskId, email: current.email, hour: current.hour, ...(claimed.sentDay ? { sentDay: claimed.sentDay } : {}), ...(current.screen ? { screen: current.screen } : {}) })
             })
             throw error
           }

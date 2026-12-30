@@ -49,6 +49,9 @@ export interface DeskPushConfig {
  */
 export const PUSH_SERVICES: readonly string[] = ['fcm.googleapis.com', '.push.services.mozilla.com', 'web.push.apple.com', '.notify.windows.com']
 
+/** Chromium's own FCM front doors (`https://jmt17.google.com/fcm/send/…`): only that host shape, only that path. */
+const CHROMIUM_FCM = { host: /^jmt\d{1,3}\.google\.com$/u, path: '/fcm/send/' }
+
 /** Whether `endpoint` is an https URL on one of `hosts`. */
 export function onPushService(endpoint: string, hosts: readonly string[]): boolean {
   let url: URL
@@ -59,6 +62,7 @@ export function onPushService(endpoint: string, hosts: readonly string[]): boole
   }
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return false
   const host = url.hostname.toLowerCase()
+  if (CHROMIUM_FCM.host.test(host) && url.pathname.startsWith(CHROMIUM_FCM.path)) return true
   return hosts.some(allowed => allowed.startsWith('.') ? host.endsWith(allowed) && host.length > allowed.length : host === allowed)
 }
 

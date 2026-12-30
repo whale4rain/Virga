@@ -298,8 +298,10 @@ URL.
 
 The owner can also get one mail a day, at an hour they pick in Rules (UTC).
 It lists what needs them, what finished in the last day, what waits to start
-and what is running, with a link to each Work. It needs the server to send
+and what is running, with a link to the Desk and to each Work (the server's
+public URL, or else the address the owner set it from). It needs the server to send
 mail: set `VIRGA_SMTP_URL` (such as `smtps://user:pass@smtp.example.com:465`)
 and `VIRGA_MAIL_FROM` in server.env. A mail that fails is tried again the
 next hour; a day with nothing to say sends nothing. The Desk's health says
-whether it can reach anyone away from the screen.
+whether anything reaches the owner away from the screen: a device with
+pushes on, or the daily mail; with neither it says what to turn on.
