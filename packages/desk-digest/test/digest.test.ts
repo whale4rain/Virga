@@ -41,6 +41,8 @@ it('writes the day: what needs the owner, what finished, what waits, with links'
   expect(mail?.text).toContain('Finished in the last day (1)\n - Tidy the docs: merged')
   expect(mail?.text).toContain("Bump deps: this month's token cap is used up")
   expect(mail?.text).not.toContain('Old one')
+  expect(mail?.text.startsWith('Open your Desk: https://desk.example/virga/\n')).toBe(true)
+  expect(mail?.text).toContain('Turn it off in Rules, under "A daily email".')
   expect(digestMail('me@example.com', [view('w5', 'Quiet', {})], DAY)).toBeUndefined()
 })
 
@@ -122,10 +124,10 @@ it('lets only the owner set it, checks the hour, and says so when the server sen
     cleanups.push(async () => { await new Promise<void>(done => server.close(() => done())); for (const fiber of fibers.reverse()) await fiber.dispose() })
     const address = server.address()
     const port = typeof address === 'object' && address ? address.port : 0
-    return async (method: string, who: string, body?: unknown) => {
-      const response = await fetch(`http://127.0.0.1:${port}/api/desk/digest`, { method, headers: { 'x-who': who, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    return Object.assign(async (method: string, who: string, body?: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api/desk/digest`, { method, headers: { 'x-who': who, 'content-type': 'application/json', origin: 'http://desk.lan:8080' }, ...(body ? { body: JSON.stringify(body) } : {}) })
       return { status: response.status, body: await response.json().catch(() => undefined) }
-    }
+    }, { ctx })
   }
   const quiet = await setup()
   expect((await quiet('GET', 'owner')).body).toEqual({ email: null, hour: 7, available: false })
@@ -136,6 +138,8 @@ it('lets only the owner set it, checks the hour, and says so when the server sen
   expect((await call('PUT', 'owner', { email: 'me@example.com', hour: 24 })).status).toBe(400)
   expect((await call('PUT', 'owner', { email: 'Me <me@example.com>' })).status).toBe(400)
   expect((await call('PUT', 'owner', { email: 'me@example.com', hour: 6 })).body).toEqual({ email: 'me@example.com', hour: 6, available: true })
+  // With no public URL, the mail links to the address the owner set it from.
+  expect(await call.ctx.get('deskStore').atomic('desk-1', tx => tx.digest())).toMatchObject({ screen: 'http://desk.lan:8080/virga/' })
   expect((await call('GET', 'owner')).body).toEqual({ email: 'me@example.com', hour: 6, available: true })
   expect((await call('PUT', 'owner', { email: null })).status).toBe(200)
   expect((await call('GET', 'owner')).body).toEqual({ email: null, hour: 7, available: true })

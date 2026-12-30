@@ -77,6 +77,13 @@ it('keeps each person\'s devices, sends a Work\'s need to all of them, and forge
   for (const endpoint of ['https://169.254.169.254/latest', 'https://127.0.0.1/x', 'https://push.example.evil.test/x', 'https://push.example:8443/x', 'https://user:pw@push.example/x']) {
     expect((await call('POST', '/api/desk/push/subscriptions', 'alice', { subscription: { ...SUBSCRIPTION(3), endpoint } })).status).toBe(400)
   }
+  // Chromium's own FCM front door is a push service too, on its send path only.
+  const chromium = await call('POST', '/api/desk/push/subscriptions', 'carol', { subscription: { ...SUBSCRIPTION(4), endpoint: 'https://jmt17.google.com/fcm/send/abc:def' } })
+  expect(chromium.status).toBe(201)
+  expect((await call('DELETE', `/api/desk/push/subscriptions/${String(Reflect.get(Object(chromium.body), 'id'))}`, 'carol')).status).toBe(200)
+  for (const endpoint of ['https://jmt17.google.com/other', 'https://jmtx.google.com/fcm/send/a', 'https://jmt17.google.com.evil.test/fcm/send/a']) {
+    expect((await call('POST', '/api/desk/push/subscriptions', 'carol', { subscription: { ...SUBSCRIPTION(5), endpoint } })).status).toBe(400)
+  }
   // Alice's browser stays hers.
   expect((await call('POST', '/api/desk/push/subscriptions', 'carol', { subscription: SUBSCRIPTION(1) })).status).toBe(409)
   expect((await call('GET', '/api/desk/push/subscriptions', 'alice')).body).toEqual({ subscriptions: [{ id: expect.any(String), device: 'Phone', createdAt: expect.any(Number) }] })

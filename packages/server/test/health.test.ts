@@ -52,7 +52,12 @@ it('knows the server\'s own secrets: keys in its environment, its master key and
 })
 
 it('says how Virga reaches the owner away from the screen, and what to set when it cannot', () => {
-  expect(awayCheck({ push: false, mail: false })).toMatchObject({ id: 'away', ok: false, fix: expect.stringContaining('VIRGA_SMTP_URL') })
-  expect(awayCheck({ push: true, mail: false })).toMatchObject({ id: 'away', ok: true, detail: 'pushes to the devices you turn them on for' })
-  expect(awayCheck({ push: true, mail: true }).detail).toContain('a daily mail')
+  expect(awayCheck({ push: true, mail: false, devices: 0 })).toMatchObject({
+    id: 'away', ok: false, title: 'Nothing reaches you away from this screen',
+    fix: 'Turn on notifications in a browser on your phone or computer, or ask whoever runs this server to set VIRGA_SMTP_URL and VIRGA_MAIL_FROM for a daily email.',
+  })
+  // Mail the server could send, but no one set: still nothing reaches them.
+  expect(awayCheck({ push: true, mail: true, devices: 0 })).toMatchObject({ ok: false, fix: expect.stringContaining('set a daily email in Rules') })
+  expect(awayCheck({ push: true, mail: false, devices: 2 })).toMatchObject({ id: 'away', ok: true, detail: 'pushes to 2 devices' })
+  expect(awayCheck({ push: true, mail: true, devices: 1, digestHour: 7 }).detail).toBe('pushes to 1 device; a daily email at 07:00 UTC')
 })

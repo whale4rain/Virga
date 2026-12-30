@@ -151,6 +151,11 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statemen
         id int primary key check (id = 1), public_key text not null, private_key text not null)`,
     ],
   },
+  {
+    version: 10,
+    name: 'the daily mail links to the Desk screen the owner used',
+    statements: ['alter table desk_digest add column if not exists screen text'],
+  },
 ]
 
 /** The version this code expects; a database already past it is from newer code. */
@@ -518,11 +523,15 @@ class PgDeskTx implements DeskTx {
   }
 
   async digest(): Promise<DigestSetting | undefined> {
-    const { rows } = await this.sql.query('select email, hour, sent_day from desk_digest where desk_id = $1', [this.deskId])
+    const { rows } = await this.sql.query('select email, hour, sent_day, screen from desk_digest where desk_id = $1', [this.deskId])
     const row = rows[0]
     if (!row) return undefined
     const sentDay = column(row, 'sent_day')
-    return { deskId: this.deskId, email: textColumn(row, 'email'), hour: Number(column(row, 'hour')), ...(typeof sentDay === 'string' ? { sentDay } : {}) }
+    const screen = column(row, 'screen')
+    return {
+      deskId: this.deskId, email: textColumn(row, 'email'), hour: Number(column(row, 'hour')),
+      ...(typeof sentDay === 'string' ? { sentDay } : {}), ...(typeof screen === 'string' ? { screen } : {}),
+    }
   }
 
   async setDigest(setting: DigestSetting | undefined): Promise<void> {
@@ -531,9 +540,9 @@ class PgDeskTx implements DeskTx {
       return
     }
     await this.sql.query(
-      `insert into desk_digest (desk_id, email, hour, sent_day) values ($1, $2, $3, $4)
-        on conflict (desk_id) do update set email = excluded.email, hour = excluded.hour, sent_day = excluded.sent_day`,
-      [this.deskId, setting.email, setting.hour, setting.sentDay ?? null],
+      `insert into desk_digest (desk_id, email, hour, sent_day, screen) values ($1, $2, $3, $4, $5)
+        on conflict (desk_id) do update set email = excluded.email, hour = excluded.hour, sent_day = excluded.sent_day, screen = excluded.screen`,
+      [this.deskId, setting.email, setting.hour, setting.sentDay ?? null, setting.screen ?? null],
     )
   }
 
