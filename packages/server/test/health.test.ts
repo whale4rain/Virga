@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { SessionEvent } from '@tnega/session'
 import { commandsStatus } from '../src/commands.js'
-import { backupCheck, keysFor, lastTurnError, serverSecrets, settingSecrets, unreachable } from '../src/index.js'
+import { awayCheck, backupCheck, keysFor, lastTurnError, serverSecrets, settingSecrets, unreachable } from '../src/index.js'
 import type { SourceRecord } from '@virga/desk'
 
 const end = (seq: number, error?: string): SessionEvent => ({ id: `e${seq}`, seq, ts: seq, type: 'turn/end', payload: { turn: seq, ...(error ? { error: { message: error } } : {}) } })
@@ -49,4 +49,15 @@ it('knows the server\'s own secrets: keys in its environment, its master key and
   expect(serverSecrets({ DEEPSEEK_API_KEY: 'sk-1234567890', GH_TOKEN: 'ghp_abcdefgh', PATH: '/usr/bin', SHORT_KEY: 'abc' })).toEqual(['sk-1234567890', 'ghp_abcdefgh'])
   const settings: Record<string, string> = { TNEGA_MASTER_KEY: 'master-key-value', DATABASE_URL: 'postgres://virga:pa%24sword9@db/virga' }
   expect(settingSecrets(name => settings[name])).toEqual(['master-key-value', 'pa$sword9'])
+})
+
+it('says how Virga reaches the owner away from the screen, and what to set when it cannot', () => {
+  expect(awayCheck({ push: true, mail: false, devices: 0 })).toMatchObject({
+    id: 'away', ok: false, title: 'Nothing reaches you away from this screen',
+    fix: 'Turn on notifications in a browser on your phone or computer, or ask whoever runs this server to set VIRGA_SMTP_URL and VIRGA_MAIL_FROM for a daily email.',
+  })
+  // Mail the server could send, but no one set: still nothing reaches them.
+  expect(awayCheck({ push: true, mail: true, devices: 0 })).toMatchObject({ ok: false, fix: expect.stringContaining('set a daily email in Rules') })
+  expect(awayCheck({ push: true, mail: false, devices: 2 })).toMatchObject({ id: 'away', ok: true, detail: 'pushes to 2 devices' })
+  expect(awayCheck({ push: true, mail: true, devices: 1, digestHour: 7 }).detail).toBe('pushes to 1 device; a daily email at 07:00 UTC')
 })

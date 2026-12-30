@@ -5,6 +5,8 @@ import type {
   DecisionOutcome,
   DeskChange,
   DeskRecord,
+  DigestSetting,
+  PushDevice,
   Disposition,
   Follow,
   MemoryNote,
@@ -114,6 +116,16 @@ export interface DeskTx {
 
   /** Adds to a day's usage of the Desk's Works or its coordinator. */
   addUsage(day: string, side: 'works' | 'coordinator', used: Used): Promise<void>
+  /** The devices that take this Desk's pushes; with `accountId`, one person's. */
+  pushDevices(accountId?: string): Promise<PushDevice[]>
+  /** Saves a device; the same endpoint again replaces it. */
+  putPushDevice(device: PushDevice): Promise<void>
+  /** Forgets a device (gone, or the person took it off); answers whether it was there. */
+  deletePushDevice(id: string): Promise<boolean>
+  /** The Desk's daily digest, if it has one. */
+  digest(): Promise<DigestSetting | undefined>
+  /** Sets the digest, or with `undefined` turns it off. */
+  setDigest(setting: DigestSetting | undefined): Promise<void>
   /** Adds to one Work's use in a month (`YYYY-MM`). */
   addWorkUsage(month: string, workId: string, used: Used): Promise<void>
   /** The Works that used the most in a month, most first. */
@@ -181,6 +193,12 @@ export abstract class DeskStore extends Service {
 
   /** Every Desk, for the control loop's pass. */
   abstract desks(): Promise<DeskRecord[]>
+  /**
+   * The server's one key pair for signing pushes (VAPID): `fresh` is kept if
+   * there is none yet, and whichever is kept is answered, so every server
+   * process signs with the same pair.
+   */
+  abstract pushKeys(fresh: PushKeys): Promise<PushKeys>
   /** Every Desk's Sources, in one read. */
   abstract allSources(): Promise<SourceRecord[]>
 
@@ -197,6 +215,12 @@ export abstract class DeskStore extends Service {
    * Answers how many were sent.
    */
   abstract relayEffects(send: (effect: DeskEffectRow) => Promise<void>, limit?: number): Promise<number>
+}
+
+/** A VAPID key pair, base64url as the push services take them. */
+export interface PushKeys {
+  publicKey: string
+  privateKey: string
 }
 
 export const name = '@virga/desk-store'

@@ -32,7 +32,11 @@ it('reads a pull request\'s title and checks from GitHub with the Source\'s toke
   await ctx.plugin(sources)
   await ctx.plugin(sourceGithub, { token: async () => 'ghs-token', apiBase: 'https://api.github.example', fetch: fetcher })
   const kind = ctx.get('sources').kind('github')
-  expect(await kind?.topicStatus?.(source, 'pr/44')).toEqual({ title: 'Fix the flaky test', checks: { state: 'failing', failing: ['test'] } })
+  expect(await kind?.topicStatus?.(source, 'pr/44')).toMatchObject({
+    title: 'Fix the flaky test', checks: { state: 'failing', failing: ['test'] },
+    // The failed run as its webhook brings it: same id, on the pull request.
+    signals: [{ externalId: 'check-run:1:failure', event: 'check', topics: [{ externalKey: 'pr/44' }] }],
+  })
   expect(asked.every(entry => entry.auth === 'Bearer ghs-token')).toBe(true)
   expect(await kind?.topicStatus?.(source, 'issue/12')).toBeUndefined()
   await expect(kind?.topicStatus?.(source, 'pr/45')).rejects.toThrow(/404/)

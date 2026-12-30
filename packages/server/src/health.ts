@@ -54,7 +54,34 @@ export interface DeskHealthInput {
   /** What is left on the model provider's account, if it says; and below how much to warn. */
   balance?(): Promise<ModelBalance | undefined>
   balanceWarn?: number
+  /** How the Desk reaches people away from its screen; absent, nothing is said. */
+  away?(deskId: string): Promise<AwayStatus>
   now?(): number
+}
+
+/** What reaches a Desk's people away from its screen: what the server can send, and what is turned on. */
+export interface AwayStatus {
+  /** The server sends pushes. */
+  push: boolean
+  /** The server sends mail. */
+  mail: boolean
+  /** Devices on this Desk that take pushes. */
+  devices: number
+  /** The owner's daily mail, if set: its hour (UTC). */
+  digestHour?: number
+}
+
+/** The health line for reaching the owner away from the screen: ok only when something is turned on. */
+export function awayCheck(away: AwayStatus): DeskCheck {
+  const ways: string[] = []
+  if (away.push && away.devices > 0) ways.push(`pushes to ${away.devices} ${away.devices === 1 ? 'device' : 'devices'}`)
+  if (away.mail && away.digestHour !== undefined) ways.push(`a daily email at ${String(away.digestHour).padStart(2, '0')}:00 UTC`)
+  if (ways.length) return { id: 'away', ok: true, title: 'Virga can reach you away from this screen', detail: ways.join('; ') }
+  const fixes: string[] = []
+  if (away.push) fixes.push('turn on notifications in a browser on your phone or computer')
+  fixes.push(away.mail ? 'set a daily email in Rules' : 'ask whoever runs this server to set VIRGA_SMTP_URL and VIRGA_MAIL_FROM for a daily email')
+  const fix = fixes.join(', or ')
+  return { id: 'away', ok: false, title: 'Nothing reaches you away from this screen', fix: `${fix.charAt(0).toUpperCase()}${fix.slice(1)}.` }
 }
 
 /** The health line for the model provider's balance: warned while there is still some left. */
@@ -174,6 +201,8 @@ export async function deskHealth(ctx: Context, deskId: string, input: DeskHealth
   const backups = await input.backups?.().catch(() => undefined)
   const backup = backups ? backupCheck(backups, input.now?.() ?? Date.now()) : undefined
   if (backup) checks.push(backup)
+  const away = await input.away?.(deskId).catch(() => undefined)
+  if (away) checks.push(awayCheck(away))
 
   if (input.commands) {
     const commands = await input.commands()

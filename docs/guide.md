@@ -254,9 +254,11 @@ to a day-by-day count (tokens, and minutes of running turns).
 `GET /api/desk/usage?month=2026-12` shows the month, by day and by side. A
 Policy's `limits.monthlyTokens` caps a month: past it no new Work starts (a
 Work that waits says it waits for the cap), running Works finish, and the
-owner is told once. `limits.tokenPrice`, such as
-`{"perMillion": 2, "currency": "CNY"}`, adds a cost to the count; it is your
-price, not a bill. The month also lists the ten Works that used the most, over all
+owner is told once. With DeepSeek's own API the count
+also carries what it cost at DeepSeek's prices (cache hits, misses and output,
+each response at its own time, peak hours doubled; USD). A Policy's
+`limits.tokenPrice`, such as `{"perMillion": 2, "currency": "CNY"}`, replaces
+that with your own flat price. Either way it is an estimate, not a bill. The month also lists the ten Works that used the most, over all
 their runs.
 
 When the model is DeepSeek, the Desk's health shows what is left on the
@@ -278,3 +280,28 @@ server's own machine start without the server's environment keys (names ending i
 `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `_PAT`, and database URLs); keys the
 person saved still reach a Work's commands. `VIRGA_COMMAND_ENV=all` gives
 both the whole environment again.
+
+## Away from the screen
+
+Each person can turn on pushes in the Desk screen on a phone or a computer
+(the browser asks first; up to ten devices each). When a Work needs someone,
+because it asks a question, waits for Go or is stuck, every device of the
+Desk's people gets one push that opens that Work. Devices that the browser
+has dropped, and those of someone who no longer shares the Desk, are
+forgotten the next time a push goes out. Pushes go only to the browsers' own
+push services (Google, Mozilla, Apple, Microsoft); `VIRGA_PUSH_HOSTS` adds
+others, comma-separated (`.name` for any host under it). The keys that sign
+pushes (VAPID) are made once for the server and kept in its database, and a
+reply never carries them. `VIRGA_PUSH_SUBJECT` (a `mailto:` or `https:`
+address) is the contact sent with them; the default is the server's public
+URL.
+
+The owner can also get one mail a day, at an hour they pick in Rules (UTC).
+It lists what needs them, what finished in the last day, what waits to start
+and what is running, with a link to the Desk and to each Work (the server's
+public URL, or else the address the owner set it from). It needs the server to send
+mail: set `VIRGA_SMTP_URL` (such as `smtps://user:pass@smtp.example.com:465`)
+and `VIRGA_MAIL_FROM` in server.env. A mail that fails is tried again the
+next hour; a day with nothing to say sends nothing. The Desk's health says
+whether anything reaches the owner away from the screen: a device with
+pushes on, or the daily mail; with neither it says what to turn on.

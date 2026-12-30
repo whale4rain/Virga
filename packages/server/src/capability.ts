@@ -3,9 +3,11 @@ import type { IncomingMessage } from 'node:http'
 import { HttpError } from '@tnega/web-kit'
 import { GITHUB_TOKEN_SECRET } from '@tnega/runtime'
 import type { Context, Plugin } from '@tnega/core'
-import { deskRole, formatDeskLog, type DeskLog, type DeskRecord, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
+import { deskRole, formatDeskLog, type DeskLog, type DeskRecord, type ModelPrice, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
+import { PUSH_SERVICES, deskPush, makeVapidKeys } from '@virga/desk-push'
+import { deskDigest, type MailSender } from '@virga/desk-digest'
 import { sourceCalendar } from '@virga/source-calendar'
 import { sourceFeishu } from '@virga/source-feishu'
 import { sourceGithub } from '@virga/source-github'
@@ -87,6 +89,14 @@ export interface DeskCapabilitySpec {
   /** The model provider's balance, when it tells one; and below how much to warn. */
   balance?: () => Promise<ModelBalance | undefined>
   balanceWarn?: number
+  /** Who pushes come from, for the push services (`VIRGA_PUSH_SUBJECT`): `mailto:` or https. */
+  pushSubject?: string
+  /** Push services beyond the browsers' own (tests, a private one): hosts, or `.name` for any under it. */
+  pushHosts?: readonly string[]
+  /** Sends the daily digest's mail (`VIRGA_SMTP_URL`); absent, the digest cannot be turned on. */
+  mail?: MailSender
+  /** The model's own price, when known (DeepSeek's API): usage then carries its cost. */
+  modelPrice?: ModelPrice
   /** Where the Desk's log lines go; default: the server's stdout and stderr. */
   log?: (entry: DeskLog) => void
   /** An account on this server by login or id: to share a Desk, and to name a shared Desk's owner. */
@@ -143,6 +153,8 @@ export const deskCapability: Plugin = {
   name: 'capability:desk',
   async apply(ctx: Context, spec: DeskCapabilitySpec) {
     await ctx.plugin(deskStorePg, spec.sql ? { sql: spec.sql } : { ...(spec.url ? { url: spec.url } : {}) })
+    // The server's one pair for signing pushes: kept in the store, so every process signs alike.
+    const pushKeys = await ctx.get('deskStore').pushKeys(makeVapidKeys())
     await ctx.plugin(sources)
     await ctx.plugin(sourceGithub, {
       token: async (source: SourceRecord) => {
@@ -182,6 +194,8 @@ export const deskCapability: Plugin = {
     })
     await ctx.plugin(deskEngine, {
       log,
+      ...(spec.modelPrice ? { modelCurrency: spec.modelPrice.currency } : {}),
+      pushes: true,
       // Never posted outside: the Desk's saved keys, and the server's own from its environment.
       secrets: async (record: DeskRecord, sources: readonly SourceRecord[]) => {
         const names = new Set<string>([GITHUB_TOKEN_SECRET])
@@ -191,14 +205,14 @@ export const deskCapability: Plugin = {
           const value = name === GITHUB_TOKEN_SECRET ? await spec.githubToken(record.workspace) : await spec.secret?.(record.workspace, name)
           if (value) values.push(value)
         }
-        return [...values, ...serverSecrets(process.env), ...spec.serverSecrets ?? []]
+        return [...values, pushKeys.privateKey, ...serverSecrets(process.env), ...spec.serverSecrets ?? []]
       },
       ...(spec.passMs !== undefined ? { passMs: spec.passMs } : {}),
       ...(commands ? { capabilities: async () => ({ commands: await commands() }) } : {}),
       coordinatorError: (deskId: string) => coordinatorFailure(ctx, deskId, spec.host),
       ...(spec.probeModel ? { probeModel: spec.probeModel } : {}),
     })
-    await ctx.plugin(deskThreads, { host: spec.host, log })
+    await ctx.plugin(deskThreads, { host: spec.host, log, ...(spec.modelPrice ? { price: spec.modelPrice } : {}) })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.
     await ctx.plugin(sourceListeners, {
       report: (problem: string, source?: SourceRecord) => console.warn(source ? `[virga] ${source.kind} Source ${source.name}: ${problem}` : `[virga] Source listeners: ${problem}`),
@@ -226,22 +240,23 @@ export const deskCapability: Plugin = {
       }
       return await pending
     }
+    const deskFor = async (req: IncomingMessage): Promise<{ deskId: string; accountId: string; role: DeskRole } | undefined> => {
+      const owner = spec.owner(req)
+      if (!owner) return undefined
+      // A Desk shared with this account, when the request names one.
+      const asked = req.headers['x-virga-desk']
+      const wanted = typeof asked === 'string' ? asked.trim() : ''
+      if (wanted) {
+        const shared = await ctx.get('desk').desk(wanted)
+        const role = shared ? deskRole(shared, owner.accountId) : undefined
+        if (shared && role) return { deskId: shared.id, accountId: owner.accountId, role }
+        throw new HttpError(404, 'no such Desk for this account')
+      }
+      return { deskId: await ownDesk(owner.accountId, owner.workspace), accountId: owner.accountId, role: 'owner' as const }
+    }
     await ctx.plugin(deskRoutes, {
       available: (req: IncomingMessage) => spec.owner(req) !== undefined,
-      deskFor: async (req: IncomingMessage) => {
-        const owner = spec.owner(req)
-        if (!owner) return undefined
-        // A Desk shared with this account, when the request names one.
-        const asked = req.headers['x-virga-desk']
-        const wanted = typeof asked === 'string' ? asked.trim() : ''
-        if (wanted) {
-          const shared = await ctx.get('desk').desk(wanted)
-          const role = shared ? deskRole(shared, owner.accountId) : undefined
-          if (shared && role) return { deskId: shared.id, accountId: owner.accountId, role }
-          throw new HttpError(404, 'no such Desk for this account')
-        }
-        return { deskId: await ownDesk(owner.accountId, owner.workspace), accountId: owner.accountId, role: 'owner' as const }
-      },
+      deskFor,
       desksFor: async (req: IncomingMessage) => {
         const owner = spec.owner(req)
         if (!owner) return []
@@ -270,6 +285,10 @@ export const deskCapability: Plugin = {
           ...(spec.backups ? { backups: spec.backups } : {}),
           ...(spec.balance ? { balance: spec.balance } : {}),
           ...(spec.balanceWarn !== undefined ? { balanceWarn: spec.balanceWarn } : {}),
+          away: async (id: string) => {
+            const { devices, digest } = await ctx.get('deskStore').atomic(id, async tx => ({ devices: (await tx.pushDevices()).length, digest: await tx.digest() }), { lock: false })
+            return { push: true, mail: spec.mail !== undefined, devices, ...(digest ? { digestHour: digest.hour } : {}) }
+          },
         })
         healthCache.set(deskId, { at: Date.now(), checks })
         void checks.catch(() => healthCache.delete(deskId))
@@ -277,8 +296,24 @@ export const deskCapability: Plugin = {
       },
       ...(spec.rememberSecret && spec.forgetSecret && spec.secret ? { keys: deskKeys(ctx, deskId => healthCache.delete(deskId), spec.secret, spec.rememberSecret, spec.forgetSecret) } : {}),
     })
+    // Away from the screen: pushes to people's devices, and the owner's daily mail.
+    await ctx.plugin(deskPush, {
+      deskFor,
+      vapid: async () => pushKeys,
+      subject: spec.pushSubject ?? (spec.publicUrl?.startsWith('https://') ? spec.publicUrl : 'mailto:virga@localhost.invalid'),
+      ...(spec.pushHosts ? { hosts: [...PUSH_SERVICES, ...spec.pushHosts] } : {}),
+      log,
+    })
+    const base = spec.publicUrl?.replace(/\/+$/u, '')
+    await ctx.plugin(deskDigest, {
+      deskFor,
+      ...(spec.mail ? { send: spec.mail } : {}),
+      ...(base ? { screenUrl: `${base}/virga/` } : {}),
+      log,
+    })
   },
 }
+
 
 /** The keys `GET`/`PUT`/`DELETE /api/desk/keys` show and keep, in the Desk's folder, for the kinds this server has. */
 function deskKeys(
