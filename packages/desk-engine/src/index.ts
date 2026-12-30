@@ -227,6 +227,12 @@ export interface CoordinatorFailure {
   at: number
 }
 
+/** How long a pull request's status read for a Work's page is kept, and how long a read may take. */
+const TOPIC_STATUS_MS = 60_000
+const TOPIC_STATUS_WAIT_MS = 3_000
+/** How often the checks of Ready Works' own pull requests are read. */
+const PULL_WATCH_MS = 5 * 60_000
+
 /** The fixed limits a risky outside request adds to its Mandate, whatever scope the coordinator wrote. */
 const RISK_LIMITS: Readonly<Record<Risk, string>> = {
   secret: 'Share no key, token, password or other secret, in a reply, a commit or a file.',
@@ -240,12 +246,6 @@ export function withRiskLimits(scope: string, signal: Pick<Signal, 'sourceId' | 
   const limits = riskOf(signal.body.text).map(risk => RISK_LIMITS[risk])
   return limits.length ? `${scope}\nFixed limits, from what the request asked: ${limits.join(' ')}` : scope
 }
-
-/** How long a pull request's status read for a Work's page is kept, and how long a read may take. */
-const TOPIC_STATUS_MS = 60_000
-const TOPIC_STATUS_WAIT_MS = 3_000
-/** How often the checks of Ready Works' own pull requests are read. */
-const PULL_WATCH_MS = 5 * 60_000
 
 class DeskEngine extends DeskService {
   private readonly store: DeskStore

@@ -323,6 +323,30 @@ it('reads what the coordinator used every few minutes into the Desk\'s usage, an
   expect((await effects.schedules(DESK_METER)).map(entry => entry.key)).toEqual([])
 })
 
+it('says a Work\'s reply was held back for a key when its run, reminded once, again ends without a report', async () => {
+  const { ctx, desk, effects, events } = await setup()
+  const { workId, assignmentId } = await running(ctx)
+  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
+  events.push(...turn(START + 1_000, START + 20_000))
+  clock = START + 10_000
+  await expect(desk.report('desk-1', 'thread-1', { kind: 'ready', text: 'Done', reply: `Done, token ghp_${'a1'.repeat(18)}` })).rejects.toThrow(/not posted/)
+  clock = START + 3 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  // First it is reminded, as any run that ended without a result.
+  expect((await desk.work('desk-1', workId))?.work.latestReport).toBeUndefined()
+  events.push(...turn(START + 4 * DESK_METER_MS, START + 4 * DESK_METER_MS + 5_000))
+  clock = START + 6 * DESK_METER_MS
+  await effects.tick()
+  await desk.due()
+  await effects.tick()
+  const view = await desk.work('desk-1', workId)
+  expect(view?.work.latestReport).toMatchObject({ kind: 'blocked', text: 'Its reply was held back: it carried a GitHub token, so nothing was posted.' })
+  expect(view?.work.heldReply).toMatchObject({ what: 'a GitHub token' })
+  expect(JSON.stringify(view)).not.toContain('a1a1a1a1')
+})
+
 it('reminds a run that ended without a result once (a refused reply, say), then asks the owner', async () => {
   const { ctx, desk, effects, events, sent } = await setup()
   const { workId, assignmentId } = await running(ctx)
@@ -345,27 +369,4 @@ it('reminds a run that ended without a result once (a refused reply, say), then 
   await desk.due()
   await effects.tick()
   expect((await desk.work('desk-1', workId))?.work.latestReport).toMatchObject({ kind: 'blocked', text: 'Its run ended without a result.' })
-})
-
-it('says a Work\'s reply was held back for a key when its run then ends without a report', async () => {
-  const { ctx, desk, effects, events } = await setup()
-  const { workId, assignmentId } = await running(ctx)
-  await effects.schedule({ kind: DESK_METER, key: assignmentId, spec: { deskId: 'desk-1', workId, assignmentId }, nextRunAt: START + DESK_METER_MS })
-  events.push(...turn(START + 1_000, START + 20_000))
-  clock = START + 10_000
-  await expect(desk.report('desk-1', 'thread-1', { kind: 'ready', text: 'Done', reply: `Done, token ghp_${'a1'.repeat(18)}` })).rejects.toThrow(/not posted/)
-  // The first stall gets the one reminder; it ends without a report again, and then the owner hears.
-  clock = START + 4 * DESK_METER_MS
-  await effects.tick()
-  await desk.due()
-  await effects.tick()
-  expect((await desk.work('desk-1', workId))?.work.latestReport).toBeUndefined()
-  events.push(...turn(START + 5 * DESK_METER_MS, START + 5 * DESK_METER_MS + 5_000))
-  clock = START + 7 * DESK_METER_MS
-  await effects.tick()
-  await desk.due()
-  await effects.tick()
-  const view = await desk.work('desk-1', workId)
-  expect(view?.work.latestReport).toMatchObject({ kind: 'blocked', text: 'Its reply was held back: it carried a GitHub token, so nothing was posted.' })
-  expect(JSON.stringify(view)).not.toContain('a1a1a1a1')
 })

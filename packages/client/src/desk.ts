@@ -35,12 +35,12 @@ export interface DeskInput {
   at: number
   deliveredAt?: number
   readAt?: number
-  /** A notice the Desk wrote to the agent: show this plain line instead of `text`. */
+  /** For a notice the Desk wrote to the agent: the plain line to show the owner instead of `text`. */
   shown?: string
 }
 
 /** What a Desk change touched (`GET /api/desk/stream`): `signals` covers relays, `decisions` the forecast, `desk` members and people. */
-export const DESK_AREAS = ['desk', 'sources', 'policy', 'signals', 'decisions', 'works', 'memory'] as const
+export const DESK_AREAS = ['desk', 'sources', 'policy', 'signals', 'decisions', 'works', 'memory', 'usage'] as const
 export type DeskArea = typeof DESK_AREAS[number]
 
 /** One frame of `GET /api/desk/stream`. */
@@ -81,12 +81,15 @@ export interface DeskWork {
   }
   origin: { signalId: string; topicId: string }
   inputs: DeskInput[]
-  ask?: { question: string; at: number }
+  /** Its open question; `options` are the few answers it offered, when the answers are a short closed set. */
+  ask?: { question: string; at: number; options?: string[] }
   latestReport?: DeskReport
   /** Every report, oldest first (the newest 50); absent on Works from before history was kept. */
   reports?: DeskReport[]
   delivery?: { error: string; at: number }
   ended?: { at: number; by: string; outcome: 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'; reason?: string }
+  /** A reply it tried to post was held back because it carried a key; nothing left the server. */
+  heldReply?: { at: number; what: string }
   /** What its current run used, against the Mandate's budget. */
   spent?: { tokens: number; minutes: number; at: number }
   createdAt: number
@@ -103,8 +106,10 @@ export interface DeskFollow {
 export interface DeskAssignment {
   id: string
   threadId?: string
-  /** `waiting`: accepted, for a free slot. */
+  /** `waiting`: accepted, not started yet (`waitingFor` says why). */
   status: 'pending' | 'waiting' | 'running' | 'ended'
+  /** Why a `waiting` Assignment waits: every slot is taken, or the month's token cap is used up. */
+  waitingFor?: 'slot' | 'cap'
 }
 
 export interface DeskWorkView {
@@ -126,6 +131,8 @@ export interface DeskTopicView {
   closed?: { at: number; outcome: 'merged' | 'closed' }
   /** When the last message on it arrived, if any. */
   lastSignalAt?: number
+  /** An open pull request's checks on its latest commit, read live (a Work's page only). */
+  checks?: { state: 'passing' | 'failing' | 'pending'; failing?: string[] }
 }
 
 /** `GET /api/desk/works/:id`: a Work with what it came from and what it follows. */
@@ -156,6 +163,8 @@ export interface DeskCheck {
   detail?: string
   fix?: string
   sourceId?: string
+  /** A one-press fix: lay `config` over the Source's config (such as "Switch to polling"). */
+  action?: { label: string; sourceId: string; config: Record<string, unknown> }
 }
 
 /** A key a Source writes or listens with (`GET /api/desk/keys`): whether it is saved, never its value. */
@@ -176,6 +185,8 @@ export interface DeskSource {
   hookPath?: string
   /** The whole webhook address, when the server knows its public URL. */
   hookUrl?: string
+  /** When its last message arrived; absent while it has heard nothing. */
+  lastSignalAt?: number
 }
 
 export interface DeskPolicy {
@@ -200,6 +211,28 @@ export interface DeskLimits {
   /** Works rules may start by themselves in 24 hours. */
   dailyWorks: number
   budget: { tokens: number; minutes: number }
+  /** Tokens the whole Desk may use in a calendar month (UTC); absent, no cap. Past it, new Work waits. */
+  monthlyTokens?: number
+  /** What a million tokens cost with the model provider, so usage shows a cost. */
+  tokenPrice?: { perMillion: number; currency: string }
+}
+
+/** One side of the Desk's use on a day. */
+export interface DeskUsed { tokens: number; minutes: number }
+
+/** `GET /api/desk/usage`: what the Desk used in a month (UTC), against its cap. */
+export interface DeskUsage {
+  /** `YYYY-MM`. */
+  month: string
+  tokens: number
+  minutes: number
+  cap?: number
+  /** New Work waits because the cap is used up. */
+  capped: boolean
+  cost?: { amount: number; currency: string }
+  days: Array<{ day: string; works: DeskUsed; coordinator: DeskUsed }>
+  /** The month's top Works by tokens, across all their runs (counted from schema 6 on). */
+  works?: Array<{ workId: string; title: string; tokens: number; minutes: number; cost?: { amount: number; currency: string } }>
 }
 
 export const DESK_DEFAULT_LIMITS: DeskLimits = { slots: 4, dailyWorks: 10, budget: { tokens: 400_000, minutes: 60 } }
@@ -387,4 +420,18 @@ export function deskDock(views: readonly DeskWorkView[], options: { doneLimit?: 
 /** Works that need the person now: the number on the Desk's badge. */
 export function deskYourTurn(views: readonly DeskWorkView[]): number {
   return views.filter(view => view.group === 'you').length
+}
+
+/** A browser or phone that gets the Desk's pushes (`GET /api/desk/push/subscriptions`), the signed-in person's own. */
+export interface DeskPushDevice {
+  id: string
+  device?: string
+  createdAt: number
+}
+
+/** The owner's daily email (`GET /api/desk/digest`): where it goes, at which UTC hour, and whether this server can send mail. */
+export interface DeskDigest {
+  email: string | null
+  hour: number
+  available: boolean
 }

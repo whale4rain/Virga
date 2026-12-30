@@ -27,10 +27,11 @@ assertions to get past an error, tests next to the code they cover.
 - `packages/server`: composition (`deskCapability`), the `virga()` server
   extension, the Desk screen route and the `virga` command.
 - `packages/client`: the Desk API shapes and `createDeskClient`.
-- `apps/web`: the Desk screen. It keeps the super-agent designs' own look
-  (`--d-*` tokens in `styles/desk.css`), not tnega's app design; colours only
-  from those tokens, light and dark together, `desk-contrast.test.ts` keeps
-  contrast.
+- `apps/web`: the Desk screen, conversation first: the Desk's conversation as home, a panel
+  beside it for Work and How I work. Its rules are `docs/design/desk.md` (tnega's Paper look
+  under Virga's own `--d-*` tokens in `styles/tokens.css`); colours only from those tokens, light
+  and dark together, `desk-contrast.test.ts` keeps contrast. Preview without a server:
+  `pnpm --filter @virga/web preview:fixtures`.
 
 ## Checks
 

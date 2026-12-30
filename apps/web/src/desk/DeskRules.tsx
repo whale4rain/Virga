@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { DailyEmail } from './DailyEmail'
 import { useState } from 'react'
 import { DESK_ACT_EVIDENCE, DESK_DEFAULT_LIMITS, type DeskAdmissionRule, type DeskLimits, type DeskPolicy, type DeskPolicyReplay } from '@virga/client/desk'
 import { api, ApiError } from '../lib/api'
@@ -35,6 +35,9 @@ function savedLimits(limits: DeskLimits): Partial<DeskLimits> | undefined {
   if (limits.slots !== DESK_DEFAULT_LIMITS.slots) out.slots = limits.slots
   if (limits.dailyWorks !== DESK_DEFAULT_LIMITS.dailyWorks) out.dailyWorks = limits.dailyWorks
   if (limits.budget.tokens !== DESK_DEFAULT_LIMITS.budget.tokens || limits.budget.minutes !== DESK_DEFAULT_LIMITS.budget.minutes) out.budget = { ...limits.budget }
+  // The month's cap and the price have no default: kept when set, so saving Rules never drops them.
+  if (limits.monthlyTokens !== undefined) out.monthlyTokens = limits.monthlyTokens
+  if (limits.tokenPrice !== undefined) out.tokenPrice = { ...limits.tokenPrice }
   return Object.keys(out).length ? out : undefined
 }
 
@@ -105,10 +108,20 @@ function whole(value: string): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
+/** Why the month's cap or the price would be refused on Save (policy's limits check), or nothing. */
+export function limitsProblem(limits: DeskLimits): string | undefined {
+  const cap = limits.monthlyTokens
+  if (cap !== undefined && (cap < 100_000 || cap > 100_000_000_000)) return 'The monthly cap is from 0.1 to 100,000 million tokens; leave it empty for no cap.'
+  const price = limits.tokenPrice
+  if (price && (price.perMillion < 0 || price.perMillion > 10_000)) return 'The price per million tokens is from 0 to 10,000; leave it empty for no price.'
+  if (price && !/^[A-Z]{3}$/u.test(price.currency)) return 'The currency is a three-letter code, like USD or EUR.'
+  return undefined
+}
+
 /** One line for a replay's count of changes. */
 export function replaySummary(replay: DeskPolicyReplay): string {
   const parts = [
-    replay.admitted ? `${replay.admitted} more would reach tnega` : '',
+    replay.admitted ? `${replay.admitted} more would reach Virga` : '',
     replay.dropped ? `${replay.dropped} would no longer reach it` : '',
     replay.restrengthened ? `${replay.restrengthened} would count differently` : '',
   ].filter(Boolean)
@@ -116,12 +129,14 @@ export function replaySummary(replay: DeskPolicyReplay): string {
   return parts.length ? `${looked}, ${parts.join(', ')}.` : `${looked}, none would be handled differently.`
 }
 
+const KIND_TITLE: Record<string, string> = { github: 'GitHub', slack: 'Slack', feishu: 'Feishu', mail: 'Mail', calendar: 'Calendar' }
+
 function fromOf(value: string): DeskAdmissionRule['from'] {
   return value === 'bots' || value === 'anyone' ? value : 'allowed'
 }
 
 /**
- * Rules (super-agent design, "Rules"): who may give tnega work, and what it
+ * Rules (super-agent design, "Rules"): who may give Virga work, and what it
  * may start by itself. Saving makes a new version; work already running is
  * told what changed.
  */
@@ -136,6 +151,7 @@ export function DeskRules({ data }: { data: DeskData }) {
   const sourceIds = sources.map(source => source.id)
   const body = bodyOf(draft, sourceIds)
   const changes = changeCount(bodyOf(draftOf(base.body), sourceIds), body)
+  const problem = limitsProblem(draft.limits)
 
   // A newer version saved elsewhere replaces an untouched form.
   if (policy.version !== base.version && changes === 0) {
@@ -148,6 +164,19 @@ export function DeskRules({ data }: { data: DeskData }) {
   const part = (id: string): PartDraft => draft.sources[id] ?? { allowed: '', bots: '', admission: [] }
   const setPart = (id: string, patch: Partial<PartDraft>) => setDraft(current => ({ ...current, sources: { ...current.sources, [id]: { ...part(id), ...patch } } }))
   const setLimits = (patch: Partial<DeskLimits>) => setDraft(current => ({ ...current, limits: { ...current.limits, ...patch } }))
+  // An empty field means no cap, or no price: the key leaves the limits.
+  const setCap = (text: string) => setDraft(current => {
+    const { slots, dailyWorks, budget, tokenPrice } = current.limits
+    const rest: DeskLimits = { slots, dailyWorks, budget, ...(tokenPrice ? { tokenPrice } : {}) }
+    const millions = Number.parseFloat(text)
+    return { ...current, limits: text.trim() === '' || !Number.isFinite(millions) ? rest : { ...rest, monthlyTokens: Math.round(millions * 1_000_000) } }
+  })
+  const setPrice = (perMillionText: string, currency: string) => setDraft(current => {
+    const { slots, dailyWorks, budget, monthlyTokens } = current.limits
+    const rest: DeskLimits = { slots, dailyWorks, budget, ...(monthlyTokens !== undefined ? { monthlyTokens } : {}) }
+    const perMillion = Number.parseFloat(perMillionText)
+    return { ...current, limits: perMillionText.trim() === '' || !Number.isFinite(perMillion) ? rest : { ...rest, tokenPrice: { perMillion, currency: currency.toUpperCase() } } }
+  })
   const check = async () => {
     setBusy(true)
     setError(undefined)
@@ -188,120 +217,131 @@ export function DeskRules({ data }: { data: DeskData }) {
     setReplay(undefined)
   }
 
-  return (
-    <>
-      <div className="desk-page wide">
-        <div className="desk-head">
-          <div>
-            <h1 className="desk-title">Rules</h1>
-            <p className="desk-lede">Who may give tnega work, and what it may start by itself. Text in an issue, a comment or a page can never change these.</p>
-          </div>
-          <span className="meta">Version {base.version} · saved {new Date(base.savedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
-        </div>
-        {saved && changes === 0 && <div className="desk-notice ok" role="status"><div className="grow"><span>Saved as version {saved}. Open work under the old version was told what changed for it.</span></div></div>}
+  const owner = data.snapshot.role !== 'member'
+  const savedAt = new Date(base.savedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-        <section className="desk-entry" style={{ gap: 12 }} aria-label="Who can ask">
-          <h2 className="desk-h2">Who can ask</h2>
-          {sources.length === 0 && <p className="desk-empty">Add a source first, in <a href="#desk/sources">Sources</a>.</p>}
+  return (
+    <div className="d-page">
+      <div className="d-page-top">
+        <p className="d-lede">Who may give Virga work, and what it may start by itself. Text in an issue, a comment or a page can never change these.</p>
+        <span className="d-card-note">Version {base.version}, saved {savedAt}</span>
+      </div>
+      {saved && changes === 0 && <div className="d-notice ok" role="status"><div className="grow"><span>Saved as version {saved}. Open work under the old version was told what changed for it.</span></div></div>}
+
+      <section className="d-part" aria-label="Who can ask">
+        <div className="d-part-head"><h2>Who can ask</h2></div>
+        <p className="d-part-note">A mention from someone listed is a request. A listed bot, or a message a row lets in, is only a suggestion: it needs one of your rules before it becomes work.</p>
+        {sources.length === 0 && <p className="d-part-note">Add a source first, in <a href="#desk/sources">Sources</a>.</p>}
+        <div className="d-stack">
           {sources.map(source => {
             const entry = part(source.id)
             return (
-              <div key={source.id} className="desk-card desk-form">
-                <div className="desk-source-head"><span className="name">{source.kind === 'github' ? 'GitHub' : source.kind}</span><span className="mono">{source.name}</span></div>
-                <div className="desk-form-row">
-                  <label>People who may ask (logins)<input className="desk-field" value={entry.allowed} onChange={event => setPart(source.id, { allowed: event.target.value })} placeholder="alice, bob" /></label>
-                  <label>Bots it listens to<input className="desk-field" value={entry.bots} onChange={event => setPart(source.id, { bots: event.target.value })} placeholder="ci[bot]" /></label>
+              <div key={source.id} className="d-card d-form">
+                <div className="d-card-head"><span className="d-card-title">{KIND_TITLE[source.kind] ?? source.kind}</span><span className="d-card-sub">{source.name}</span></div>
+                <div className="d-pair">
+                  <label className="d-label"><span>People who may ask (logins)</span><input className="d-field" value={entry.allowed} onChange={event => setPart(source.id, { allowed: event.target.value })} placeholder="alice, bob" /></label>
+                  <label className="d-label"><span>Bots it listens to</span><input className="d-field" value={entry.bots} onChange={event => setPart(source.id, { bots: event.target.value })} placeholder="ci[bot]" /></label>
                 </div>
-                <p className="meta">A mention from someone listed is a request. A listed bot, or a message a row below lets in, is only a suggestion: it needs one of your rules before it becomes work.</p>
+                {entry.admission.length > 0 && <span className="d-card-note">Also let in, without a mention:</span>}
                 {entry.admission.map((row, index) => (
-                  <div key={index} className="desk-admission">
-                    <select className="desk-field" aria-label="From" value={row.from} onChange={event => setPart(source.id, { admission: entry.admission.map((other, at) => at === index ? { ...other, from: fromOf(event.target.value) } : other) })}>
+                  <div key={index} className="d-line-row">
+                    <select className="d-field" aria-label="From" value={row.from} onChange={event => setPart(source.id, { admission: entry.admission.map((other, at) => at === index ? { ...other, from: fromOf(event.target.value) } : other) })}>
                       {FROM.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
-                    <select className="desk-field" aria-label="When" value={row.event ?? ''} onChange={event => {
+                    <select className="d-field" aria-label="When" value={row.event ?? ''} onChange={event => {
                       const next = eventOf(event.target.value)
-                      setPart(source.id, { admission: entry.admission.map((other, at) => at === index ? { from: other.from, ...(other.topic ? { topic: other.topic } : {}), ...(next ? { event: next } : {}) } : other) })
+                      setPart(source.id, { admission: entry.admission.map((other, at) => at === index ? { from: other.from, ...(other.topic ? { topic: other.topic } : {}) , ...(next ? { event: next } : {}) } : other) })
                     }}>
                       {EVENTS.map(option => <option key={option.label} value={option.value ?? ''}>{option.label}</option>)}
                     </select>
-                    <input className="desk-field" aria-label="Where (topic, such as issue/ or check/main)" placeholder="anywhere, or issue/, check/main" value={row.topic ?? ''}
+                    <input className="d-field" aria-label="Where (topic, such as issue/ or check/main)" placeholder="anywhere, or issue/" value={row.topic ?? ''}
                       onChange={event => setPart(source.id, { admission: entry.admission.map((other, at) => at === index ? { ...other, topic: event.target.value } : other) })} />
-                    <button type="button" className="desk-btn quiet small" aria-label="Remove this row" onClick={() => setPart(source.id, { admission: entry.admission.filter((_, at) => at !== index) })}><Trash2 size={14} aria-hidden /></button>
+                    <button type="button" className="d-btn quiet small" aria-label="Remove this row" onClick={() => setPart(source.id, { admission: entry.admission.filter((_, at) => at !== index) })}>Remove</button>
                   </div>
                 ))}
-                <div><button type="button" className="desk-btn quiet small" aria-label="Let in more without a mention" onClick={() => setPart(source.id, { admission: [...entry.admission, { from: 'anyone', event: 'opened', topic: 'issue/' }] })}><Plus size={14} aria-hidden />Let in more without a mention</button></div>
+                <div className="d-actions"><button type="button" className="d-btn quiet small" onClick={() => setPart(source.id, { admission: [...entry.admission, { from: 'anyone', event: 'opened', topic: 'issue/' }] })}>Let in more without a mention</button></div>
               </div>
             )
           })}
-        </section>
+        </div>
+      </section>
 
-        <section className="desk-entry" style={{ gap: 12 }} aria-label="What it may start by itself">
-          <div className="desk-head" style={{ alignItems: 'center' }}>
-            <div><h2 className="desk-h2">What it may start by itself</h2></div>
-            <button type="button" className="desk-btn" aria-label="New rule" onClick={() => setDraft(current => ({ ...current, rules: [...current.rules, { id: `rule-${current.rules.length + 1}`, text: '', enabled: true }] }))}><Plus size={14} aria-hidden />New rule</button>
-          </div>
-          {draft.rules.length === 0 && <p className="desk-empty">No rules. Suggestions from bots and strangers are set aside.</p>}
+      <section className="d-part" aria-label="What it may start by itself">
+        <div className="d-part-head">
+          <h2>What it may start by itself</h2>
+          <button type="button" className="d-btn small" onClick={() => setDraft(current => ({ ...current, rules: [...current.rules, { id: `rule-${current.rules.length + 1}`, text: '', enabled: true }] }))}>New rule</button>
+        </div>
+        <p className="d-part-note">A rule starts work by itself only in Act mode (set in <a href="#desk/forecast">Forecast</a>), and only after {DESK_ACT_EVIDENCE.reviewed} of its forecasts were reviewed, at least {Math.round(DESK_ACT_EVIDENCE.rightShare * 100)}% of them right. You are told each time it does. Merging is always yours.</p>
+        {draft.rules.length === 0 && <p className="d-part-note">No rules yet. Suggestions from bots and strangers are set aside.</p>}
+        <div className="d-stack">
           {draft.rules.map((rule, index) => (
-            <div key={index} className="desk-card desk-form">
-              <div className="desk-form-row" style={{ alignItems: 'center' }}>
-                <label>Name<input className="desk-field" value={rule.id} onChange={event => setRule(index, { id: event.target.value.replace(/\s+/g, '-') })} /></label>
-                <span style={{ flex: 'none', minWidth: 0, display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <label className="desk-check" style={{ flexDirection: 'row' }}><input type="checkbox" checked={rule.enabled} onChange={event => setRule(index, { enabled: event.target.checked })} />On</label>
-                  <label className="desk-check" style={{ flexDirection: 'row' }}><input type="checkbox" checked={rule.act === true} onChange={event => setRule(index, { act: event.target.checked })} />Starts work by itself</label>
-                  <button type="button" className="desk-btn quiet small" aria-label={`Remove rule ${rule.id}`} onClick={() => setDraft(current => ({ ...current, rules: current.rules.filter((_, at) => at !== index) }))}><Trash2 size={14} aria-hidden /></button>
+            <div key={index} className="d-card d-form">
+              <label className="d-label"><span>Name</span><input className="d-field" value={rule.id} onChange={event => setRule(index, { id: event.target.value.replace(/\s+/g, '-') })} /></label>
+              <label className="d-label"><span>When…, do…</span><textarea className="d-field grow" value={rule.text} onChange={event => setRule(index, { text: event.target.value })} placeholder="When CI on main fails in a test that passed before, find the flake and open a draft pull request. Don't merge." /></label>
+              <div className="d-card-head">
+                <span className="d-checks">
+                  <label className="d-check"><input type="checkbox" checked={rule.enabled} onChange={event => setRule(index, { enabled: event.target.checked })} />On</label>
+                  <label className="d-check"><input type="checkbox" checked={rule.act === true} onChange={event => setRule(index, { act: event.target.checked })} />Starts work by itself</label>
                 </span>
+                <button type="button" className="d-btn quiet small d-push" aria-label={`Remove rule ${rule.id}`} onClick={() => setDraft(current => ({ ...current, rules: current.rules.filter((_, at) => at !== index) }))}>Remove</button>
               </div>
-              <label>When…, do…<textarea className="desk-field" value={rule.text} onChange={event => setRule(index, { text: event.target.value })} placeholder="When CI on main fails in a test that passed before, find the flake and open a draft pull request. Don't merge." /></label>
             </div>
           ))}
-          <p className="meta">A rule starts work by itself only in Act mode (set in <a href="#desk/forecast">Forecast</a>), and only after {DESK_ACT_EVIDENCE.reviewed} of its forecasts were reviewed, at least {Math.round(DESK_ACT_EVIDENCE.rightShare * 100)}% of them right. You are told each time it does. Merging is always yours.</p>
-        </section>
+        </div>
+      </section>
 
-        <section className="desk-entry" style={{ gap: 12 }} aria-label="How much at once">
-          <h2 className="desk-h2">How much at once</h2>
-          <div className="desk-card desk-form">
-            <div className="desk-form-row">
-              <label>Works running at once<input className="desk-field" type="number" min={1} max={50} value={draft.limits.slots} onChange={event => setLimits({ slots: whole(event.target.value) })} /></label>
-              <label>Works rules may start in a day<input className="desk-field" type="number" min={0} max={1000} value={draft.limits.dailyWorks} onChange={event => setLimits({ dailyWorks: whole(event.target.value) })} /></label>
-            </div>
-            <div className="desk-form-row">
-              <label>Tokens each new Work may use<input className="desk-field" type="number" min={10000} step={10000} value={draft.limits.budget.tokens} onChange={event => setLimits({ budget: { ...draft.limits.budget, tokens: whole(event.target.value) } })} /></label>
-              <label>Minutes each new Work may run<input className="desk-field" type="number" min={1} max={1440} value={draft.limits.budget.minutes} onChange={event => setLimits({ budget: { ...draft.limits.budget, minutes: whole(event.target.value) } })} /></label>
-            </div>
-            <p className="meta">Work you ask for may use one more slot than this. Past the day's count, a rule's work is only a forecast. A Work that goes past its budget stops and asks you.</p>
+      <section className="d-part" aria-label="How much at once">
+        <div className="d-part-head"><h2>How much at once</h2></div>
+        <div className="d-card d-form">
+          <div className="d-pair">
+            <label className="d-label"><span>Works running at once</span><input className="d-field" type="number" min={1} max={50} value={draft.limits.slots} onChange={event => setLimits({ slots: whole(event.target.value) })} /></label>
+            <label className="d-label"><span>Works rules may start in a day</span><input className="d-field" type="number" min={0} max={1000} value={draft.limits.dailyWorks} onChange={event => setLimits({ dailyWorks: whole(event.target.value) })} /></label>
+            <label className="d-label"><span>Tokens each new Work may use</span><input className="d-field" type="number" min={10000} step={10000} value={draft.limits.budget.tokens} onChange={event => setLimits({ budget: { ...draft.limits.budget, tokens: whole(event.target.value) } })} /></label>
+            <label className="d-label"><span>Minutes each new Work may run</span><input className="d-field" type="number" min={1} max={1440} value={draft.limits.budget.minutes} onChange={event => setLimits({ budget: { ...draft.limits.budget, minutes: whole(event.target.value) } })} /></label>
           </div>
-        </section>
-        {shownReplay && (
-          <section className="desk-entry" style={{ gap: 8 }} aria-label="Against recent messages">
-            <h2 className="desk-h2">Against recent messages</h2>
-            <p>{replaySummary(shownReplay)}</p>
-            {shownReplay.notReady.map(item => <div key={item.ruleId} className="desk-notice" role="status"><div className="grow"><span>Rule {item.ruleId} cannot start work by itself yet: {item.reason}.</span></div></div>)}
+          <div className="d-pair">
+            <label className="d-label"><span>Monthly token cap, in millions</span><input className="d-field" type="number" min={0.1} step={0.1} placeholder="No cap" value={draft.limits.monthlyTokens === undefined ? '' : draft.limits.monthlyTokens / 1_000_000} onChange={event => setCap(event.target.value)} /></label>
+            <label className="d-label"><span>Price per million tokens</span><input className="d-field" type="number" min={0} max={10000} step={0.01} placeholder="No price" value={draft.limits.tokenPrice?.perMillion ?? ''} onChange={event => setPrice(event.target.value, draft.limits.tokenPrice?.currency ?? 'USD')} /></label>
+            <label className="d-label"><span>Currency</span><input className="d-field" type="text" maxLength={3} pattern="[A-Za-z]{3}" placeholder="USD" disabled={draft.limits.tokenPrice === undefined} value={draft.limits.tokenPrice?.currency ?? ''} onChange={event => setPrice(String(draft.limits.tokenPrice?.perMillion ?? ''), event.target.value)} /></label>
+          </div>
+          {problem && <p className="d-card-note" role="status">{problem}</p>}
+          <p className="d-card-note">The month&apos;s cap counts the Works and Virga&apos;s own conversation together. Past it, new Work waits until next month or a higher cap; Work already running finishes. See what it used in Usage.</p>
+          <p className="d-card-note">Work you ask for may use one more slot than this. Past the day's count, a rule's work is only a forecast. A Work that goes past its budget stops and asks you.</p>
+        </div>
+      </section>
+
+      {owner && <DailyEmail />}
+
+      {shownReplay && (
+        <section className="d-part" aria-label="Against recent messages">
+          <div className="d-part-head"><h2>Against recent messages</h2></div>
+          <p className="d-card-text">{replaySummary(shownReplay)}</p>
+          {shownReplay.notReady.map(item => <div key={item.ruleId} className="d-notice" role="status"><div className="grow"><span>Rule {item.ruleId} cannot start work by itself yet: {item.reason}.</span></div></div>)}
+          <div className="d-stack">
             {shownReplay.changes.slice(0, 20).map(change => (
-              <div key={change.signalId} className="desk-card">
-                <div className="meta">{change.actor.name ?? change.actor.id}{change.topic ? ` · ${change.topic.title ?? change.topic.externalKey}` : ''}</div>
-                <div>{change.text.length > 160 ? `${change.text.slice(0, 160)}…` : change.text}</div>
-                <div className="meta">Now: {change.before.reason}. With this change: {change.after.reason}.</div>
+              <div key={change.signalId} className="d-card">
+                <span className="d-card-note">{change.actor.name ?? change.actor.id}{change.topic ? `, ${change.topic.title ?? change.topic.externalKey}` : ''}</span>
+                <span className="d-card-text">{change.text.length > 160 ? `${change.text.slice(0, 160)}…` : change.text}</span>
+                <span className="d-card-note">Now: {change.before.reason}. With this change: {change.after.reason}.</span>
               </div>
             ))}
-          </section>
-        )}
-        {error && <div className="desk-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
-      </div>
-      {changes > 0 && data.snapshot.role === 'member' && (
-        <div className="desk-savebar" role="region" aria-label="Unsaved changes">
-          <span className="grow">Only the Desk's owner can save rules. You can check what a change would do.</span>
-          <button type="button" className="desk-btn quiet" onClick={discard} disabled={busy}>Discard</button>
-          <button type="button" className="desk-btn" onClick={() => void check()} disabled={busy}>Check against recent messages</button>
+          </div>
+        </section>
+      )}
+      {error && <div className="d-notice err" role="alert"><div className="grow"><span>{error}</span></div></div>}
+
+      {changes > 0 && (
+        <div className="d-savebar" role="region" aria-label="Unsaved changes">
+          <span className="grow">{problem
+            ? problem
+            : owner
+            ? `${changes === 1 ? '1 change' : `${changes} changes`}. Saving makes version ${base.version + 1}; work already running is told what changed for it.`
+            : 'Only the Desk\'s owner can save rules. You can check what a change would do.'}</span>
+          <button type="button" className="d-btn quiet" onClick={discard} disabled={busy}>Discard</button>
+          <button type="button" className="d-btn" onClick={() => void check()} disabled={busy || problem !== undefined}>Check against recent messages</button>
+          {owner && <button type="button" className="d-btn primary" onClick={() => void save()} disabled={busy || problem !== undefined}>Save as version {base.version + 1}</button>}
         </div>
       )}
-      {changes > 0 && data.snapshot.role !== 'member' && (
-        <div className="desk-savebar" role="region" aria-label="Unsaved changes">
-          <span className="grow">{changes === 1 ? '1 change' : `${changes} changes`}. Saving makes version {base.version + 1}; work already running is told what changed for it.</span>
-          <button type="button" className="desk-btn quiet" onClick={discard} disabled={busy}>Discard</button>
-          <button type="button" className="desk-btn" onClick={() => void check()} disabled={busy}>Check against recent messages</button>
-          <button type="button" className="desk-btn primary" onClick={() => void save()} disabled={busy}>Save as version {base.version + 1}</button>
-        </div>
-      )}
-    </>
+    </div>
   )
 }
