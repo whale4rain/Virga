@@ -71,6 +71,14 @@ export function emailOf(value: unknown): string {
   return email
 }
 
+/** What a Work needs, in a line: a held-back reply says why it was held, never only its thread's question. */
+function needSaid(work: WorkView['work']): string | undefined {
+  const held = work.heldReply
+  const since = Math.max(work.ask?.at ?? -Infinity, work.latestReport?.at ?? -Infinity)
+  if (held && held.at >= since) return `its reply was held back: it carried ${held.what}, so nothing was posted`
+  return work.ask?.question ?? work.latestReport?.text
+}
+
 /** The mail for one Desk's day, or `undefined` when there is nothing to say. */
 export function digestMail(to: string, views: readonly WorkView[], now: number, screenUrl?: string): DigestMail | undefined {
   const since = now - 24 * HOUR_MS
@@ -83,7 +91,7 @@ export function digestMail(to: string, views: readonly WorkView[], now: number, 
   const working = views.filter(view => !view.work.ended && view.group === 'tnega' && view.assignment?.status !== 'waiting')
   if (needs.length + done.length + waiting.length === 0) return undefined
   const parts: string[] = []
-  if (needs.length) parts.push(`Needs you (${needs.length})\n${needs.map(view => line(view, view.work.ask?.question ?? view.work.latestReport?.text)).join('\n')}`)
+  if (needs.length) parts.push(`Needs you (${needs.length})\n${needs.map(view => line(view, needSaid(view.work))).join('\n')}`)
   if (done.length) parts.push(`Finished in the last day (${done.length})\n${done.map(view => line(view, view.work.ended?.outcome === 'merged' ? 'merged' : view.work.latestReport?.text)).join('\n')}`)
   if (waiting.length) {
     parts.push(`Waiting to start (${waiting.length})\n${waiting.map(view => line(view, view.assignment?.waitingFor === 'cap' ? "this month's token cap is used up" : 'every slot is taken')).join('\n')}`)
