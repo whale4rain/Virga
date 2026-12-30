@@ -6,7 +6,7 @@ import { useAwaySince } from '../lib/seen'
 import { DecisionMoment, Timeline } from './Timeline'
 import type { DeskData } from './DeskApp'
 import { Composer, fillComposer, type ComposerScope } from './Composer'
-import { failingChecks, Health, useHealth } from './Health'
+import { AwayHint, failingChecks, Health, useHealth } from './Health'
 import { Moments, useRelays } from './Moments'
 import { deskHash, greeting, todaySummary, turnCounts, waitsForCap, waitsForSlot } from './model'
 
@@ -190,6 +190,7 @@ export function Conversation({ data, openWork }: { data: DeskData; openWork?: { 
           ))}
           {relayError && relays.length === 0 && <div className="d-notice err" role="alert"><div className="grow"><span>Could not read messages for you: {relayError}</span></div></div>}
           <Health data={data} checks={checks} reload={reloadHealth} firstRun={firstRun && !steps[0]?.done} />
+          <AwayHint data={data} checks={checks} firstRun={firstRun} />
         </div>
       </div>
       <div className="d-chat-foot">

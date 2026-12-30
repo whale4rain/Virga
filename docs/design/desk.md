@@ -293,5 +293,8 @@ When the Desk is not in front of you, it still says what needs you, in the brows
   every tab closed; the page then tells nothing itself, so nothing shows twice.
 - A daily email (Rules, "A daily email", the owner only): what finished, what needs you and what
   waits, at an hour picked in your own time. When the server cannot send mail, one line says so.
+- While nothing would reach you (no device takes pushes, no daily email), the conversation shows
+  one grey line above Your move with the ways to fix it ("Turn on notifications", "Set a daily
+  email", "Not now" for a week). It is a suggestion, not "Virga needs a hand": no rust.
 - The Desk installs as an app (a manifest and a service worker that caches nothing: the Desk is
   live data). On a phone, add it to the home screen and it opens straight to the conversation.

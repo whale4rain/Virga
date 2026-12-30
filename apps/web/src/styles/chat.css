@@ -282,3 +282,4 @@
 .d-slot-holders { margin: 4px 0 0; padding-left: 18px; font-size: var(--d-text-sm); }
 .d-chips-fold { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: var(--d-radius-md); background: var(--d-tile); max-width: 560px; }
 .d-chips-line { flex: 1; font-size: var(--d-text-sm); color: var(--d-text-2); }
+.d-away { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 2px 0; }

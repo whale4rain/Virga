@@ -196,3 +196,10 @@ it('shows what the Desk told a Work\'s agent in the owner\'s words, never its in
   expect(noticeWords('Your last turn stopped on an error (ECONNRESET). Carry on where you stopped; if the same error comes back, report it with work_report.')).toBe('Virga ran it again after an error stopped it: ECONNRESET.')
   expect(noticeWords('Something else happened. Then do X with tool_y.')).toBe('Something else happened.')
 })
+
+it('keeps the away suggestion out of what stops Virga', async () => {
+  const { failingChecks } = await import('./Health')
+  const away = { id: 'away', ok: false, title: 'Nothing reaches you away from the screen' }
+  const model = { id: 'model', ok: false, title: 'The model account has run out' }
+  expect(failingChecks([away, model], false).map(check => check.id)).toEqual(['model'])
+})

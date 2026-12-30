@@ -394,7 +394,7 @@ export function answer(scene: Scene, method: string, path: string): { status: nu
     ].map(work => ({ ...work, cost: { amount: (work.tokens / 1_000_000) * 2, currency: 'CNY' } }))
     return { status: 200, body: { works, month, tokens, minutes: days.reduce((sum, day) => sum + day.works.minutes + day.coordinator.minutes, 0), cap, capped: tokens >= cap, cost: { amount: (tokens / 1_000_000) * 2, currency: 'CNY' }, days } }
   }
-  if (p === '/api/desk/health') return { status: 200, body: { checks: scene.health.some(check => check.id === 'model' && !check.ok) ? scene.health : [...scene.health, { id: 'balance', ok: true, title: 'Model account balance', detail: '¥41.20 left on the model account' }] } }
+  if (p === '/api/desk/health') return { status: 200, body: { checks: scene.health.some(check => check.id === 'model' && !check.ok) ? scene.health : [...scene.health, { id: 'balance', ok: true, title: 'Model account balance', detail: '¥41.20 left on the model account' }, { id: 'away', ok: false, title: 'Nothing reaches you away from the screen', fix: 'Turn on notifications in a browser on your phone or computer, or set a daily email in Rules.' }] } }
   if (p === '/api/desk/relays') return { status: 200, body: { relays: scene.relays } }
   if (p === '/api/desk/forecast') return { status: 200, body: scene.forecast }
   if (p === '/api/desk/contacts') return { status: 200, body: { contacts: [{ id: 'c-sam', name: 'Sam Ortiz', accounts: [{ sourceId: 'src-slack', actorId: 'U07SAM' }] }, { id: 'c-dana', name: 'Dana Kim', accounts: [{ sourceId: 'src-slack', actorId: 'U02DANA' }, { sourceId: 'src-gh', actorId: 'dana' }] }], suggestions: [] } }

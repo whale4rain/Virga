@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { DeskCheck } from '@virga/client/desk'
 import { api } from '../lib/api'
+import { notifyState, turnNotifications } from '../lib/notify'
 import { Bead } from '../ui/Signal'
 import type { DeskData } from './DeskApp'
 import type { DeskRoute } from './model'
@@ -14,10 +15,34 @@ export function fixRoute(check: DeskCheck): { route: DeskRoute; label: string } 
 
 /**
  * The checks the owner should see in the conversation: those that fail.
- * "No sources yet" is left to the first-run steps, which say the same.
+ * "No sources yet" is left to the first-run steps, which say the same. "Away" (nothing reaches
+ * you off the screen) is a suggestion, not something that stops Virga: it has its own quiet line.
  */
 export function failingChecks(checks: readonly DeskCheck[], firstRun: boolean): DeskCheck[] {
-  return checks.filter(check => !check.ok && !(firstRun && check.id === 'sources'))
+  return checks.filter(check => !check.ok && check.id !== 'away' && !(firstRun && check.id === 'sources'))
+}
+
+const AWAY_LATER = 'virga.away-later'
+
+/**
+ * Away from the screen (desk.md): while nothing would reach you off the screen, one grey line says
+ * how, with the two ways to fix it. "Not now" keeps it away from this browser for a week.
+ */
+export function AwayHint({ checks, data, firstRun }: { checks: readonly DeskCheck[]; data: DeskData; firstRun: boolean }) {
+  const [later, setLater] = useState(() => Number(localStorage.getItem(AWAY_LATER) ?? 0) > Date.now())
+  const [notify, setNotify] = useState(() => notifyState())
+  const away = checks.find(check => check.id === 'away' && !check.ok)
+  if (!away || later || firstRun || data.snapshot.role === 'member') return null
+  return (
+    <section className="d-away" aria-label="Hear from Virga while away">
+      <p className="d-meta">{away.fix ?? away.title}</p>
+      <div className="d-actions">
+        {notify === 'off' && <button type="button" className="d-btn quiet small" onClick={() => { void turnNotifications(true, api).then(setNotify) }}>Turn on notifications</button>}
+        <button type="button" className="d-btn quiet small" onClick={() => data.go({ page: 'rules' })}>Set a daily email</button>
+        <button type="button" className="d-btn quiet small" onClick={() => { localStorage.setItem(AWAY_LATER, String(Date.now() + 7 * 86_400_000)); setLater(true) }}>Not now</button>
+      </div>
+    </section>
+  )
 }
 
 /**
