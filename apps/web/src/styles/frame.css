@@ -197,7 +197,7 @@ textarea.d-field { resize: none; line-height: 1.5; }
 }
 .d-menu.end { right: 0; }
 .d-menu.start { left: 0; }
-.d-menu-head { font-size: var(--d-text-xs); color: var(--d-text-3); padding: 8px 10px 4px; }
+.d-menu-head { font-size: var(--d-text-xs); color: var(--d-text-3); padding: 8px 10px 4px; max-width: 300px; }
 .d-menu-sep { height: 1px; background: var(--d-border); margin: 6px 4px; }
 .d-menu-item {
   font: inherit;

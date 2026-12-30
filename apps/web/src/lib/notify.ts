@@ -37,6 +37,14 @@ export function notifyState(): NotifyState {
  * pushes, this browser also gets the Desk's pushes, so you hear even with every tab closed.
  */
 export async function turnNotifications(on: boolean, push?: PushApi): Promise<NotifyState> {
+  try {
+    return await turning(on, push)
+  } catch {
+    return notifyState()
+  }
+}
+
+async function turning(on: boolean, push?: PushApi): Promise<NotifyState> {
   if (!on) {
     localStorage.setItem(KEY, 'off')
     if (push) await stopPush(push)
@@ -89,13 +97,13 @@ function deviceName(): string {
  * While notifications are on, tell the server about this browser again on each visit: it may have
  * forgotten the device, the subscription may have changed, or push may be new on this server.
  */
-export function keepPush(push: PushApi): void {
-  if (notifyState() === 'on') void startPush(push)
+export async function keepPush(push: PushApi): Promise<void> {
+  if (notifyState() === 'on') await startPush(push)
 }
 
 let problem: string | undefined
 
-/** Why this browser does not get pushes, when the server said (another person here takes them, say). */
+/** Why this browser does not get pushes, when the server refused it (another person here takes them, say). */
 export function pushProblem(): string | undefined {
   return problem
 }
@@ -121,13 +129,14 @@ async function startPush(push: PushApi): Promise<void> {
     // No push here (the browser refused, or the server has none): the page still tells you while it is open.
     // The server's own words matter when it refused this browser (409: someone else here takes its pushes).
     localStorage.removeItem(PUSH)
-    if (error instanceof ApiError && error.status === 409) problem = error.message
+    if (error instanceof ApiError) problem = `pushes could not be set up: ${error.message}. You are still told while this tab is open`
   }
 }
 
 async function stopPush(push: PushApi): Promise<void> {
   const id = pushDevice()
   localStorage.removeItem(PUSH)
+  problem = undefined
   // Only this Desk forgets this browser; the browser's subscription may still serve someone else here.
   try {
     if (id) await push.deskRemovePushDevice(id)

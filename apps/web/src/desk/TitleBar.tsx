@@ -30,10 +30,11 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
   const workOpen = route.page === 'work'
   const go = (next: DeskRoute) => data.go(next)
   const [notify, setNotify] = useState<NotifyState>(() => notifyState())
+  const [refused, setRefused] = useState<string | undefined>()
   // The browser's permission can change in its own settings: read it again when you come back.
   useEffect(() => {
-    keepPush(api)
-    const read = () => setNotify(notifyState())
+    const read = () => { setNotify(notifyState()); setRefused(pushProblem()) }
+    void keepPush(api).then(read)
     window.addEventListener('focus', read)
     return () => window.removeEventListener('focus', read)
   }, [])
@@ -55,11 +56,13 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
     { kind: 'item', label: 'Open tnega', onSelect: () => { location.href = '/' } },
   ]
   // Away from the screen: notifications in this browser, asked for only when you choose them.
+  const refusal: MenuEntry[] = notify === 'on' && refused ? [{ kind: 'head', label: `${refused[0].toUpperCase()}${refused.slice(1)}.` }] : []
   if (notify !== 'unsupported') {
     menu.splice(menu.findIndex(entry => entry.kind === 'head' && entry.label === 'Appearance'), 0,
       notify === 'blocked'
         ? { kind: 'head', label: 'Notifications: the browser blocks them' }
-        : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? (pushing() ? 'on, even with the tab closed' : pushProblem() ?? 'on in this browser') : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on', api).then(setNotify) } },
+        : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? (pushing() ? 'on, even with the tab closed' : 'on in this browser') : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on', api).then(state => { setNotify(state); setRefused(pushProblem()) }) } },
+      ...refusal,
       { kind: 'separator' })
   }
   // What the Desk used is the owner's to see (desk.md, "Usage").

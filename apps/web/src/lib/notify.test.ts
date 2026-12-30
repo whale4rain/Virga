@@ -58,3 +58,22 @@ it('reads the server\'s URL-safe push key as bytes', async () => {
   const { keyBytes } = await import('./notify')
   expect([...keyBytes('AQID_-8')]).toEqual([1, 2, 3, 255, 239])
 })
+
+it('says why pushes could not be set up, and still turns notifications on', async () => {
+  const { ApiError } = await import('./api')
+  const { pushProblem, pushing, turnNotifications } = await import('./notify')
+  class FakeNotification { static permission = 'granted' }
+  vi.stubGlobal('Notification', FakeNotification)
+  const subscription = { options: { applicationServerKey: null }, toJSON: () => ({ endpoint: 'https://push.example/1' }), unsubscribe: async () => true }
+  const registration = { pushManager: { getSubscription: async () => null, subscribe: async () => subscription } }
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => registration, ready: Promise.resolve(registration) } })
+  const push = {
+    deskPushKey: async () => ({ publicKey: 'AQID' }),
+    deskAddPushDevice: async () => { throw new ApiError(400, 'That is not a browser push service') },
+    deskRemovePushDevice: async () => ({ ok: true }),
+  }
+  await expect(turnNotifications(true, push)).resolves.toBe('on')
+  expect(pushing()).toBe(false)
+  expect(pushProblem()).toBe('pushes could not be set up: That is not a browser push service. You are still told while this tab is open')
+  Reflect.deleteProperty(navigator, 'serviceWorker')
+})

@@ -503,7 +503,7 @@ it('opens Sources on the add form from the first-run step, and says whether a So
   show({ page: 'sources', adding: true })
   expect(await screen.findByRole('form', { name: 'Add a source' })).toBeTruthy()
   // The address goes back to Sources with a hashchange, so the app's route follows and a second press opens it again.
-  expect(location.hash).toBe('#desk/sources')
+  await waitFor(() => expect(location.hash).toBe('#desk/sources'))
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('form', { name: 'Add a source' })).toBeNull()
   cleanup()
