@@ -80,3 +80,25 @@ it('says why pushes could not be set up, and still turns notifications on', asyn
   expect(pushProblem()).toBe('pushes could not be set up: That is not a browser push service. You are still told while this tab is open')
   Reflect.deleteProperty(navigator, 'serviceWorker')
 })
+
+it('says push setup is slow after 15 s, and clears it once the browser answers', async () => {
+  vi.useFakeTimers()
+  const { pushProblem, pushing, turnNotifications } = await import('./notify')
+  class FakeNotification { static permission = 'granted' }
+  vi.stubGlobal('Notification', FakeNotification)
+  let answer: (value: unknown) => void = () => undefined
+  const subscription = { options: { applicationServerKey: null }, toJSON: () => ({ endpoint: 'https://push.example/1' }), unsubscribe: async () => true }
+  const registration = { pushManager: { getSubscription: async () => null, subscribe: () => new Promise(resolve => { answer = () => resolve(subscription) }) } }
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => registration, ready: Promise.resolve(registration) } })
+  const push = { deskPushKey: async () => ({ publicKey: 'AQID' }), deskAddPushDevice: async () => ({ id: 'dev-1' }), deskRemovePushDevice: async () => ({ ok: true }) }
+  const heard: Array<string | undefined> = []
+  await expect(turnNotifications(true, push, () => heard.push(pushProblem()))).resolves.toBe('on')
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(heard[0]).toMatch(/did not answer in time/)
+  answer(subscription)
+  await vi.advanceTimersByTimeAsync(10)
+  expect(pushing()).toBe(true)
+  expect(heard.at(-1)).toBeUndefined()
+  vi.useRealTimers()
+  Reflect.deleteProperty(navigator, 'serviceWorker')
+})

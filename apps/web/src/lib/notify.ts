@@ -55,7 +55,7 @@ async function turning(on: boolean, push?: PushApi, onPush?: () => void): Promis
   if (permission === 'granted') {
     localStorage.setItem(KEY, 'on')
     // Notifications are on now; push joins in the background (a first subscription can be slow).
-    if (push) void startPush(push).then(onPush)
+    if (push) void startPush(push, onPush).then(onPush)
   }
   return notifyState()
 }
@@ -98,8 +98,8 @@ function deviceName(): string {
  * While notifications are on, tell the server about this browser again on each visit: it may have
  * forgotten the device, the subscription may have changed, or push may be new on this server.
  */
-export async function keepPush(push: PushApi): Promise<void> {
-  if (notifyState() === 'on') await startPush(push)
+export async function keepPush(push: PushApi, onChange?: () => void): Promise<void> {
+  if (notifyState() === 'on') await startPush(push, onChange)
 }
 
 let problem: string | undefined
@@ -109,10 +109,16 @@ export function pushProblem(): string | undefined {
   return problem
 }
 
-async function startPush(push: PushApi): Promise<void> {
+/** Sets up push; `onChange` hears when it is slow, and again when it ends, however late. */
+async function startPush(push: PushApi, onChange?: () => void): Promise<void> {
   problem = undefined
-  const done = await within(setUpPush(push).then(() => true), PUSH_SETUP_MS)
-  if (!done) problem = SLOW
+  const setUp = setUpPush(push)
+  const done = await within(setUp.then(() => true), PUSH_SETUP_MS)
+  if (done) return
+  problem = SLOW
+  onChange?.()
+  await setUp
+  if (pushing()) problem = undefined
 }
 
 async function setUpPush(push: PushApi): Promise<void> {
