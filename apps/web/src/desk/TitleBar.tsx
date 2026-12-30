@@ -61,7 +61,7 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
     menu.splice(menu.findIndex(entry => entry.kind === 'head' && entry.label === 'Appearance'), 0,
       notify === 'blocked'
         ? { kind: 'head', label: 'Notifications: the browser blocks them' }
-        : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? (pushing() ? 'on, even with the tab closed' : 'on in this browser') : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on', api).then(state => { setNotify(state); setRefused(pushProblem()) }) } },
+        : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? (pushing() ? 'on, even with the tab closed' : 'on in this browser') : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on', api, () => setRefused(pushProblem())).then(state => { setNotify(state); setRefused(pushProblem()) }) } },
       ...refusal,
       { kind: 'separator' })
   }

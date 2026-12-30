@@ -72,7 +72,10 @@ it('says why pushes could not be set up, and still turns notifications on', asyn
     deskAddPushDevice: async () => { throw new ApiError(400, 'That is not a browser push service') },
     deskRemovePushDevice: async () => ({ ok: true }),
   }
-  await expect(turnNotifications(true, push)).resolves.toBe('on')
+  let joined: () => void = () => undefined
+  const pushed = new Promise<void>(resolve => { joined = resolve })
+  await expect(turnNotifications(true, push, () => joined())).resolves.toBe('on')
+  await pushed
   expect(pushing()).toBe(false)
   expect(pushProblem()).toBe('pushes could not be set up: That is not a browser push service. You are still told while this tab is open')
   Reflect.deleteProperty(navigator, 'serviceWorker')

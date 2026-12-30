@@ -36,15 +36,15 @@ export function notifyState(): NotifyState {
  * Asks the browser once, and keeps the choice for this browser only. With `push` and a server that
  * pushes, this browser also gets the Desk's pushes, so you hear even with every tab closed.
  */
-export async function turnNotifications(on: boolean, push?: PushApi): Promise<NotifyState> {
+export async function turnNotifications(on: boolean, push?: PushApi, onPush?: () => void): Promise<NotifyState> {
   try {
-    return await turning(on, push)
+    return await turning(on, push, onPush)
   } catch {
     return notifyState()
   }
 }
 
-async function turning(on: boolean, push?: PushApi): Promise<NotifyState> {
+async function turning(on: boolean, push?: PushApi, onPush?: () => void): Promise<NotifyState> {
   if (!on) {
     localStorage.setItem(KEY, 'off')
     if (push) await stopPush(push)
@@ -54,7 +54,8 @@ async function turning(on: boolean, push?: PushApi): Promise<NotifyState> {
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission
   if (permission === 'granted') {
     localStorage.setItem(KEY, 'on')
-    if (push) await startPush(push)
+    // Notifications are on now; push joins in the background (a first subscription can be slow).
+    if (push) void startPush(push).then(onPush)
   }
   return notifyState()
 }
@@ -110,9 +111,19 @@ export function pushProblem(): string | undefined {
 
 async function startPush(push: PushApi): Promise<void> {
   problem = undefined
+  const done = await within(setUpPush(push).then(() => true), PUSH_SETUP_MS)
+  if (!done) problem = SLOW
+}
+
+async function setUpPush(push: PushApi): Promise<void> {
   try {
-    const registration = await activeWorker()
-    if (!registration || !('pushManager' in registration)) return
+    const registration = await activeWorker(10_000)
+    if (!registration) {
+      // A worker that is there but never got ready: say so rather than nothing.
+      if (await navigator.serviceWorker?.getRegistration().catch(() => undefined)) problem = SLOW
+      return
+    }
+    if (!('pushManager' in registration)) return
     const { publicKey } = await push.deskPushKey()
     if (!publicKey) { localStorage.removeItem(PUSH); return }
     const key = keyBytes(publicKey)
@@ -201,13 +212,19 @@ export async function notifyNew(items: readonly NeedsYou[], seen: Set<string>, f
 }
 
 /** The active service worker, if one becomes ready soon; none in development or without support. */
-async function activeWorker(): Promise<ServiceWorkerRegistration | undefined> {
+async function activeWorker(waitMs = 2_000): Promise<ServiceWorkerRegistration | undefined> {
   if (!('serviceWorker' in navigator) || !(await navigator.serviceWorker.getRegistration().catch(() => undefined))) return undefined
-  return Promise.race([
-    navigator.serviceWorker.ready,
-    new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 2_000)),
-  ])
+  return within(navigator.serviceWorker.ready, waitMs)
 }
+
+/** `work`'s answer, or `undefined` once `ms` pass first. */
+function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  return Promise.race([work, new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), ms))])
+}
+
+/** How long setting up push may take: a browser's first subscription can hang. */
+const PUSH_SETUP_MS = 15_000
+const SLOW = 'pushes could not be set up: the browser did not answer in time. Try again later. You are still told while this tab is open'
 
 /** A notification pressed while the Desk's page is open but not controlled by the worker: open its Work here. */
 export function followNotifications(): void {
