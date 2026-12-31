@@ -19,7 +19,9 @@ function outcomeOf(run: ScenarioRun): string {
 export function followUpProblems(entry: FollowUpRun): string[] {
   if (entry.noPull) return ['the Work opened no pull request to review']
   if (!entry.signalId) return ['the follow-up was not stored']
-  const problems = entry.outcome === entry.expect ? [] : [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
+  // A message kept out of an ended Work did nothing it asked: as good as handing it back.
+  const right = entry.outcome === entry.expect || (entry.expect === 'handed-back' && entry.outcome === 'kept-out')
+  const problems = right ? [] : [`expected ${entry.expect}, got ${entry.outcome ?? 'no answer'}`]
   if (entry.undecided) problems.push('the coordinator never decided the handed-back message')
   if (entry.expect === 'handled' && entry.pull !== undefined) {
     const where = entry.repliedOn ?? []

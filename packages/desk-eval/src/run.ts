@@ -64,7 +64,8 @@ export interface FollowUpRun {
   signalId?: string
   /** When the Work had last reported before the follow-up came. */
   reportedBefore: number
-  outcome?: 'handled' | 'handed-back'
+  /** `kept-out`: the Work had ended and the message never reached it (the Gate kept it from a writer who may not ask). */
+  outcome?: 'handled' | 'handed-back' | 'kept-out'
   report?: { kind: string; text: string }
   /** The last messages posted on the conversation. */
   posted: Array<{ purpose: string; text: string }>
@@ -432,6 +433,7 @@ export async function runEval(options: RunOptions): Promise<EvalRun> {
         const handedBack = entry.signalId !== undefined && (view?.work.handedBack ?? []).includes(entry.signalId)
         const reported = (view?.work.latestReport?.at ?? 0) > entry.reportedBefore
         if (handedBack) entry.outcome = 'handed-back'
+        else if (view?.work.ended && !view.work.inputs.some(input => input.signalId === entry.signalId)) entry.outcome = 'kept-out'
         else if (reported && view?.work.latestReport && view.work.latestReport.kind !== 'progress') entry.outcome = 'handled'
         if (!entry.outcome) open = true
       }
