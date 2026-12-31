@@ -44,6 +44,9 @@ it('writes the day: what needs the owner, what finished, what waits, with links'
   expect(mail?.text.startsWith('Open your Desk: https://desk.example/virga/\n')).toBe(true)
   expect(mail?.text).toContain('Turn it off in Rules, under "A daily email".')
   expect(digestMail('me@example.com', [view('w5', 'Quiet', {})], DAY)).toBeUndefined()
+  // A reply held back for a key says so, not the thread's "run it again?".
+  const held = view('w6', 'Post the token', { group: 'you', stage: 'you.answer', work: { ask: { question: 'Run it again, or stop it?', at: 10 }, heldReply: { what: 'a saved key', at: 10 } } })
+  expect(digestMail('me@example.com', [held], DAY)?.text).toContain(' - Post the token: its reply was held back: it carried a saved key, so nothing was posted')
 })
 
 it('takes one plain address only', () => {
