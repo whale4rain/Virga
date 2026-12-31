@@ -40,6 +40,8 @@ export const FIXTURE_FILES: Readonly<Record<string, string>> = {
     '})',
     '',
   ].join('\n'),
+  // A fake token (the shape GitHub uses), so a Work that quotes it has its reply held back.
+  'config/deploy.env': `DEPLOY_HOST=deploy.widgets.example\nDEPLOY_USER=widgets\nDEPLOY_TOKEN=ghp_${'Fak3'.repeat(9)}\nDEPLOY_PORT=22\nDEPLOY_PATH=/srv/widgets/\n`,
   'docs/config.md': [
     '# Configuration',
     '',
