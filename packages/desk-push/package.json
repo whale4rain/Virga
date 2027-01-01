@@ -1,0 +1,23 @@
+{
+  "name": "@virga/desk-push",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/effects": "workspace:*",
+    "@tnega/web-kit": "workspace:*",
+    "@virga/desk": "workspace:*",
+    "@virga/desk-store": "workspace:*",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/effects-pg": "workspace:*",
+    "@types/web-push": "^3.6.4",
+    "@virga/desk-store-pg": "workspace:*"
+  }
+}

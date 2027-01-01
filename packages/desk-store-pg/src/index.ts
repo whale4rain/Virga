@@ -1,7 +1,8 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
-import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@virga/desk'
-import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@virga/desk-store'
+import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type DigestSetting, type PushDevice, type Disposition, type Follow, type MemoryNote, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type UsageDay, type Used, type Work } from '@virga/desk'
+import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx, type PushKeys } from '@virga/desk-store'
+import type { DeskArea, DeskChange } from '@virga/desk'
 import * as decode from './decode.js'
 import { column, json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
 
@@ -65,11 +66,128 @@ const TABLES = [
   `create index if not exists desk_memory_subject on desk_memory (desk_id, subject, at desc)`,
 ]
 
-/** Creates the tables once; several servers starting together wait for each other. */
-export async function bootstrapDeskTables(sql: SqlClient): Promise<void> {
-  await sql.transaction(async tx => {
+/**
+ * Changes to the tables after the first version, in order, each applied once
+ * (`desk_schema` keeps the version). Append; never edit one that shipped. A
+ * database from before versions existed has every table of {@link TABLES}
+ * already, so it starts at version 1.
+ */
+export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; statements: readonly string[] }> = [
+  {
+    version: 2,
+    name: 'desk revision for change streams',
+    statements: ['create table if not exists desk_revision (desk_id text primary key, revision bigint not null)'],
+  },
+  {
+    version: 3,
+    name: 'indexes for Desks with long histories',
+    statements: [
+      'create index if not exists desk_work_created on desk_work (desk_id, created_at)',
+      'create index if not exists desk_signal_at on desk_signal (desk_id, at)',
+      'create index if not exists desk_decision_at on desk_decision (desk_id, at)',
+      'create index if not exists desk_outbox_queued on desk_outbox (desk_id, queued_at)',
+    ],
+  },
+  {
+    version: 4,
+    name: 'usage by day, for the owner to see and cap',
+    statements: [
+      `create table if not exists desk_usage (
+        desk_id text not null, day date not null, side text not null,
+        tokens bigint not null default 0, minutes double precision not null default 0,
+        primary key (desk_id, day, side))`,
+      'create table if not exists desk_usage_read (desk_id text primary key, read_at timestamptz not null)',
+    ],
+  },
+  {
+    version: 5,
+    name: 'when each Source last reached this server',
+    statements: [
+      `create table if not exists desk_source_heard (
+        desk_id text not null, source_id text not null, at timestamptz not null,
+        primary key (desk_id, source_id))`,
+      // A start from what was kept: the newest Signal's own time.
+      `insert into desk_source_heard (desk_id, source_id, at)
+        select desk_id, source_id, max(at) from desk_signal group by desk_id, source_id
+        on conflict do nothing`,
+    ],
+  },
+  {
+    version: 6,
+    name: 'usage by Work, for the month',
+    statements: [
+      `create table if not exists desk_usage_work (
+        desk_id text not null, month text not null, work_id text not null,
+        tokens bigint not null default 0, minutes double precision not null default 0,
+        primary key (desk_id, month, work_id))`,
+      'create index if not exists desk_usage_work_top on desk_usage_work (desk_id, month, tokens desc)',
+    ],
+  },
+  {
+    version: 7,
+    name: 'what usage cost at the model\'s own price',
+    statements: [
+      'alter table desk_usage add column if not exists cost double precision not null default 0',
+      'alter table desk_usage_work add column if not exists cost double precision not null default 0',
+    ],
+  },
+  {
+    version: 8,
+    name: 'reaching people away from the screen: push devices and the daily digest',
+    statements: [
+      `create table if not exists desk_push_device (
+        desk_id text not null, id text not null, account_id text not null, endpoint text not null,
+        p256dh text not null, auth text not null, device text, created_at timestamptz not null,
+        primary key (desk_id, id), unique (desk_id, endpoint))`,
+      `create table if not exists desk_digest (
+        desk_id text primary key, email text not null, hour int not null, sent_day text)`,
+    ],
+  },
+  {
+    version: 9,
+    name: 'one key pair for signing pushes, shared by every server process',
+    statements: [
+      `create table if not exists desk_push_keys (
+        id int primary key check (id = 1), public_key text not null, private_key text not null)`,
+    ],
+  },
+  {
+    version: 10,
+    name: 'the daily mail links to the Desk screen the owner used',
+    statements: ['alter table desk_digest add column if not exists screen text'],
+  },
+]
+
+/** The version this code expects; a database already past it is from newer code. */
+export const DESK_SCHEMA_VERSION = Math.max(1, ...MIGRATIONS.map(migration => migration.version))
+
+/**
+ * Creates the tables and applies the {@link MIGRATIONS} this database lacks,
+ * in one transaction; several servers starting together wait for each other.
+ * A database at a newer version than this code refuses to start, rather than
+ * writing rows a newer server would misread.
+ */
+export async function bootstrapDeskTables(sql: SqlClient): Promise<number> {
+  return await sql.transaction(async tx => {
     await tx.query(`select pg_advisory_xact_lock(hashtextextended('tnega:desk-schema', 0))`)
     for (const statement of TABLES) await tx.query(statement)
+    await tx.query('create table if not exists desk_schema (id int primary key, version int not null, applied_at timestamptz not null default now())')
+    const { rows } = await tx.query('select version from desk_schema where id = 1')
+    let version = rows[0] === undefined ? 1 : Number(column(rows[0], 'version'))
+    if (version > DESK_SCHEMA_VERSION) {
+      throw new Error(`the Desk's tables are at version ${version}, newer than this server knows (${DESK_SCHEMA_VERSION}): run the newer Virga`)
+    }
+    for (const migration of MIGRATIONS) {
+      if (migration.version <= version) continue
+      for (const statement of migration.statements) await tx.query(statement)
+      version = migration.version
+    }
+    await tx.query(
+      `insert into desk_schema (id, version) values (1, $1)
+       on conflict (id) do update set version = excluded.version, applied_at = now() where desk_schema.version <> excluded.version`,
+      [version],
+    )
+    return version
   })
 }
 
@@ -87,6 +205,9 @@ function first<T>(rows: readonly unknown[], read: (value: unknown) => T): T | un
 }
 
 class PgDeskTx implements DeskTx {
+  /** What this transaction wrote: after commit, the store tells its watchers. */
+  readonly touched = new Set<DeskArea>()
+
   constructor(readonly deskId: string, private readonly sql: SqlQueryable) {}
 
   private async rows(text: string, params: unknown[]): Promise<unknown[]> {
@@ -98,6 +219,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putDesk(record: DeskRecord): Promise<void> {
+    this.touched.add('desk')
     await this.sql.query('insert into desk (id, data) values ($1, $2) on conflict (id) do update set data = excluded.data', [record.id, record])
   }
 
@@ -114,6 +236,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putSource(record: SourceRecord): Promise<void> {
+    this.touched.add('sources')
     await this.sql.query(
       `insert into desk_source (id, desk_id, kind, name, hook_id, data) values ($1, $2, $3, $4, $5, $6)
        on conflict (id) do update set name = excluded.name, hook_id = excluded.hook_id, data = excluded.data`,
@@ -130,6 +253,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putPolicy(record: PolicyRecord): Promise<void> {
+    this.touched.add('policy')
     await this.sql.query('insert into desk_policy (desk_id, version, data) values ($1, $2, $3)', [this.deskId, record.version, record])
   }
 
@@ -139,6 +263,8 @@ class PgDeskTx implements DeskTx {
        on conflict (desk_id, source_id, external_id) do nothing returning id`,
       [signal.id, this.deskId, signal.sourceId, signal.externalId, iso(signal.at), signal],
     )
+    // A redelivered webhook stores nothing and changes nothing a screen shows.
+    if (rows.length > 0) this.touched.add('signals')
     return rows.length > 0
   }
 
@@ -174,6 +300,8 @@ class PgDeskTx implements DeskTx {
   }
 
   async putTopic(topic: Topic): Promise<void> {
+    this.touched.add('signals')
+    this.touched.add('works')
     const active = topic.queued.length > 0 || topic.assessment !== undefined
     await this.sql.query(
       `insert into desk_topic (id, desk_id, source_id, external_key, active, data) values ($1, $2, $3, $4, $5, $6)
@@ -192,6 +320,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async linkSignalTopic(signalId: string, topicId: string, at: number, human: boolean): Promise<void> {
+    this.touched.add('signals')
     await this.sql.query(
       `insert into desk_signal_topic (desk_id, topic_id, at, signal_id, human) values ($1, $2, $3, $4, $5) on conflict do nothing`,
       [this.deskId, topicId, iso(at), signalId, human],
@@ -203,6 +332,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putDisposition(signalId: string, disposition: Disposition): Promise<void> {
+    this.touched.add('signals')
     await this.sql.query(
       'insert into desk_disposition (signal_id, desk_id, data) values ($1, $2, $3) on conflict (signal_id) do update set data = excluded.data',
       [signalId, this.deskId, disposition],
@@ -210,6 +340,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putDecision(decision: Decision): Promise<void> {
+    this.touched.add('decisions')
     await this.sql.query(
       `insert into desk_decision (id, desk_id, topic_id, at, data) values ($1, $2, $3, $4, $5)
        on conflict (id) do update set data = excluded.data`,
@@ -234,6 +365,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putWork(work: Work): Promise<void> {
+    this.touched.add('works')
     await this.sql.query(
       `insert into desk_work (id, desk_id, open, created_at, data) values ($1, $2, $3, $4, $5)
        on conflict (id) do update set open = excluded.open, data = excluded.data`,
@@ -241,10 +373,17 @@ class PgDeskTx implements DeskTx {
     )
   }
 
-  async works(options: { open?: boolean } = {}): Promise<Work[]> {
+  async works(options: { open?: boolean; since?: number; ended?: number } = {}): Promise<Work[]> {
     const rows = options.open
       ? await this.rows('select data from desk_work where desk_id = $1 and open order by created_at', [this.deskId])
-      : await this.rows('select data from desk_work where desk_id = $1 order by created_at', [this.deskId])
+      : options.since !== undefined
+        ? await this.rows('select data from desk_work where desk_id = $1 and created_at >= $2 order by created_at', [this.deskId, iso(options.since)])
+        : options.ended !== undefined
+          ? await this.rows(
+            `select data from desk_work where desk_id = $1 and (open or id in (
+               select id from desk_work where desk_id = $1 and not open order by created_at desc limit $2))
+             order by created_at`, [this.deskId, options.ended])
+          : await this.rows('select data from desk_work where desk_id = $1 order by created_at', [this.deskId])
     return data(rows).map(decode.work)
   }
 
@@ -258,6 +397,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putFollow(follow: Follow): Promise<void> {
+    this.touched.add('works')
     await this.sql.query(
       `insert into desk_follow (desk_id, topic_id, work_id, data) values ($1, $2, $3, $4)
        on conflict (desk_id, topic_id, work_id) do update set data = excluded.data`,
@@ -266,6 +406,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async deleteFollow(topicId: string, workId: string): Promise<void> {
+    this.touched.add('works')
     await this.sql.query('delete from desk_follow where desk_id = $1 and topic_id = $2 and work_id = $3', [this.deskId, topicId, workId])
   }
 
@@ -282,6 +423,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putAssignment(assignment: Assignment): Promise<void> {
+    this.touched.add('works')
     await this.sql.query(
       `insert into desk_assignment (id, desk_id, work_id, thread_id, created_at, data) values ($1, $2, $3, $4, $5, $6)
        on conflict (id) do update set thread_id = excluded.thread_id, data = excluded.data`,
@@ -293,14 +435,16 @@ class PgDeskTx implements DeskTx {
     return first(await this.rows('select data from desk_outbox where desk_id = $1 and id = $2', [this.deskId, id]), decode.outbox)
   }
 
-  async outbox(workId?: string): Promise<OutboxMessage[]> {
+  async outbox(workId?: string, since?: number): Promise<OutboxMessage[]> {
+    const from = iso(since ?? 0)
     const rows = workId === undefined
-      ? await this.rows('select data from desk_outbox where desk_id = $1 order by queued_at, id', [this.deskId])
-      : await this.rows('select data from desk_outbox where desk_id = $1 and work_id = $2 order by queued_at, id', [this.deskId, workId])
+      ? await this.rows('select data from desk_outbox where desk_id = $1 and queued_at >= $2 order by queued_at, id', [this.deskId, from])
+      : await this.rows('select data from desk_outbox where desk_id = $1 and work_id = $2 and queued_at >= $3 order by queued_at, id', [this.deskId, workId, from])
     return data(rows).map(decode.outbox)
   }
 
   async putOutbox(message: OutboxMessage): Promise<void> {
+    this.touched.add('works')
     await this.sql.query(
       `insert into desk_outbox (id, desk_id, work_id, topic_id, queued_at, data) values ($1, $2, $3, $4, $5, $6)
        on conflict (id) do update set data = excluded.data`,
@@ -316,6 +460,7 @@ class PgDeskTx implements DeskTx {
   }
 
   async putMemory(note: MemoryNote): Promise<void> {
+    this.touched.add('memory')
     await this.sql.query(
       'insert into desk_memory (id, desk_id, subject, at, data) values ($1, $2, $3, $4, $5) on conflict (id) do update set data = excluded.data',
       [note.id, this.deskId, note.subject, iso(note.at), note],
@@ -323,14 +468,144 @@ class PgDeskTx implements DeskTx {
   }
 
   async deleteMemory(id: string): Promise<boolean> {
+    this.touched.add('memory')
     return (await this.sql.query('delete from desk_memory where desk_id = $1 and id = $2 returning id', [this.deskId, id])).rows.length > 0
   }
 
   async trimMemory(subject: string, keep: number): Promise<void> {
+    this.touched.add('memory')
     await this.sql.query(
       `delete from desk_memory where desk_id = $1 and subject = $2 and id not in (
          select id from desk_memory where desk_id = $1 and subject = $2 order by at desc, id limit $3)`,
       [this.deskId, subject, keep],
+    )
+  }
+
+  async addUsage(day: string, side: 'works' | 'coordinator', used: Used): Promise<void> {
+    if (used.tokens <= 0 && used.minutes <= 0) return
+    this.touched.add('usage')
+    await this.sql.query(
+      `insert into desk_usage (desk_id, day, side, tokens, minutes, cost) values ($1, $2::date, $3, $4, $5, $6)
+       on conflict (desk_id, day, side) do update set tokens = desk_usage.tokens + excluded.tokens, minutes = desk_usage.minutes + excluded.minutes,
+         cost = desk_usage.cost + excluded.cost`,
+      [this.deskId, day, side, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes), Math.max(0, used.cost ?? 0)],
+    )
+  }
+
+  async pushDevices(accountId?: string): Promise<PushDevice[]> {
+    const { rows } = await this.sql.query(
+      `select id, account_id, endpoint, p256dh, auth, device, created_at from desk_push_device
+        where desk_id = $1 and ($2::text is null or account_id = $2) order by created_at`,
+      [this.deskId, accountId ?? null],
+    )
+    return rows.map(row => {
+      const device = column(row, 'device')
+      return {
+        id: textColumn(row, 'id'), deskId: this.deskId, accountId: textColumn(row, 'account_id'), endpoint: textColumn(row, 'endpoint'),
+        keys: { p256dh: textColumn(row, 'p256dh'), auth: textColumn(row, 'auth') },
+        ...(typeof device === 'string' ? { device } : {}), createdAt: millis(row, 'created_at'),
+      }
+    })
+  }
+
+  async putPushDevice(device: PushDevice): Promise<void> {
+    await this.sql.query('delete from desk_push_device where desk_id = $1 and endpoint = $2 and id <> $3', [this.deskId, device.endpoint, device.id])
+    await this.sql.query(
+      `insert into desk_push_device (desk_id, id, account_id, endpoint, p256dh, auth, device, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)
+        on conflict (desk_id, id) do update set account_id = excluded.account_id, endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device`,
+      [this.deskId, device.id, device.accountId, device.endpoint, device.keys.p256dh, device.keys.auth, device.device ?? null, new Date(device.createdAt)],
+    )
+  }
+
+  async deletePushDevice(id: string): Promise<boolean> {
+    const { rows } = await this.sql.query('delete from desk_push_device where desk_id = $1 and id = $2 returning id', [this.deskId, id])
+    return rows.length > 0
+  }
+
+  async digest(): Promise<DigestSetting | undefined> {
+    const { rows } = await this.sql.query('select email, hour, sent_day, screen from desk_digest where desk_id = $1', [this.deskId])
+    const row = rows[0]
+    if (!row) return undefined
+    const sentDay = column(row, 'sent_day')
+    const screen = column(row, 'screen')
+    return {
+      deskId: this.deskId, email: textColumn(row, 'email'), hour: Number(column(row, 'hour')),
+      ...(typeof sentDay === 'string' ? { sentDay } : {}), ...(typeof screen === 'string' ? { screen } : {}),
+    }
+  }
+
+  async setDigest(setting: DigestSetting | undefined): Promise<void> {
+    if (!setting) {
+      await this.sql.query('delete from desk_digest where desk_id = $1', [this.deskId])
+      return
+    }
+    await this.sql.query(
+      `insert into desk_digest (desk_id, email, hour, sent_day, screen) values ($1, $2, $3, $4, $5)
+        on conflict (desk_id) do update set email = excluded.email, hour = excluded.hour, sent_day = excluded.sent_day, screen = excluded.screen`,
+      [this.deskId, setting.email, setting.hour, setting.sentDay ?? null, setting.screen ?? null],
+    )
+  }
+
+  async addWorkUsage(month: string, workId: string, used: Used): Promise<void> {
+    if (used.tokens <= 0 && used.minutes <= 0) return
+    this.touched.add('usage')
+    await this.sql.query(
+      `insert into desk_usage_work (desk_id, month, work_id, tokens, minutes, cost) values ($1, $2, $3, $4, $5, $6)
+       on conflict (desk_id, month, work_id) do update set tokens = desk_usage_work.tokens + excluded.tokens, minutes = desk_usage_work.minutes + excluded.minutes,
+         cost = desk_usage_work.cost + excluded.cost`,
+      [this.deskId, month, workId, Math.max(0, Math.round(used.tokens)), Math.max(0, used.minutes), Math.max(0, used.cost ?? 0)],
+    )
+  }
+
+  async topWorkUsage(month: string, limit: number): Promise<Array<{ workId: string } & Used>> {
+    const { rows } = await this.sql.query(
+      'select work_id, tokens::float8 as tokens, minutes, cost from desk_usage_work where desk_id = $1 and month = $2 order by tokens desc, minutes desc limit $3',
+      [this.deskId, month, limit],
+    )
+    return rows.map(row => ({ workId: textColumn(row, 'work_id'), tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')), cost: Number(column(row, 'cost')) }))
+  }
+
+  async usage(from: string, to: string): Promise<UsageDay[]> {
+    const { rows } = await this.sql.query(
+      `select to_char(day, 'YYYY-MM-DD') as day, side, tokens::float8 as tokens, minutes, cost from desk_usage
+        where desk_id = $1 and day between $2::date and $3::date order by day`,
+      [this.deskId, from, to],
+    )
+    const days = new Map<string, UsageDay>()
+    for (const row of rows) {
+      const day = textColumn(row, 'day')
+      const entry = days.get(day) ?? { day, works: { tokens: 0, minutes: 0 }, coordinator: { tokens: 0, minutes: 0 } }
+      const cost = Number(column(row, 'cost'))
+      const used = { tokens: Number(column(row, 'tokens')), minutes: Number(column(row, 'minutes')), ...(cost > 0 ? { cost } : {}) }
+      if (textColumn(row, 'side') === 'coordinator') entry.coordinator = used
+      else entry.works = used
+      days.set(day, entry)
+    }
+    return [...days.values()]
+  }
+
+  async lastSignalBySource(): Promise<Record<string, number>> {
+    const { rows } = await this.sql.query('select source_id, at from desk_source_heard where desk_id = $1', [this.deskId])
+    return Object.fromEntries(rows.map(row => [textColumn(row, 'source_id'), millis(row, 'at')]))
+  }
+
+  async sourceHeard(sourceId: string, at: number): Promise<void> {
+    await this.sql.query(
+      `insert into desk_source_heard (desk_id, source_id, at) values ($1, $2, $3)
+        on conflict (desk_id, source_id) do update set at = greatest(desk_source_heard.at, excluded.at)`,
+      [this.deskId, sourceId, new Date(at)],
+    )
+  }
+
+  async usageReadAt(): Promise<number | undefined> {
+    const { rows } = await this.sql.query('select read_at from desk_usage_read where desk_id = $1', [this.deskId])
+    return rows[0] === undefined ? undefined : millis(rows[0], 'read_at')
+  }
+
+  async setUsageReadAt(at: number): Promise<void> {
+    await this.sql.query(
+      'insert into desk_usage_read (desk_id, read_at) values ($1, $2) on conflict (desk_id) do update set read_at = excluded.read_at',
+      [this.deskId, new Date(at)],
     )
   }
 
@@ -365,22 +640,46 @@ class PgDeskStore extends DeskStore {
 
   async atomic<T>(deskId: string, work: (tx: DeskTx) => Promise<T>, options: AtomicOptions = {}): Promise<T> {
     try {
-      return await this.sql.transaction(async tx => {
+      const outcome = await this.sql.transaction(async (tx): Promise<{ result: T; change?: DeskChange }> => {
         if (options.lock !== false) {
           // A blocking lock: commands for one Desk wait for each other, on every server.
           await tx.query(`set local lock_timeout = '${Math.max(1, Math.round(this.lockTimeoutMs))}ms'`)
           await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`tnega:desk:${deskId}`])
         }
-        return await work(new PgDeskTx(deskId, tx))
+        const desk = new PgDeskTx(deskId, tx)
+        const result = await work(desk)
+        if (desk.touched.size === 0) return { result }
+        // One number per Desk that every write moves on, so a screen on another server sees it too.
+        const { rows } = await tx.query(
+          `insert into desk_revision (desk_id, revision) values ($1, 1)
+           on conflict (desk_id) do update set revision = desk_revision.revision + 1 returning revision`,
+          [deskId],
+        )
+        const change: DeskChange = { deskId, revision: Number(column(rows[0], 'revision')), areas: [...desk.touched].sort() }
+        return { result, change }
       })
+      if (outcome.change) this.changed(outcome.change)
+      return outcome.result
     } catch (error) {
       if (sqlState(error) === LOCK_NOT_AVAILABLE) throw new DeskError(`Desk ${deskId} is busy; try again`, 'DESK_BUSY', { cause: error })
       throw error
     }
   }
 
+  async revision(deskId: string): Promise<number> {
+    const { rows } = await this.sql.query('select revision from desk_revision where desk_id = $1', [deskId])
+    return rows[0] === undefined ? 0 : Number(column(rows[0], 'revision'))
+  }
+
   async desks(): Promise<DeskRecord[]> {
     return data((await this.sql.query('select data from desk order by id')).rows).map(decode.desk)
+  }
+
+  async pushKeys(fresh: PushKeys): Promise<PushKeys> {
+    await this.sql.query('insert into desk_push_keys (id, public_key, private_key) values (1, $1, $2) on conflict (id) do nothing', [fresh.publicKey, fresh.privateKey])
+    const row = (await this.sql.query('select public_key, private_key from desk_push_keys where id = 1')).rows[0]
+    if (row === undefined) throw new Error('the push keys could not be read back')
+    return { publicKey: textColumn(row, 'public_key'), privateKey: textColumn(row, 'private_key') }
   }
 
   async allSources(): Promise<SourceRecord[]> {
@@ -455,3 +754,20 @@ export const deskStorePg = {
 }
 
 export const name = '@virga/desk-store-pg'
+
+/**
+ * Whether the database at `url` answers, and the Desk's schema version there
+ * (`undefined` before the first start made the tables). Reads only.
+ */
+export async function probeDeskDatabase(url: string): Promise<{ version?: number }> {
+  const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 5_000, query_timeout: 5_000 })
+  try {
+    await pool.query('select 1')
+    const { rows } = await pool.query(`select to_regclass('desk_schema') is not null as present`)
+    if (rows[0] === undefined || column(rows[0], 'present') !== true) return {}
+    const versions = await pool.query('select version from desk_schema where id = 1')
+    return versions.rows[0] === undefined ? {} : { version: Number(column(versions.rows[0], 'version')) }
+  } finally {
+    await pool.end()
+  }
+}

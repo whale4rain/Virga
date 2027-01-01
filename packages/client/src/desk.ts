@@ -37,6 +37,18 @@ export interface DeskInput {
   readAt?: number
 }
 
+/** What a Desk change touched (`GET /api/desk/stream`): `signals` covers relays, `decisions` the forecast, `desk` members and people. */
+export const DESK_AREAS = ['desk', 'sources', 'policy', 'signals', 'decisions', 'works', 'memory'] as const
+export type DeskArea = typeof DESK_AREAS[number]
+
+/** One frame of `GET /api/desk/stream`. */
+export interface DeskChange {
+  /** The Desk's revision: it only grows. */
+  revision: number
+  /** What to fetch again; absent: everything shown. */
+  areas?: DeskArea[]
+}
+
 export interface DeskReport {
   kind: 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
   text: string
@@ -63,6 +75,8 @@ export interface DeskWork {
   inputs: DeskInput[]
   ask?: { question: string; at: number }
   latestReport?: DeskReport
+  /** Every report, oldest first (the newest 50); absent on Works from before history was kept. */
+  reports?: DeskReport[]
   delivery?: { error: string; at: number }
   ended?: { at: number; by: string; outcome: 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'; reason?: string }
   /** What its current run used, against the Mandate's budget. */
@@ -110,6 +124,38 @@ export interface DeskTopicView {
 export interface DeskWorkDetail extends DeskWorkView {
   origin?: { actor: DeskActor; text: string; url?: string; at: number }
   topics: DeskTopicView[]
+  /** The Work's replies, oldest first; absent from servers before this field. */
+  replies?: DeskReply[]
+}
+
+/** A reply and whether it reached the platform: `failing` is still tried but failed 3 times or more; `dropped` was given up. */
+export interface DeskReply {
+  id: string
+  topicId: string
+  purpose: 'ack' | 'answer' | 'result' | 'ask'
+  text: string
+  state: 'sent' | 'pending' | 'failing' | 'dropped'
+  tries: number
+  error?: string
+  queuedAt: number
+}
+
+/** One line of `GET /api/desk/health`: what keeps the Desk from working, and what to do. */
+export interface DeskCheck {
+  id: string
+  ok: boolean
+  title: string
+  detail?: string
+  fix?: string
+  sourceId?: string
+}
+
+/** A key a Source writes or listens with (`GET /api/desk/keys`): whether it is saved, never its value. */
+export interface DeskKey {
+  name: string
+  title: string
+  kinds: string[]
+  saved: boolean
 }
 
 export interface DeskSource {
@@ -120,6 +166,8 @@ export interface DeskSource {
   enabled: boolean
   createdAt: number
   hookPath?: string
+  /** The whole webhook address, when the server knows its public URL. */
+  hookUrl?: string
 }
 
 export interface DeskPolicy {

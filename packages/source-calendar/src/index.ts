@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Context } from '@tnega/core'
 import type { SignalInput, SourceRecord } from '@virga/desk'
 import type { SendResult, SignalSink, SourceKind } from '@virga/sources'
+import { anyHost, localName, publicHostCheck, type HostCheck } from '@virga/sources'
 import { calAddress, parseEvents, text, time, when, type IcalEvent } from './ical.js'
 
 export { parseEvents, type IcalEvent, type IcalProperty } from './ical.js'
@@ -37,6 +38,10 @@ export interface SourceCalendarOptions {
   pollMs?: number
   /** Tests only: allow `http://` on a loopback address. A server never sets it. */
   loopback?: boolean
+  /** Lets the calendar be on the server's own network (`VIRGA_ALLOW_PRIVATE_HOSTS=1`). */
+  allowPrivateHosts?: boolean
+  /** Checks the calendar's host before each read; tests pass their own. */
+  hostCheck?: HostCheck
 }
 
 export const CALENDAR_KIND = 'calendar'
@@ -197,10 +202,19 @@ function calendarKind(options: SourceCalendarOptions): SourceKind {
   const now = options.now ?? Date.now
   const pollMs = options.pollMs ?? CALENDAR_POLL_MS
   const loopback = options.loopback === true
+  const allowPrivate = options.allowPrivateHosts === true || loopback
+  const hostCheck = options.hostCheck ?? (allowPrivate ? anyHost : publicHostCheck())
+  const validate = (value: unknown): CalendarSourceConfig => {
+    const config = calendarConfig(value, loopback)
+    if (!allowPrivate && localName(new URL(config.url).hostname)) throw new TypeError('url must be a calendar on the internet, not on the server\'s own network')
+    return config
+  }
   const read = async (source: SourceRecord, signal: AbortSignal): Promise<SignalInput[]> => {
-    const config = calendarConfig(source.config, loopback)
+    const config = validate(source.config)
     const password = await options.password(source)
     if (!password) throw new Error('no calendar password is saved for this Desk (CALDAV_PASSWORD)')
+    // Checked at each read, since what a name points at can change after the Source is added.
+    await hostCheck(new URL(config.url).hostname)
     const from = now()
     const response = await fetcher(config.url, {
       method: 'REPORT',
@@ -228,7 +242,7 @@ function calendarKind(options: SourceCalendarOptions): SourceKind {
     kind: CALENDAR_KIND,
     title: 'Calendar',
     webhooks: false,
-    validate: value => calendarConfig(value, loopback),
+    validate,
     name: value => {
       const config = calendarConfig(value, loopback)
       return config.label ?? new URL(config.url).host

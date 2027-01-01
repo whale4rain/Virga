@@ -265,19 +265,20 @@ function feishuKind(options: SourceFeishuOptions): SourceKind {
       const encrypted = str(outer, 'encrypt')
       // Without an Encrypt Key on the app Feishu sends plain, unsigned events: those are refused.
       if (!encrypted) return { kind: 'reject', status: 400, reason: 'events must be encrypted: set an Encrypt Key on the app' }
+      const signed = request.headers['x-lark-signature'] !== undefined
+      // A signed request is checked before anything is decrypted: a forged one costs only a hash.
+      if (signed && !validFeishuSignature(encryptKey, request.body, request.headers, now())) return { kind: 'reject', status: 401, reason: 'bad signature' }
       const plain = feishuDecrypt(encryptKey, encrypted)
       const payload = plain === undefined ? undefined : obj(json(plain))
       if (!payload) return { kind: 'reject', status: 401, reason: 'could not decrypt' }
-      const signed = request.headers['x-lark-signature'] !== undefined
       if (str(payload, 'type') === 'url_verification') {
         // The URL check may come unsigned; decrypting it and the Verification Token show it is this app's.
         const token = str(payload, 'token')
         const challenge = str(payload, 'challenge')
         if (!token || !config.verificationToken || !sameText(token, config.verificationToken) || !challenge) return { kind: 'reject', status: 401, reason: 'bad verification token' }
-        if (signed && !validFeishuSignature(encryptKey, request.body, request.headers, now())) return { kind: 'reject', status: 401, reason: 'bad signature' }
         return { kind: 'answer', status: 200, contentType: 'application/json', body: JSON.stringify({ challenge }) }
       }
-      if (!validFeishuSignature(encryptKey, request.body, request.headers, now())) return { kind: 'reject', status: 401, reason: 'bad signature' }
+      if (!signed) return { kind: 'reject', status: 401, reason: 'bad signature' }
       return { kind: 'signals', signals: feishuSignals(source, payload) }
     },
     listens: config => feishuConfig(config).connection === 'long',

@@ -76,6 +76,8 @@ const scripted: LLMAdapter = {
 
 /** A server as `tnega server start` composes it: sign-in, the control loop and the Desk on one database. */
 async function server() {
+  // The Desk folders' remembered secrets, as the server's vault keeps them.
+  const vault = new Map<string, string>()
   const github = await mockGithub()
   cleanups.push(() => github.close())
   const membersRoot = await mkdtemp(join(tmpdir(), 'tnega-desk-members-'))
@@ -113,6 +115,9 @@ async function server() {
       return principal ? { accountId: principal.accountId, workspace: join(membersRoot, principal.login) } : undefined
     },
     githubToken: async () => 'gh-token',
+    secret: async (workspace: string, name: string) => vault.get(`${workspace}\0${name}`),
+    rememberSecret: async (workspace: string, name: string, value: string) => { vault.set(`${workspace}\0${name}`, value) },
+    forgetSecret: async (workspace: string, name: string) => vault.delete(`${workspace}\0${name}`),
     findAccount: async (loginOrId: string) => {
       const account = await root.get('accounts').findAccount(loginOrId)
       return account ? { id: account.id, name: account.name, disabled: account.disabled } : undefined
@@ -139,7 +144,7 @@ async function server() {
     const body = await reply.json() as { token: string }
     return body.token
   }
-  return { root, url, github, signIn, hostFor, membersRoot }
+  return { root, url, github, signIn, hostFor, membersRoot, vault }
 }
 
 it('hears a GitHub mention, runs it as a Work in a thread, and replies on the issue', async () => {
@@ -275,6 +280,8 @@ it('shares a Desk with another account, who acts on it but cannot change its Sou
   // Not shared yet: ben cannot open it.
   expect((await read(ben, own.desk.id)).status).toBe(404)
   expect((await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(olga), body: JSON.stringify({ login: 'nobody' }) })).status).toBe(404)
+  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(olga), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/shared', account: 'bot' } }) })
+  expect(added.status).toBe(201)
   const shared = await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(olga), body: JSON.stringify({ login: 'bea' }) })
   expect(shared.status).toBe(201)
 
@@ -284,12 +291,26 @@ it('shares a Desk with another account, who acts on it but cannot change its Sou
   expect(asBen.role).toBe('member')
   expect(asBen.desk.members).toEqual([expect.objectContaining({ name: 'bea' })])
   expect(asBen.desks.map(entry => [entry.role, entry.name])).toEqual([['owner', 'bea'], ['member', 'oona']])
+  // A member sees which Sources there are, not their hooks or setup.
+  const seen = await fetch(`${url}/api/desk/sources`, { headers: as(ben, own.desk.id) }).then(response => response.json()) as { sources: Record<string, unknown>[] }
+  expect(seen.sources).toEqual([expect.objectContaining({ kind: 'github', name: 'acme/shared', config: {} })])
+  expect(seen.sources[0]).not.toHaveProperty('hookPath')
   // Members act on the Desk's work and people, not on its Sources, rules or members.
   expect((await fetch(`${url}/api/desk/works`, { headers: as(ben, own.desk.id) })).status).toBe(200)
   expect((await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(ben, own.desk.id), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/app', account: 'bot' } }) })).status).toBe(403)
   expect((await fetch(`${url}/api/desk/policy`, { method: 'PUT', headers: as(ben, own.desk.id), body: JSON.stringify({ policy: { acceptMode: 'observe', rules: [], sources: {} } }) })).status).toBe(403)
   expect((await fetch(`${url}/api/desk/members`, { method: 'POST', headers: as(ben, own.desk.id), body: JSON.stringify({ login: 'bea' }) })).status).toBe(403)
   expect((await fetch(`${url}/api/desk/members/${encodeURIComponent(own.you)}`, { method: 'DELETE', headers: as(ben, own.desk.id) })).status).toBe(403)
+  // Keys and the health list are the owner's setup.
+  expect((await fetch(`${url}/api/desk/keys`, { headers: as(ben, own.desk.id) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/keys/GITHUB_TOKEN`, { method: 'PUT', headers: as(ben, own.desk.id), body: JSON.stringify({ value: 'ghp_x' }) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/health`, { headers: as(ben, own.desk.id) })).status).toBe(403)
+  expect((await fetch(`${url}/api/desk/usage`, { headers: as(ben, own.desk.id) })).status).toBe(403)
+  // The owner sees the month's usage, and a month that is not one is refused.
+  const usage = await fetch(`${url}/api/desk/usage`, { headers: as(olga) })
+  expect(usage.status).toBe(200)
+  expect(await usage.json()).toMatchObject({ month: expect.stringMatching(/^\d{4}-\d{2}$/), tokens: 0, capped: false, days: [] })
+  expect((await fetch(`${url}/api/desk/usage?month=soon`, { headers: as(olga) })).status).toBe(400)
   // Ben's own Desk is still his alone.
   expect((await read(ben)).body.desk.id).not.toBe(own.desk.id)
   // A member can leave; then the Desk is closed to them again.
@@ -389,3 +410,107 @@ it('lets the person open, tell, stop and rerun a Work over HTTP, and only their 
   expect(listed.sources.map(entry => [entry.enabled, entry.hookSecret])).toEqual([[false, undefined]])
   expect((await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(pia), body: JSON.stringify({ enabled: true }) })).status).toBe(404)
 }, 60_000)
+
+it('streams a frame to an open Desk screen when its Desk changes, and only to that Desk', async () => {
+  const { root, url, signIn } = await server()
+  const ana = await signIn('ana-stream', 'member')
+  const ben = await signIn('ben-stream', 'member')
+  const as = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
+  expect((await fetch(`${url}/api/desk/stream`)).status).toBe(401)
+
+  /** Reads `event: desk` frames from a stream as they come. */
+  const open = async (token: string) => {
+    const abort = new AbortController()
+    const response = await fetch(`${url}/api/desk/stream`, { headers: as(token), signal: abort.signal })
+    expect(response.headers.get('content-type')).toMatch(/text\/event-stream/)
+    const reader = response.body?.getReader()
+    if (!reader) throw new Error('no stream body')
+    const decoder = new TextDecoder()
+    let buffered = ''
+    const frames: Array<{ revision: number; areas?: string[] }> = []
+    void (async () => {
+      for (;;) {
+        const chunk = await reader.read().catch(() => ({ done: true, value: undefined }))
+        if (chunk.done) return
+        buffered += decoder.decode(chunk.value, { stream: true })
+        let end = buffered.indexOf('\n\n')
+        while (end >= 0) {
+          const block = buffered.slice(0, end)
+          buffered = buffered.slice(end + 2)
+          const data = /^event: desk\ndata: (.*)$/m.exec(block)?.[1]
+          if (data) frames.push(JSON.parse(data) as { revision: number; areas?: string[] })
+          end = buffered.indexOf('\n\n')
+        }
+      }
+    })()
+    cleanups.push(async () => abort.abort())
+    const next = async (count: number) => {
+      for (let i = 0; i < 200 && frames.length < count; i += 1) await new Promise(done => setTimeout(done, 10))
+      return frames.slice(0, count)
+    }
+    return { frames, next }
+  }
+
+  const anaStream = await open(ana)
+  const benStream = await open(ben)
+  const [first] = await anaStream.next(1)
+  expect(first?.revision).toBeGreaterThan(0) // making the Desk wrote it
+  await benStream.next(1)
+
+  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(ana), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/stream', account: 'tnega-bot' } }) })
+  expect(added.status).toBe(201)
+  const [, second] = await anaStream.next(2)
+  expect(second).toEqual({ revision: (first?.revision ?? 0) + 1, areas: ['sources'] })
+  // Ben's screen hears nothing of Ana's Desk.
+  await new Promise(done => setTimeout(done, 50))
+  expect(benStream.frames).toHaveLength(1)
+
+  // A read writes nothing and sends nothing.
+  await fetch(`${url}/api/desk/works`, { headers: as(ana) })
+  await new Promise(done => setTimeout(done, 50))
+  expect(anaStream.frames).toHaveLength(2)
+
+  // Stopping the server ends the streams instead of holding shutdown open.
+  await root.fiber.dispose()
+})
+
+it('keeps a key the owner types for a Source in their Desk folder, and never shows it back', async () => {
+  const { url, signIn, vault, membersRoot } = await server()
+  const kai = await signIn('kai-keys', 'member')
+  const as = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
+  const list = async () => (await (await fetch(`${url}/api/desk/keys`, { headers: as(kai) })).json() as { keys: Array<{ name: string; saved: boolean }> }).keys
+  expect(await list()).toEqual([expect.objectContaining({ name: 'GITHUB_TOKEN', saved: false, kinds: ['github'] })])
+  const put = (name: string, body: unknown) => fetch(`${url}/api/desk/keys/${name}`, { method: 'PUT', headers: as(kai), body: JSON.stringify(body) })
+  expect((await put('GITHUB_TOKEN', { value: '  ' })).status).toBe(400)
+  expect((await put('GITHUB_TOKEN', { value: 'a\nb' })).status).toBe(400)
+  // Only keys a Source on this server uses: Slack is not on here.
+  expect((await put('SLACK_BOT_TOKEN', { value: 'xoxb-1' })).status).toBe(404)
+  expect((await put('PATH', { value: '/bin' })).status).toBe(404)
+  expect((await put('GITHUB_TOKEN', { value: ' ghp_secret ' })).status).toBe(200)
+  expect(vault.get(`${join(membersRoot, 'kai-keys')}\0GITHUB_TOKEN`)).toBe('ghp_secret')
+  const shown = await fetch(`${url}/api/desk/keys`, { headers: as(kai) }).then(response => response.text())
+  expect(shown).not.toContain('ghp_secret')
+  expect(await list()).toEqual([expect.objectContaining({ name: 'GITHUB_TOKEN', saved: true })])
+  expect(await fetch(`${url}/api/desk/keys/GITHUB_TOKEN`, { method: 'DELETE', headers: as(kai) }).then(response => response.json())).toEqual({ ok: true })
+  expect(await list()).toEqual([expect.objectContaining({ saved: false })])
+  expect((await fetch(`${url}/api/desk/keys`)).status).toBe(401)
+
+  // The health list names what keeps the Desk from working.
+  const health = async () => await (await fetch(`${url}/api/desk/health`, { headers: as(kai) })).json() as { ok: boolean; checks: Array<{ id: string; ok: boolean; title: string }> }
+  expect(await health()).toMatchObject({ ok: false, checks: expect.arrayContaining([expect.objectContaining({ id: 'sources', ok: false })]) })
+  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(kai), body: JSON.stringify({ kind: 'github', config: { repo: 'acme/keys', account: 'tnega-bot' } }) })
+  const { source } = await added.json() as { source: { id: string } }
+  const checks = (await health()).checks
+  const reach = checks.find(check => check.id === `reach:${source.id}`)
+  expect(reach).toMatchObject({ ok: false, title: 'acme/keys cannot send anything to this server', action: { label: 'Switch to polling', sourceId: source.id, config: { connection: 'poll' } } })
+  expect(JSON.stringify(reach)).not.toContain('TNEGA_')
+  expect(checks.find(check => check.id === 'model')).toMatchObject({ ok: true })
+  expect(checks.find(check => check.id === 'replies')).toMatchObject({ ok: true })
+  // The button's change: the Source now polls, so nothing needs to reach the server.
+  const switched = await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(kai), body: JSON.stringify({ config: { connection: 'poll' } }) })
+  expect(await switched.json()).toMatchObject({ source: { enabled: true, config: { repo: 'acme/keys', connection: 'poll' } } })
+  expect((await health()).checks.find(check => check.id === `reach:${source.id}`)).toBeUndefined()
+  // A change may tune a Source, not point it at another repository.
+  expect((await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(kai), body: JSON.stringify({ config: { repo: 'acme/other' } }) })).status).toBe(400)
+  expect((await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(kai), body: JSON.stringify({ config: { account: 'someone-else' } }) })).status).toBe(400)
+})

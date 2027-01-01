@@ -15,7 +15,7 @@ server has sign-in, Postgres and the control loop; `virga server start` runs it.
 | `desk-store` (`@virga/desk-store`) | Service Definition of `ctx.deskStore`: one transaction per command under the Desk's lock |
 | `desk-store-pg` (`@virga/desk-store-pg`) | Postgres Provider of `ctx.deskStore` (PGlite in tests) |
 | `sources` (`@virga/sources`) | `ctx.sources`: the registry of Source kinds |
-| `source-github` (`@virga/source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), issue comments out |
+| `source-github` (`@virga/source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), or polling the REST API (`connection: 'poll'`); issue comments out |
 | `source-slack` (`@virga/source-slack`) | The Slack kind: Events API webhooks signed with the app's signing secret, or Socket Mode, in; thread replies out |
 | `source-feishu` (`@virga/source-feishu`) | The Feishu / Lark kind: encrypted, signed event callbacks, or the long connection, in; thread replies out |
 | `source-mail` (`@virga/source-mail`) | The mail kind: an IMAP mailbox in (senders checked by DMARC/DKIM), replies saved as drafts |
@@ -25,9 +25,12 @@ server has sign-in, Postgres and the control loop; `virga server start` runs it.
 | `desk-threads` (`@virga/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
 | `tool-desk-route` (`@virga/tool-desk-route`) | Coordinator tools `desk_read`, `work_route`, `work_note` (a project extension) |
 | `tool-work` (`@virga/tool-work`) | Work thread tools `work_ack`, `work_report`, `topic_follow`, `topic_unrelated`, `signal_hand_back` (a project extension) |
-| `desk-routes` (`@virga/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`, `POST /api/desk/policy/replay`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Relays (`GET /api/desk/relays`, `POST …/<id>`); Contacts (`GET`/`POST /api/desk/contacts`, `PUT`/`DELETE …/<id>`); memory (`GET`/`POST /api/desk/memory`, `DELETE …/<id>`); members (`POST /api/desk/members`, `DELETE …/<accountId>`; header `x-virga-desk` opens a shared Desk); Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
+| `desk-routes` (`@virga/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`, `POST /api/desk/policy/replay`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Relays (`GET /api/desk/relays`, `POST …/<id>`); Contacts (`GET`/`POST /api/desk/contacts`, `PUT`/`DELETE …/<id>`); memory (`GET`/`POST /api/desk/memory`, `DELETE …/<id>`); members (`POST /api/desk/members`, `DELETE …/<accountId>`; header `x-virga-desk` opens a shared Desk); Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`); `GET /api/desk/stream`, Server-Sent Events with `{ revision, areas? }` on every write |
+| `desk-push` (`@virga/desk-push`) | Web Push to people's devices: `GET /api/desk/push` (the VAPID public key), `GET`/`POST /api/desk/push/subscriptions`, `DELETE …/<id>`; the `desk.push` effect sends a Work's need to each device and forgets the ones gone (404/410) |
+| `desk-digest` (`@virga/desk-digest`) | The owner's daily mail: `GET`/`PUT /api/desk/digest` (`{ email, hour }`, UTC), an hourly schedule that sends each Desk's once a day, `smtpSender` over nodemailer |
 | `server` (`@virga/server`) | Composition: `deskCapability`, the `virga()` tnega server extension, the Desk screen at `/virga/` and the `virga` command |
 | `client` (`@virga/client`) | The Desk API's JSON shapes, the Dock grouping and `createDeskClient` for `/api/desk*` |
+| `desk-eval` (`@virga/desk-eval`) | Not shipped: runs the Desk's agent on scenarios against a real model and reports what it decided and posted (`pnpm desk-eval`) |
 
 ## How a mention becomes a reply
 
@@ -73,6 +76,6 @@ The app reads all of this through `@tnega/client` (`api.desk*`, and
 
 ## Not yet (SA5 and later)
 
-Polling for servers without a public URL, following a pull request a thread
-opened without saying so (by its branch), the Desk view in the app (the client API is ready), SSE for Desk changes, Slack and Feishu, budgets and slots. A Desk's coordinator can have at most
+Following a pull request a thread
+opened without saying so (by its branch), the Desk view in the app (the client API is ready). A Desk's coordinator can have at most
 `maxChildren` threads at once, as any project.

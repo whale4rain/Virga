@@ -13,11 +13,38 @@ pnpm install && pnpm build          # the Desk screen, served at /virga/
 pnpm virga server start             # was: tnega server start with TNEGA_DESK=on
 ```
 
+`pnpm build` builds tnega's own app (sign-in, the owner's invite link,
+sessions at `/`) and the Desk screen (`/virga/`). A model key alone is
+enough: with only `DEEPSEEK_API_KEY` set, turns go to DeepSeek's API. Behind
+an HTTPS proxy, Node's `fetch` uses it only with `NODE_USE_ENV_PROXY=1`.
+
 `VIRGA=off` in `server.env` (or the environment) leaves the Desk out. The
 old `TNEGA_DESK=off` still counts. A systemd unit that ran
 `tnega server start` now runs `pnpm --dir <Virga> virga server start`.
 `virga server deploy` is not offered yet: tnega's Docker image runs tnega
 alone, without the Desk.
+
+A server GitHub cannot reach (no public URL, a laptop) can poll instead:
+add the Source with `"connection": "poll"` in its config and save the Desk's
+`GITHUB_TOKEN`. Every 30 s it reads new comments, review comments, and issues
+and pull requests opened or closed (conditional requests, so a quiet
+repository costs no rate limit), and waits out GitHub's rate limits. After a
+restart it reads back the last 24 hours. Reviews without a comment, check
+runs and comment edits still need the webhook (edits are not heard either way).
+
+`VIRGA_GITHUB_API` points the GitHub Source at GitHub Enterprise
+(`https://ghe.example.com/api/v3`; plain http only on localhost, for a mock).
+
+Mail and calendar Sources refuse a host on the server's own network
+(loopback, private ranges, link-local such as 169.254.169.254, `.local`),
+so a Desk cannot point the server at its own services. If your mail or
+calendar server is on your own network, set `VIRGA_ALLOW_PRIVATE_HOSTS=1`.
+
+The keys Sources write with (`GITHUB_TOKEN`, `SLACK_BOT_TOKEN`, …) live in the
+owner's folder secrets. The owner can type them on the Desk screen:
+`GET /api/desk/keys` lists the keys this server's Sources use and whether each
+is saved (never a value), `PUT /api/desk/keys/<NAME>` with `{"value": "…"}`
+keeps one, `DELETE` forgets it.
 
 Each person then has a Desk at `/virga/` (the Desk screen) and `GET /api/desk`. `POST /api/desk/sources` with
 `{"kind": "github", "config": {"repo": "owner/name", "account": "<bot login>"}}`
@@ -163,3 +190,118 @@ public URL: each Source is held once in the cluster, like Socket Mode.
   tnega: it reaches a Work only through an admission row in Rules and a
   written rule. tnega never changes the calendar.
 
+
+## Upgrades, backups and restores
+
+A Virga server keeps its state in these places (defaults shown):
+
+- the Postgres database: Desks, Works, sessions, accounts, sealed secrets;
+- `~/.tnega/server/server.env`: `DATABASE_URL`, and `TNEGA_MASTER_KEY`, which
+  unseals every saved secret (and `tls/` beside it on a gateway setup);
+- the members folder (`TNEGA_MEMBERS_ROOT`, default `~/.tnega/server/members`):
+  each person's Desk folder and workspaces;
+- the rest of `~/.tnega` (`TNEGA_HOME`): image blobs the sessions point at
+  (`blobs/`) and the boards of projects outside the members folder
+  (`workspaces/`);
+- the model settings, `~/.config/tnega/config.json`, if you made one.
+
+The server backs all of them up once a day by itself into `VIRGA_BACKUP_DIR`
+(default `~/.tnega/backups`, left out of its own copy) and keeps the newest
+`VIRGA_BACKUP_KEEP` (default 7). One file holds the database (`pg_dump -Fc`,
+which must be installed: `pnpm virga doctor` checks), the members folder, the
+server folder with `server.env` and the rest of `~/.tnega`. Because it holds
+`TNEGA_MASTER_KEY`, keep backup files private, and copy them off the machine.
+`VIRGA_BACKUP=off` turns the daily backup off. With several servers on one
+database, one of them makes it.
+
+Set `VIRGA_BACKUP_PASSPHRASE` to encrypt every backup (AES-256-GCM, the key
+made from the passphrase with scrypt; the file ends in `.tgz.enc`). Then a
+copy that leaves the machine gives nothing away, and `backup check` and
+`restore` need the passphrase (from the same setting, or
+`--passphrase-file <file>`). Keep the passphrase somewhere other than the
+backups: lost, they cannot be opened.
+
+```sh
+pnpm virga backup                   # one now; --to <folder> for elsewhere
+pnpm virga backup check             # restores the newest into a scratch database, counts, drops it
+pnpm virga restore <file>           # into an empty database and empty folders only
+pnpm virga restore <file> --database-url postgres://… --home /srv/tnega   # and sets DATABASE_URL in the restored server.env
+```
+
+A restore never overwrites: a database that holds tables or a folder that
+holds files is refused. Stop the server, restore, then `pnpm virga doctor &&
+pnpm virga server start`. The Desk's health says when backups fail, or when
+none was made for two days.
+
+An upgrade is `git pull && git submodule update && pnpm install && pnpm build`,
+then a restart. On start the Desk brings its tables to the version the code
+expects (`desk_schema`), in one transaction, while other servers on the same
+database wait. `pnpm virga doctor` says beforehand which version the database
+is at and where it will move. A database that a newer Virga already moved on
+is refused rather than misread: run the newer Virga, or restore the backup
+taken before it. Before the tables move, the server makes a backup and does
+not start if it cannot (fix that, or start once with `VIRGA_BACKUP=off`).
+
+A server stopped at any moment (even `kill -9`) loses no work: every Desk
+write is one transaction, and what it asks of Projects and platforms waits in
+the effects queue until a server has done it. After a restart, a running
+Work's thread picks up where it was, and a reply that was owed is posted.
+
+## Usage, logs and keys
+
+Every five minutes the server adds what each Desk's coordinator and Works used
+to a day-by-day count (tokens, and minutes of running turns).
+`GET /api/desk/usage?month=2026-12` shows the month, by day and by side. A
+Policy's `limits.monthlyTokens` caps a month: past it no new Work starts (a
+Work that waits says it waits for the cap), running Works finish, and the
+owner is told once. With DeepSeek's own API the count
+also carries what it cost at DeepSeek's prices (cache hits, misses and output,
+each response at its own time, peak hours doubled; USD). A Policy's
+`limits.tokenPrice`, such as `{"perMillion": 2, "currency": "CNY"}`, replaces
+that with your own flat price. Either way it is an estimate, not a bill. The month also lists the ten Works that used the most, over all
+their runs.
+
+When the model is DeepSeek, the Desk's health shows what is left on the
+account (read every ten minutes) and warns below `VIRGA_BALANCE_WARN` (default
+10, in the account's currency), before Work stops for lack of credit.
+`VIRGA_BALANCE=off` stops the reads. A pull request's page shows its title and
+checks as GitHub has them (read at most once a minute).
+
+The Desk writes one line to the server's log for each thing an owner may need
+to explain later: a failed effect or reply (and its try), the model going
+away and coming back, a cap reached, a Work's end and what it needs. The same
+failure repeating is written once every ten minutes.
+
+A reply that carries a key is never posted: the Desk's saved keys, its
+Sources' webhook secrets, the server's own keys and anything shaped like a
+token (`ghp_…`, `github_pat_…`, `sk-…`, `xox…`, a private key). The Work is
+told why, and the owner gets a notice. Commands a Work runs, and Workbench terminals, on the
+server's own machine start without the server's environment keys (names ending in
+`KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `_PAT`, and database URLs); keys the
+person saved still reach a Work's commands. `VIRGA_COMMAND_ENV=all` gives
+both the whole environment again.
+
+## Away from the screen
+
+Each person can turn on pushes in the Desk screen on a phone or a computer
+(the browser asks first; up to ten devices each). When a Work needs someone,
+because it asks a question, waits for Go or is stuck, every device of the
+Desk's people gets one push that opens that Work. Devices that the browser
+has dropped, and those of someone who no longer shares the Desk, are
+forgotten the next time a push goes out. Pushes go only to the browsers' own
+push services (Google, Mozilla, Apple, Microsoft); `VIRGA_PUSH_HOSTS` adds
+others, comma-separated (`.name` for any host under it). The keys that sign
+pushes (VAPID) are made once for the server and kept in its database, and a
+reply never carries them. `VIRGA_PUSH_SUBJECT` (a `mailto:` or `https:`
+address) is the contact sent with them; the default is the server's public
+URL.
+
+The owner can also get one mail a day, at an hour they pick in Rules (UTC).
+It lists what needs them, what finished in the last day, what waits to start
+and what is running, with a link to the Desk and to each Work (the server's
+public URL, or else the address the owner set it from). It needs the server to send
+mail: set `VIRGA_SMTP_URL` (such as `smtps://user:pass@smtp.example.com:465`)
+and `VIRGA_MAIL_FROM` in server.env. A mail that fails is tried again the
+next hour; a day with nothing to say sends nothing. The Desk's health says
+whether anything reaches the owner away from the screen: a device with
+pushes on, or the daily mail; with neither it says what to turn on.

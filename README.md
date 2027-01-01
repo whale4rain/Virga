@@ -24,14 +24,24 @@ tnega has no Desk-specific code. `virga server start` is tnega's own
 
 ## Get started
 
+You need Node 22+, pnpm, and a Postgres 16 database (the compose file starts
+one on this machine).
+
 ```sh
 git clone --recursive https://github.com/whale4rain/Virga
 cd Virga
 pnpm install
-pnpm build                  # the Desk screen
-pnpm virga server init ...  # same as tnega server init
-pnpm virga server start     # tnega's server plus the Desk; open <server>/virga/
+pnpm build                  # tnega's sign-in app and the Desk screen
+docker compose up -d db     # or use your own Postgres 16
+pnpm virga server init --database-url postgresql://virga:virga@localhost:5432/virga
+export DEEPSEEK_API_KEY=…   # or OPENAI_API_KEY / TNEGA_API_KEY
+pnpm virga doctor           # says what is missing, with the fix for each
+pnpm virga server start     # open the invite link it prints, then <server>/virga/
 ```
+
+`pnpm virga doctor` reads only: it checks Node, the builds, `server.env`,
+that the database answers and which version its Desk tables are at, the
+model key, proxies and whether platforms can reach your webhooks.
 
 Running it, Sources and the Policy: [docs/guide.md](docs/guide.md). Design:
 [docs/plans/super-agent-backend.md](docs/plans/super-agent-backend.md) and

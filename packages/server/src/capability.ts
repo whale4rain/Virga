@@ -1,10 +1,13 @@
 import { mkdir } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { HttpError } from '@tnega/web-kit'
+import { GITHUB_TOKEN_SECRET } from '@tnega/runtime'
 import type { Context, Plugin } from '@tnega/core'
-import { deskRole, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
+import { deskRole, formatDeskLog, type DeskLog, type DeskRecord, type ModelPrice, type DeskRole, type DeskService, type SourceRecord } from '@virga/desk'
 import { deskEngine } from '@virga/desk-engine'
 import { deskRoutes } from '@virga/desk-routes'
+import { PUSH_SERVICES, deskPush, makeVapidKeys } from '@virga/desk-push'
+import { deskDigest, type MailSender } from '@virga/desk-digest'
 import { sourceCalendar } from '@virga/source-calendar'
 import { sourceFeishu } from '@virga/source-feishu'
 import { sourceGithub } from '@virga/source-github'
@@ -15,12 +18,25 @@ import { sources } from '@virga/sources'
 import { deskStorePg, type SqlClient } from '@virga/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@virga/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
+import type { ProjectExtension } from '@tnega/project-host'
+import { MAX_SLOTS } from '@virga/policy'
+import type { BackupStatus } from './backup.js'
+import type { ModelBalance } from './balance.js'
+import { coordinatorFailure, deskHealth, type CommandsStatus, type DeskCheck } from './health.js'
+
+/**
+ * How long a Desk's health answer is reused: long enough that several tabs asking at once read the
+ * coordinator's session once, short enough that a screen asking right after a failed turn sees it.
+ */
+const HEALTH_CACHE_MS = 1_000
 import { deskRouteTools } from '@virga/tool-desk-route'
 import { workTools } from '@virga/tool-work'
 
 /** Source kinds besides GitHub a server may turn on; `lark` is Feishu's international API. */
 export type DeskExtraSource = 'slack' | 'feishu' | 'lark' | 'mail' | 'calendar'
 
+/** The token GitHub replies are written with: tnega's own name, the one its threads push with. */
+export { GITHUB_TOKEN_SECRET }
 /** The secrets in a Desk folder that its Sources write with. */
 export const SLACK_BOT_TOKEN_SECRET = 'SLACK_BOT_TOKEN'
 /** Slack's app-level token (`xapp-…`), for a Source on Socket Mode. */
@@ -58,10 +74,31 @@ export interface DeskCapabilitySpec {
   sql?: SqlClient
   /** GitHub's REST API, when not `https://api.github.com` (GitHub Enterprise; a test's mock). */
   githubApiBase?: string
+  /** Where a Work's repository is cloned from, when not the web address that goes with `githubApiBase` (a test's local repositories). */
+  githubCloneBase?: string
+  /** Where Slack's Web API is (a test's mock server); Slack's own by default. */
+  slackApiBase?: string
   /** How often the engine's pass runs; default 2 s. */
   passMs?: number
   /** The Project host of a folder: the same one the HTTP routes use. */
   host(workspace: string): Promise<DeskHost>
+  /** Secrets from the server's settings (server.env) that are not in its environment. */
+  serverSecrets?: string[]
+  /** The server's automatic backups, for the health list. */
+  backups?: () => Promise<BackupStatus>
+  /** The model provider's balance, when it tells one; and below how much to warn. */
+  balance?: () => Promise<ModelBalance | undefined>
+  balanceWarn?: number
+  /** Who pushes come from, for the push services (`VIRGA_PUSH_SUBJECT`): `mailto:` or https. */
+  pushSubject?: string
+  /** Push services beyond the browsers' own (tests, a private one): hosts, or `.name` for any under it. */
+  pushHosts?: readonly string[]
+  /** Sends the daily digest's mail (`VIRGA_SMTP_URL`); absent, the digest cannot be turned on. */
+  mail?: MailSender
+  /** The model's own price, when known (DeepSeek's API): usage then carries its cost. */
+  modelPrice?: ModelPrice
+  /** Where the Desk's log lines go; default: the server's stdout and stderr. */
+  log?: (entry: DeskLog) => void
   /** An account on this server by login or id: to share a Desk, and to name a shared Desk's owner. */
   findAccount?(loginOrId: string): Promise<{ id: string; name: string; disabled: boolean } | undefined>
   /** The signed-in person's account and the folder their Desk lives in; `undefined` signed out. */
@@ -72,7 +109,35 @@ export interface DeskCapabilitySpec {
   extraSources?: readonly DeskExtraSource[]
   /** A secret remembered in a Desk folder: the Slack bot token, the Feishu App Secret. */
   secret?(workspace: string, name: string): Promise<string | undefined>
+  /** Remembers a key the owner typed on the Desk screen in the Desk's folder; absent, keys are set elsewhere only. */
+  rememberSecret?(workspace: string, name: string, value: string): Promise<void>
+  forgetSecret?(workspace: string, name: string): Promise<boolean>
+  /** The server's public URL (`TNEGA_PUBLIC_URL`): whether platforms can reach its webhooks. */
+  publicUrl?: string
+  /** One tiny request to the model, asked while it refuses the account; `undefined` when it answers. */
+  probeModel?: () => Promise<string | undefined>
+  /** Whether Works can run commands on this server, for the health list. */
+  commands?: () => Promise<CommandsStatus>
+  /** Mail and calendar Sources may name hosts on the server's own network (`VIRGA_ALLOW_PRIVATE_HOSTS=1`). */
+  allowPrivateHosts?: boolean
 }
+
+/** The keys a Source needs to work: the kind's, and Socket Mode's app token. */
+export function keysFor(source: SourceRecord): string[] {
+  const names = DESK_KEYS.filter(key => key.kinds.includes(source.kind) && key.name !== SLACK_APP_TOKEN_SECRET).map(key => key.name)
+  if (source.kind === 'slack' && source.config.connection === 'socket') names.push(SLACK_APP_TOKEN_SECRET)
+  return names
+}
+
+/** The keys a Desk's Sources write or listen with, and the Source kinds each is for. */
+export const DESK_KEYS: ReadonlyArray<{ name: string; kinds: readonly string[]; title: string }> = [
+  { name: GITHUB_TOKEN_SECRET, kinds: ['github'], title: 'GitHub token: replies on issues and pull requests' },
+  { name: SLACK_BOT_TOKEN_SECRET, kinds: ['slack'], title: 'Slack bot token (xoxb-…): replies in threads' },
+  { name: SLACK_APP_TOKEN_SECRET, kinds: ['slack'], title: 'Slack app-level token (xapp-…): Socket Mode only' },
+  { name: FEISHU_APP_SECRET, kinds: ['feishu'], title: 'Feishu / Lark App Secret' },
+  { name: MAIL_PASSWORD_SECRET, kinds: ['mail'], title: 'Mail app password (IMAP)' },
+  { name: CALDAV_PASSWORD_SECRET, kinds: ['calendar'], title: 'Calendar app password (CalDAV)' },
+]
 
 /**
  * The super-agent Desk on a server (docs/plans/super-agent-backend.md, SA0 +
@@ -88,6 +153,8 @@ export const deskCapability: Plugin = {
   name: 'capability:desk',
   async apply(ctx: Context, spec: DeskCapabilitySpec) {
     await ctx.plugin(deskStorePg, spec.sql ? { sql: spec.sql } : { ...(spec.url ? { url: spec.url } : {}) })
+    // The server's one pair for signing pushes: kept in the store, so every process signs alike.
+    const pushKeys = await ctx.get('deskStore').pushKeys(makeVapidKeys())
     await ctx.plugin(sources)
     await ctx.plugin(sourceGithub, {
       token: async (source: SourceRecord) => {
@@ -95,6 +162,7 @@ export const deskCapability: Plugin = {
         return desk ? await spec.githubToken(desk.workspace) : undefined
       },
       ...(spec.githubApiBase ? { apiBase: spec.githubApiBase } : {}),
+      ...(spec.githubCloneBase ? { cloneBase: spec.githubCloneBase } : {}),
     })
     const folderSecret = async (source: SourceRecord, name: string): Promise<string | undefined> => {
       const desk = await ctx.get('desk', false)?.desk(source.deskId)
@@ -105,6 +173,7 @@ export const deskCapability: Plugin = {
       await ctx.plugin(sourceSlack, {
         token: (source: SourceRecord) => folderSecret(source, SLACK_BOT_TOKEN_SECRET),
         appToken: (source: SourceRecord) => folderSecret(source, SLACK_APP_TOKEN_SECRET),
+        ...(spec.slackApiBase ? { apiBase: spec.slackApiBase } : {}),
       })
     }
     if (extra.includes('feishu') || extra.includes('lark')) {
@@ -113,15 +182,45 @@ export const deskCapability: Plugin = {
         ...(extra.includes('lark') ? { apiBase: LARK_API } : {}),
       })
     }
-    if (extra.includes('mail')) await ctx.plugin(sourceMail, { password: (source: SourceRecord) => folderSecret(source, MAIL_PASSWORD_SECRET) })
-    if (extra.includes('calendar')) await ctx.plugin(sourceCalendar, { password: (source: SourceRecord) => folderSecret(source, CALDAV_PASSWORD_SECRET) })
-    await ctx.plugin(deskEngine, spec.passMs !== undefined ? { passMs: spec.passMs } : {})
-    await ctx.plugin(deskThreads, { host: spec.host })
+    const allowPrivateHosts = spec.allowPrivateHosts === true
+    if (extra.includes('mail')) await ctx.plugin(sourceMail, { password: (source: SourceRecord) => folderSecret(source, MAIL_PASSWORD_SECRET), allowPrivateHosts })
+    if (extra.includes('calendar')) await ctx.plugin(sourceCalendar, { password: (source: SourceRecord) => folderSecret(source, CALDAV_PASSWORD_SECRET), allowPrivateHosts })
+    const commands = spec.commands
+    // One line each in the server's log (journalctl for a systemd unit): what failed and why.
+    const log = spec.log ?? ((entry: DeskLog) => {
+      const line = formatDeskLog(entry, Date.now())
+      if (entry.level === 'info') console.log(line)
+      else console.warn(line)
+    })
+    await ctx.plugin(deskEngine, {
+      log,
+      ...(spec.modelPrice ? { modelCurrency: spec.modelPrice.currency } : {}),
+      pushes: true,
+      // Never posted outside: the Desk's saved keys, and the server's own from its environment.
+      secrets: async (record: DeskRecord, sources: readonly SourceRecord[]) => {
+        const names = new Set<string>([GITHUB_TOKEN_SECRET])
+        for (const source of sources) for (const name of keysFor(source)) names.add(name)
+        const values: string[] = []
+        for (const name of names) {
+          const value = name === GITHUB_TOKEN_SECRET ? await spec.githubToken(record.workspace) : await spec.secret?.(record.workspace, name)
+          if (value) values.push(value)
+        }
+        return [...values, pushKeys.privateKey, ...serverSecrets(process.env), ...spec.serverSecrets ?? []]
+      },
+      ...(spec.passMs !== undefined ? { passMs: spec.passMs } : {}),
+      ...(commands ? { capabilities: async () => ({ commands: await commands() }) } : {}),
+      coordinatorError: (deskId: string) => coordinatorFailure(ctx, deskId, spec.host),
+      ...(spec.probeModel ? { probeModel: spec.probeModel } : {}),
+    })
+    await ctx.plugin(deskThreads, { host: spec.host, log, ...(spec.modelPrice ? { price: spec.modelPrice } : {}) })
     // Sources on Socket Mode or a long connection: one listener each in the cluster.
     await ctx.plugin(sourceListeners, {
       report: (problem: string, source?: SourceRecord) => console.warn(source ? `[virga] ${source.kind} Source ${source.name}: ${problem}` : `[virga] Source listeners: ${problem}`),
     })
     const making = new Map<string, Promise<string>>()
+    const healthCache = new Map<string, { at: number; checks: Promise<DeskCheck[]> }>()
+    // A key saved or a Source added shows at once, not after the cache runs out.
+    ctx.fiber.effect(() => ctx.get('desk').watch(change => { healthCache.delete(change.deskId) }), 'desk health cache')
     const deskOf = async (accountId: string, workspace: string): Promise<string> => {
       // An owner's or a new member's folder may not exist yet.
       await mkdir(workspace, { recursive: true })
@@ -141,22 +240,23 @@ export const deskCapability: Plugin = {
       }
       return await pending
     }
+    const deskFor = async (req: IncomingMessage): Promise<{ deskId: string; accountId: string; role: DeskRole } | undefined> => {
+      const owner = spec.owner(req)
+      if (!owner) return undefined
+      // A Desk shared with this account, when the request names one.
+      const asked = req.headers['x-virga-desk']
+      const wanted = typeof asked === 'string' ? asked.trim() : ''
+      if (wanted) {
+        const shared = await ctx.get('desk').desk(wanted)
+        const role = shared ? deskRole(shared, owner.accountId) : undefined
+        if (shared && role) return { deskId: shared.id, accountId: owner.accountId, role }
+        throw new HttpError(404, 'no such Desk for this account')
+      }
+      return { deskId: await ownDesk(owner.accountId, owner.workspace), accountId: owner.accountId, role: 'owner' as const }
+    }
     await ctx.plugin(deskRoutes, {
       available: (req: IncomingMessage) => spec.owner(req) !== undefined,
-      deskFor: async (req: IncomingMessage) => {
-        const owner = spec.owner(req)
-        if (!owner) return undefined
-        // A Desk shared with this account, when the request names one.
-        const asked = req.headers['x-virga-desk']
-        const wanted = typeof asked === 'string' ? asked.trim() : ''
-        if (wanted) {
-          const shared = await ctx.get('desk').desk(wanted)
-          const role = shared ? deskRole(shared, owner.accountId) : undefined
-          if (shared && role) return { deskId: shared.id, accountId: owner.accountId, role }
-          throw new HttpError(404, 'no such Desk for this account')
-        }
-        return { deskId: await ownDesk(owner.accountId, owner.workspace), accountId: owner.accountId, role: 'owner' as const }
-      },
+      deskFor,
       desksFor: async (req: IncomingMessage) => {
         const owner = spec.owner(req)
         if (!owner) return []
@@ -171,8 +271,89 @@ export const deskCapability: Plugin = {
         return out
       },
       ...(spec.findAccount ? { findAccount: spec.findAccount } : {}),
+      ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
+      health: (deskId: string) => {
+        // It reads the coordinator's whole session: a screen asking often gets the answer from a few seconds ago.
+        const cached = healthCache.get(deskId)
+        if (cached && cached.at > Date.now() - HEALTH_CACHE_MS) return cached.checks
+        const checks = deskHealth(ctx, deskId, {
+          host: spec.host,
+          secret: async (workspace: string, name: string) => name === GITHUB_TOKEN_SECRET ? await spec.githubToken(workspace) : await spec.secret?.(workspace, name),
+          keyFor: keysFor,
+          ...(spec.publicUrl ? { publicUrl: spec.publicUrl } : {}),
+          ...(spec.commands ? { commands: spec.commands } : {}),
+          ...(spec.backups ? { backups: spec.backups } : {}),
+          ...(spec.balance ? { balance: spec.balance } : {}),
+          ...(spec.balanceWarn !== undefined ? { balanceWarn: spec.balanceWarn } : {}),
+          away: async (id: string) => {
+            const { devices, digest } = await ctx.get('deskStore').atomic(id, async tx => ({ devices: (await tx.pushDevices()).length, digest: await tx.digest() }), { lock: false })
+            return { push: true, mail: spec.mail !== undefined, devices, ...(digest ? { digestHour: digest.hour } : {}) }
+          },
+        })
+        healthCache.set(deskId, { at: Date.now(), checks })
+        void checks.catch(() => healthCache.delete(deskId))
+        return checks
+      },
+      ...(spec.rememberSecret && spec.forgetSecret && spec.secret ? { keys: deskKeys(ctx, deskId => healthCache.delete(deskId), spec.secret, spec.rememberSecret, spec.forgetSecret) } : {}),
+    })
+    // Away from the screen: pushes to people's devices, and the owner's daily mail.
+    await ctx.plugin(deskPush, {
+      deskFor,
+      vapid: async () => pushKeys,
+      subject: spec.pushSubject ?? (spec.publicUrl?.startsWith('https://') ? spec.publicUrl : 'mailto:virga@localhost.invalid'),
+      ...(spec.pushHosts ? { hosts: [...PUSH_SERVICES, ...spec.pushHosts] } : {}),
+      log,
+    })
+    const base = spec.publicUrl?.replace(/\/+$/u, '')
+    await ctx.plugin(deskDigest, {
+      deskFor,
+      ...(spec.mail ? { send: spec.mail } : {}),
+      ...(base ? { screenUrl: `${base}/virga/` } : {}),
+      log,
     })
   },
+}
+
+
+/** The keys `GET`/`PUT`/`DELETE /api/desk/keys` show and keep, in the Desk's folder, for the kinds this server has. */
+function deskKeys(
+  ctx: Context,
+  changed: (deskId: string) => void,
+  read: (workspace: string, name: string) => Promise<string | undefined>,
+  remember: (workspace: string, name: string, value: string) => Promise<void>,
+  forget: (workspace: string, name: string) => Promise<boolean>,
+) {
+  const folder = async (deskId: string): Promise<string> => {
+    const record = await ctx.get('desk').desk(deskId)
+    if (!record) throw new HttpError(404, 'no such Desk')
+    return record.workspace
+  }
+  const offered = () => {
+    const kinds = new Set((ctx.get('sources', false)?.kinds() ?? []).map(kind => kind.kind))
+    return DESK_KEYS.filter(key => key.kinds.some(kind => kinds.has(kind)))
+  }
+  const known = (name: string) => {
+    const key = offered().find(entry => entry.name === name)
+    if (!key) throw new HttpError(404, `${name} is not a key this server's Sources use`)
+    return key
+  }
+  return {
+    async list(deskId: string) {
+      const workspace = await folder(deskId)
+      return await Promise.all(offered().map(async key => ({ name: key.name, title: key.title, kinds: [...key.kinds], saved: Boolean(await read(workspace, key.name)) })))
+    },
+    async set(deskId: string, name: string, value: string) {
+      known(name)
+      await remember(await folder(deskId), name, value)
+      changed(deskId)
+    },
+    async forget(deskId: string, name: string) {
+      known(name)
+      const gone = await forget(await folder(deskId), name)
+      changed(deskId)
+      return gone
+    },
+  }
 }
 
 /**
@@ -180,6 +361,26 @@ export const deskCapability: Plugin = {
  * Hand them to the hosts before mounting {@link deskCapability}: a Desk effect
  * left from before a restart may make a host as soon as the engine starts.
  */
-export function deskProjectExtensions(deskOf: () => DeskService) {
-  return [deskRouteTools(deskOf), workTools(deskOf)]
+export function deskProjectExtensions(deskOf: () => DeskService): ProjectExtension[] {
+  return [deskRouteTools(deskOf), workTools(deskOf), deskThreadLimit]
+}
+
+/**
+ * The Desk counts its own slots (a Policy's `limits.slots`, plus one for
+ * people's asks), so its Project never stops a Work's launch at the host's
+ * smaller default.
+ */
+export const deskThreadLimit: ProjectExtension = {
+  name: 'desk-thread-limit',
+  maxChildren: record => record.kind === 'desk' ? MAX_SLOTS + 1 : undefined,
+  apply: () => undefined,
+}
+
+/** The values in the server's environment that are keys: a name ending in KEY, TOKEN, SECRET or PASSWORD. */
+export function serverSecrets(env: NodeJS.ProcessEnv): string[] {
+  // Not a path or words: a `*_KEY` that names a file would block every reply that names it.
+  return Object.entries(env).flatMap(([name, value]) => {
+    const held = value?.trim() ?? ''
+    return /(?:KEY|TOKEN|SECRET|PASSWORD)$/u.test(name) && held.length >= 8 && !/[\s/\\]/u.test(held) ? [held] : []
+  })
 }

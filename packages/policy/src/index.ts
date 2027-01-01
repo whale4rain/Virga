@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { ACT_EVIDENCE, type AcceptMode, type AdmissionRule, type Budget, type DeskLimits, type Mandate, type PolicyBody, type PolicyRule, type Signal, type SignalEvent, type SourcePolicy, type Strength } from '@virga/desk'
+import { ACT_EVIDENCE, quotedField, type AcceptMode, type AdmissionRule, type Budget, type DeskLimits, type Mandate, type PolicyBody, type PolicyRule, type Signal, type SignalEvent, type SourcePolicy, type Strength } from '@virga/desk'
 
 /**
  * The Desk's Policy in plain code: the Gate, the version hash and the
@@ -87,7 +87,7 @@ export function mandateHolds(mandate: Mandate, policy: PolicyBody, granted?: Pol
 /** Why a Policy change bears on a Work's Mandate; empty when it does not. */
 export function policyEffects(mandate: Mandate, before: PolicyBody, after: PolicyBody): string[] {
   const reasons: string[] = []
-  const asker = mandate.askedBy.actor.name ?? mandate.askedBy.actor.id
+  const asker = quotedField(mandate.askedBy.actor.name ?? mandate.askedBy.actor.id)
   const was = before.sources[mandate.askedBy.sourceId]
   const now = after.sources[mandate.askedBy.sourceId]
   if (mandate.strength === 'explicit' && !mandate.grantedBy && was?.allowed.includes(mandate.askedBy.actor.id) && !now?.allowed.includes(mandate.askedBy.actor.id)) {
@@ -215,12 +215,22 @@ function whole(value: unknown, what: string, min: number, max: number): number {
   return value
 }
 
+/** The most Work slots a Policy may set. */
+export const MAX_SLOTS = 50
+
 function limitsInput(value: unknown): Partial<DeskLimits> | undefined {
   if (value === undefined) return undefined
   const input = record(value, 'limits')
   const out: Partial<DeskLimits> = {}
-  if (input.slots !== undefined) out.slots = whole(input.slots, 'limits.slots', 1, 50)
+  if (input.slots !== undefined) out.slots = whole(input.slots, 'limits.slots', 1, MAX_SLOTS)
   if (input.dailyWorks !== undefined) out.dailyWorks = whole(input.dailyWorks, 'limits.dailyWorks', 0, 1000)
+  if (input.monthlyTokens !== undefined) out.monthlyTokens = whole(input.monthlyTokens, 'limits.monthlyTokens', 100_000, 100_000_000_000)
+  if (input.tokenPrice !== undefined) {
+    const price = record(input.tokenPrice, 'limits.tokenPrice')
+    if (typeof price.perMillion !== 'number' || !Number.isFinite(price.perMillion) || price.perMillion < 0 || price.perMillion > 10_000) throw new TypeError('limits.tokenPrice.perMillion must be a price from 0 to 10000')
+    if (typeof price.currency !== 'string' || !/^[A-Z]{3}$/u.test(price.currency)) throw new TypeError('limits.tokenPrice.currency must be a currency code like USD')
+    out.tokenPrice = { perMillion: price.perMillion, currency: price.currency }
+  }
   if (input.budget !== undefined) {
     const budget = record(input.budget, 'limits.budget')
     const parts: Partial<Budget> = {}

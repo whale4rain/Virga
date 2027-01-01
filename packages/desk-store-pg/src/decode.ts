@@ -1,4 +1,6 @@
 import type {
+  ModelOutage,
+  ModelProblem,
   Contact,
   MemoryNote,
   Assessment,
@@ -111,11 +113,32 @@ const EVENTS: readonly SignalEvent[] = ['opened', 'comment', 'review', 'check']
 const STRENGTHS: readonly Strength[] = ['explicit', 'inferred']
 const ADDRESSED: readonly SignalAddressed[] = ['mention', 'direct']
 
+const MODEL_PROBLEMS: readonly ModelProblem[] = ['credit', 'key']
+
+function outage(value: unknown): ModelOutage {
+  const o = obj(value, 'modelOutage')
+  return { problem: oneOf(o, 'problem', MODEL_PROBLEMS), detail: str(o, 'detail'), since: num(o, 'since') }
+}
+
+function monthCaps(value: unknown): { monthCaps?: Record<string, number> } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const out: Record<string, number> = {}
+  for (const [month, cap] of Object.entries(value)) if (/^\d{4}-\d{2}$/u.test(month) && typeof cap === 'number') out[month] = cap
+  return Object.keys(out).length ? { monthCaps: out } : {}
+}
+
 export function desk(value: unknown): DeskRecord {
   const o = obj(value, 'desk')
   const contacts = Array.isArray(o.contacts) ? o.contacts.map(contact) : undefined
   const members = Array.isArray(o.members) ? o.members.map(member) : undefined
-  return { id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'), ...(contacts ? { contacts } : {}), ...(members ? { members } : {}) }
+  const modelOutage = o.modelOutage === undefined || o.modelOutage === null ? undefined : outage(o.modelOutage)
+  return {
+    id: str(o, 'id'), workspace: str(o, 'workspace'), owner: str(o, 'owner'), createdAt: num(o, 'createdAt'),
+    ...(contacts ? { contacts } : {}), ...(members ? { members } : {}), ...(modelOutage ? { modelOutage } : {}),
+    ...(typeof o.modelBackAt === 'number' ? { modelBackAt: o.modelBackAt } : {}),
+    ...(typeof o.capNotice === 'string' ? { capNotice: o.capNotice } : {}),
+    ...(monthCaps(o.monthCaps)),
+  }
 }
 
 function member(value: unknown): DeskMember {
@@ -192,9 +215,10 @@ export function topic(value: unknown): Topic {
   const o = obj(value, 'topic')
   const title = optStr(o, 'title')
   const url = optStr(o, 'url')
+  const summary = optStr(o, 'summary')
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), sourceId: str(o, 'sourceId'), externalKey: str(o, 'externalKey'),
-    ...(title !== undefined ? { title } : {}), ...(url !== undefined ? { url } : {}),
+    ...(title !== undefined ? { title } : {}), ...(url !== undefined ? { url } : {}), ...(summary !== undefined ? { summary } : {}),
     replyPaths: list(o, 'replyPaths', replyPath), queued: list(o, 'queued', queued),
     ...(o.assessment ? { assessment: assessment(o.assessment) } : {}),
     ...(o.closed ? { closed: closed(o.closed) } : {}),
@@ -219,9 +243,13 @@ function limits(value: unknown): Partial<DeskLimits> {
   const slots = optNum(o, 'slots')
   const dailyWorks = optNum(o, 'dailyWorks')
   const budget = o.budget ? obj(o.budget, 'budget') : undefined
+  const monthlyTokens = optNum(o, 'monthlyTokens')
+  const price = o.tokenPrice ? obj(o.tokenPrice, 'tokenPrice') : undefined
   return {
     ...(slots !== undefined ? { slots } : {}),
     ...(dailyWorks !== undefined ? { dailyWorks } : {}),
+    ...(monthlyTokens !== undefined ? { monthlyTokens } : {}),
+    ...(price ? { tokenPrice: { perMillion: num(price, 'perMillion'), currency: str(price, 'currency') } } : {}),
     ...(budget ? { budget: { tokens: num(budget, 'tokens'), minutes: num(budget, 'minutes') } } : {}),
   }
 }
@@ -325,7 +353,7 @@ function input(value: unknown): WorkInput {
 function report(value: unknown): Report {
   const o = obj(value, 'report')
   const question = optStr(o, 'question')
-  return { kind: oneOf(o, 'kind', REPORT_KINDS), text: str(o, 'text'), ...(question !== undefined ? { question } : {}), at: num(o, 'at') }
+  return { kind: oneOf(o, 'kind', REPORT_KINDS), text: str(o, 'text'), ...(question !== undefined ? { question } : {}), ...(o.options ? { options: strings(o, 'options') } : {}), at: num(o, 'at') }
 }
 
 export function work(value: unknown): Work {
@@ -336,16 +364,20 @@ export function work(value: unknown): Work {
   const ended = o.ended ? obj(o.ended, 'ended') : undefined
   const reason = ended ? optStr(ended, 'reason') : undefined
   const spent = o.spent ? obj(o.spent, 'spent') : undefined
+  const heldReply = o.heldReply === undefined ? undefined : obj(o.heldReply, 'heldReply')
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), title: str(o, 'title'), mandate: mandate(o.mandate),
     origin: { signalId: str(origin, 'signalId'), signalIds: strings(origin, 'signalIds'), topicId: str(origin, 'topicId') },
     replyPaths: list(o, 'replyPaths', replyPath), inputs: list(o, 'inputs', input),
-    ...(ask ? { ask: { question: str(ask, 'question'), at: num(ask, 'at') } } : {}),
+    ...(ask ? { ask: { question: str(ask, 'question'), at: num(ask, 'at'), ...(ask.options ? { options: strings(ask, 'options') } : {}) } } : {}),
     ...(o.latestReport ? { latestReport: report(o.latestReport) } : {}),
+    ...(heldReply ? { heldReply: { what: str(heldReply, 'what'), at: num(heldReply, 'at') } } : {}),
+    ...(o.reports ? { reports: list(o, 'reports', report) } : {}),
     ...(delivery ? { delivery: { error: str(delivery, 'error'), at: num(delivery, 'at') } } : {}),
     ...(o.handedBack ? { handedBack: strings(o, 'handedBack') } : {}),
+    ...(typeof o.resumedBy === 'string' ? { resumedBy: o.resumedBy } : {}),
     ...(ended ? { ended: { at: num(ended, 'at'), by: str(ended, 'by'), outcome: oneOf(ended, 'outcome', END_OUTCOMES), ...(reason !== undefined ? { reason } : {}) } } : {}),
-    ...(spent ? { spent: { tokens: num(spent, 'tokens'), minutes: num(spent, 'minutes'), at: num(spent, 'at') } } : {}),
+    ...(spent ? { spent: { tokens: num(spent, 'tokens'), minutes: num(spent, 'minutes'), at: num(spent, 'at'), ...(typeof spent.cost === 'number' ? { cost: spent.cost } : {}) } } : {}),
     createdAt: num(o, 'createdAt'),
   }
 }
@@ -367,7 +399,9 @@ export function assignment(value: unknown): Assignment {
   const endedAt = optNum(o, 'endedAt')
   const endReason = optStr(o, 'endReason')
   const replaces = optStr(o, 'replaces')
+  const waitingFor = o.waitingFor === 'slot' || o.waitingFor === 'cap' ? o.waitingFor : undefined
   return {
+    ...(waitingFor ? { waitingFor } : {}),
     id: str(o, 'id'), deskId: str(o, 'deskId'), workId: str(o, 'workId'),
     ...(threadId !== undefined ? { threadId } : {}), status: oneOf(o, 'status', ASSIGNMENT_STATUS), createdAt: num(o, 'createdAt'),
     ...(startedAt !== undefined ? { startedAt } : {}), ...(endedAt !== undefined ? { endedAt } : {}),

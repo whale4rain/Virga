@@ -3,7 +3,10 @@ import type {
   Assignment,
   Decision,
   DecisionOutcome,
+  DeskChange,
   DeskRecord,
+  DigestSetting,
+  PushDevice,
   Disposition,
   Follow,
   MemoryNote,
@@ -12,6 +15,8 @@ import type {
   Signal,
   SourceRecord,
   Topic,
+  UsageDay,
+  Used,
   Work,
 } from '@virga/desk'
 
@@ -81,7 +86,11 @@ export interface DeskTx {
 
   work(id: string): Promise<Work | undefined>
   putWork(work: Work): Promise<void>
-  works(options?: { open?: boolean }): Promise<Work[]>
+  /**
+   * Works, oldest first: only open ones with `open`; created at or after `since`; or, with
+   * `ended`, every open Work and only that many of the latest ended ones.
+   */
+  works(options?: { open?: boolean; since?: number; ended?: number }): Promise<Work[]>
 
   follows(topicIds: readonly string[]): Promise<Follow[]>
   followsOf(workId: string): Promise<Follow[]>
@@ -94,7 +103,8 @@ export interface DeskTx {
   putAssignment(assignment: Assignment): Promise<void>
 
   outboxMessage(id: string): Promise<OutboxMessage | undefined>
-  outbox(workId?: string): Promise<OutboxMessage[]>
+  /** A Work's messages (all the Desk's without `workId`), queued at or after `since` when given; oldest first. */
+  outbox(workId?: string, since?: number): Promise<OutboxMessage[]>
   putOutbox(message: OutboxMessage): Promise<void>
 
   /** Notes, newest first: these subjects', or all (`undefined`). */
@@ -103,6 +113,32 @@ export interface DeskTx {
   deleteMemory(id: string): Promise<boolean>
   /** Keeps a subject's newest `keep` notes. */
   trimMemory(subject: string, keep: number): Promise<void>
+
+  /** Adds to a day's usage of the Desk's Works or its coordinator. */
+  addUsage(day: string, side: 'works' | 'coordinator', used: Used): Promise<void>
+  /** The devices that take this Desk's pushes; with `accountId`, one person's. */
+  pushDevices(accountId?: string): Promise<PushDevice[]>
+  /** Saves a device; the same endpoint again replaces it. */
+  putPushDevice(device: PushDevice): Promise<void>
+  /** Forgets a device (gone, or the person took it off); answers whether it was there. */
+  deletePushDevice(id: string): Promise<boolean>
+  /** The Desk's daily digest, if it has one. */
+  digest(): Promise<DigestSetting | undefined>
+  /** Sets the digest, or with `undefined` turns it off. */
+  setDigest(setting: DigestSetting | undefined): Promise<void>
+  /** Adds to one Work's use in a month (`YYYY-MM`). */
+  addWorkUsage(month: string, workId: string, used: Used): Promise<void>
+  /** The Works that used the most in a month, most first. */
+  topWorkUsage(month: string, limit: number): Promise<Array<{ workId: string } & Used>>
+  /** Days from `from` to `to` (inclusive, `YYYY-MM-DD`), oldest first; days with no use are left out. */
+  usage(from: string, to: string): Promise<UsageDay[]>
+  /** When something from each Source last arrived here (not the platform's own event time). */
+  lastSignalBySource(): Promise<Record<string, number>>
+  /** Something from this Source arrived now: a Signal, or a redelivery of one. */
+  sourceHeard(sourceId: string, at: number): Promise<void>
+  /** Where the last reading of the coordinator's use ended. */
+  usageReadAt(): Promise<number | undefined>
+  setUsageReadAt(at: number): Promise<void>
 
   /** Writes an outside action for the relay; the same kind and key twice is one row. */
   enqueue(effect: Omit<DeskEffectRow, 'deskId' | 'createdAt'>): Promise<void>
@@ -133,8 +169,36 @@ export abstract class DeskStore extends Service {
    */
   abstract atomic<T>(deskId: string, work: (tx: DeskTx) => Promise<T>, options?: AtomicOptions): Promise<T>
 
+  /** How many writing commands this Desk has had, on every server: 0 before the first. */
+  abstract revision(deskId: string): Promise<number>
+
+  private readonly watchers = new Set<(change: DeskChange) => void>()
+
+  /** Hears every write committed through this store in this process; answers how to stop. */
+  watch(listener: (change: DeskChange) => void): () => void {
+    this.watchers.add(listener)
+    return () => { this.watchers.delete(listener) }
+  }
+
+  /** A Provider calls this after a writing command commits. A watcher that throws does not stop the others. */
+  protected changed(change: DeskChange): void {
+    for (const watcher of [...this.watchers]) {
+      try {
+        watcher(change)
+      } catch {
+        // A screen's listener must never fail the command that already committed.
+      }
+    }
+  }
+
   /** Every Desk, for the control loop's pass. */
   abstract desks(): Promise<DeskRecord[]>
+  /**
+   * The server's one key pair for signing pushes (VAPID): `fresh` is kept if
+   * there is none yet, and whichever is kept is answered, so every server
+   * process signs with the same pair.
+   */
+  abstract pushKeys(fresh: PushKeys): Promise<PushKeys>
   /** Every Desk's Sources, in one read. */
   abstract allSources(): Promise<SourceRecord[]>
 
@@ -151,6 +215,12 @@ export abstract class DeskStore extends Service {
    * Answers how many were sent.
    */
   abstract relayEffects(send: (effect: DeskEffectRow) => Promise<void>, limit?: number): Promise<number>
+}
+
+/** A VAPID key pair, base64url as the push services take them. */
+export interface PushKeys {
+  publicKey: string
+  privateKey: string
 }
 
 export const name = '@virga/desk-store'

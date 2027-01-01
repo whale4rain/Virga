@@ -1,5 +1,5 @@
 import { Service, type Context } from '@tnega/core'
-import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@virga/desk'
+import type { ReplyPath, SignalInput, SourceRecord, TopicRef, TopicStatus } from '@virga/desk'
 import { WebSocket } from 'undici'
 
 declare module '@tnega/core' {
@@ -200,6 +200,20 @@ export interface SourceKind {
    * ends; throw when it cannot connect at all.
    */
   listen?(source: SourceRecord, sink: SignalSink, signal: AbortSignal): Promise<void>
+  /**
+   * Gets the code a Work asked on this Source works on into `dir`, a folder
+   * in the Desk's workspace (GitHub: a shallow clone of the repository on
+   * the branch `branch`). Answers what is there, for the Work's brief ("the GitHub repository …"), or
+   * `undefined` when the Source has no code. Throws when it cannot; the Work
+   * then starts without it.
+   */
+  checkout?(source: SourceRecord, input: { dir: string; branch: string }): Promise<string | undefined>
+  /**
+   * Reads a Topic's state from the platform now (GitHub: a pull request's
+   * title and its checks), for a Work's page; `undefined` when it has none.
+   * Throws when it cannot; the page then shows what the Desk kept.
+   */
+  topicStatus?(source: SourceRecord, externalKey: string): Promise<TopicStatus | undefined>
   /** Writes one message to a Topic's reply path. Throws on a passing failure; it is retried. */
   send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult>
 }
@@ -244,3 +258,4 @@ export const sources = {
 }
 
 export const name = '@virga/sources'
+export * from './hosts.js'

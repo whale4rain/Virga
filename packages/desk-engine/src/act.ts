@@ -20,23 +20,41 @@ export function personWork(work: Work): boolean {
 /**
  * Whether a Work's latest Assignment holds a slot: launching or running, also
  * while it waits for an answer, since an answer goes straight to its thread.
+ * Not one that finished its part and only follows its own open pull request
+ * (it said ready): reviews come back to it and run at once, but meanwhile
+ * nothing runs, and holding the slot would keep new asks waiting for days.
  */
-function holdsSlot(work: Work, latest: Assignment | undefined): boolean {
+function holdsSlot(work: Work, latest: Assignment | undefined, onOwnPull: boolean): boolean {
   if (!latest || work.ended) return false
+  if (latest.status === 'running' && onOwnPull) {
+    const report = work.latestReport
+    const pending = work.inputs.some(input => input.deliveredAt === undefined || (report !== undefined && input.at > report.at))
+    // Only `ready`: `progress` comes in the middle of a turn, which still runs.
+    if (report && report.kind === 'ready' && !pending) return false
+  }
   return latest.status === 'pending' || latest.status === 'running'
 }
 
-/** Open Works with their latest Assignment. */
-async function openWorks(tx: DeskTx): Promise<Array<{ work: Work; latest: Assignment | undefined }>> {
+/** Open Works with their latest Assignment, and whether each follows an open pull request of its own. */
+async function openWorks(tx: DeskTx): Promise<Array<{ work: Work; latest: Assignment | undefined; onOwnPull: boolean }>> {
   const out = []
-  for (const work of await tx.works({ open: true })) out.push({ work, latest: (await tx.assignmentsOf(work.id)).at(-1) })
+  for (const work of await tx.works({ open: true })) {
+    const latest = (await tx.assignmentsOf(work.id)).at(-1)
+    const onOwnPull = latest?.status === 'running' && (await tx.followsOf(work.id)).some(follow => follow.own && !follow.closed)
+    out.push({ work, latest, onOwnPull })
+  }
   return out
+}
+
+/** Assignments waiting to launch. */
+export async function waitingAssignments(tx: DeskTx): Promise<Assignment[]> {
+  return (await openWorks(tx)).flatMap(entry => entry.latest?.status === 'waiting' ? [entry.latest] : [])
 }
 
 /** Whether a new Assignment for this Work may launch now, or waits for a slot. */
 export async function slotFree(tx: DeskTx, limits: DeskLimits, work: Work): Promise<boolean> {
   const others = (await openWorks(tx)).filter(entry => entry.work.id !== work.id)
-  const held = others.filter(entry => holdsSlot(entry.work, entry.latest)).length
+  const held = others.filter(entry => holdsSlot(entry.work, entry.latest, entry.onOwnPull)).length
   // Works already waiting go first: people's for anyone, everyone's for a rule's.
   const ahead = others.filter(entry => entry.latest?.status === 'waiting' && (personWork(entry.work) || !personWork(work))).length
   return held + ahead < limits.slots + (personWork(work) ? 1 : 0)
@@ -48,7 +66,7 @@ export async function slotFree(tx: DeskTx, limits: DeskLimits, work: Work): Prom
  */
 export async function launchable(tx: DeskTx, limits: DeskLimits): Promise<Array<{ work: Work; assignment: Assignment }>> {
   const all = await openWorks(tx)
-  let held = all.filter(entry => holdsSlot(entry.work, entry.latest)).length
+  let held = all.filter(entry => holdsSlot(entry.work, entry.latest, entry.onOwnPull)).length
   const waiting = all
     .flatMap(entry => entry.latest?.status === 'waiting' ? [{ work: entry.work, assignment: entry.latest }] : [])
     .sort((a, b) => Number(personWork(b.work)) - Number(personWork(a.work)) || a.assignment.createdAt - b.assignment.createdAt)
@@ -63,7 +81,7 @@ export async function launchable(tx: DeskTx, limits: DeskLimits): Promise<Array<
 
 /** Works rules started by themselves in the last day: the daily limit counts these. */
 export async function startedByRules(tx: DeskTx, now: number): Promise<number> {
-  return (await tx.works()).filter(work => !personWork(work) && work.createdAt > now - DAY_MS).length
+  return (await tx.works({ since: now - DAY_MS })).filter(work => !personWork(work) && work.createdAt > now - DAY_MS).length
 }
 
 /** Reviewed forecasts per rule since `since`. */

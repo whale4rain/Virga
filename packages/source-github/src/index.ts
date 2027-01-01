@@ -1,7 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
-import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@virga/desk'
-import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
+import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicChecks, TopicRef, TopicState, TopicStatus } from '@virga/desk'
+import { topicSummary } from '@virga/desk'
+import { CHECKOUT_DEPTH, checkoutRepository } from './checkout.js'
+import type { OutgoingMessage, SendResult, SignalSink, SourceKind, WebhookRequest, WebhookResult } from '@virga/sources'
+import { GithubPoller, type PollMemory } from './poll.js'
+
+export { GITHUB_CATCH_UP_MS, GITHUB_POLL_MS, GithubPoller, RateLimited, rateLimitWait, type PollCursors, type PollMemory } from './poll.js'
 
 /**
  * The GitHub Source kind. One Source instance watches one repository:
@@ -13,7 +18,7 @@ import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookRe
  * Signals; a pull request merged or closed and an issue closed or reopened
  * change their Topic's state (which ends the Works that own it); a failed
  * check run is a Signal from the CI app on each pull request it ran for.
- * Polling the notifications API for servers with no public URL comes later.
+ * A Source with `connection: 'poll'` asks the REST API instead (see `poll.ts`).
  */
 
 export type GithubSourceConfig = {
@@ -21,6 +26,11 @@ export type GithubSourceConfig = {
   repo: string
   /** The account tnega writes as; its own comments are dropped, and `@account` addresses it. */
   account: string
+  /**
+   * `poll`: ask GitHub's API every 30 s instead of waiting for webhooks, for
+   * a server GitHub cannot reach. Needs the Desk's GitHub token.
+   */
+  connection?: 'poll'
 }
 
 export interface SourceGithubOptions {
@@ -33,7 +43,23 @@ export interface SourceGithubOptions {
    * (a test's mock server).
    */
   apiBase?: string
+  /**
+   * Where a Work's repository is cloned from. By default it follows
+   * `apiBase`: `https://github.com` for GitHub, the host of a GitHub
+   * Enterprise API (`https://ghe.example/api/v3` -> `https://ghe.example`).
+   */
+  cloneBase?: string
   fetch?: typeof fetch
+  /** How often a polling Source asks; tests make it short. */
+  pollMs?: number
+  now?(): number
+}
+
+/** The web address repositories are cloned from, for an API address. */
+export function githubCloneBase(apiBase: string): string {
+  const url = new URL(apiBase)
+  if (url.hostname === 'api.github.com') return 'https://github.com'
+  return `${url.protocol}//${url.host}`
 }
 
 export const GITHUB_API = 'https://api.github.com'
@@ -78,8 +104,10 @@ export function githubConfig(value: unknown): GithubSourceConfig {
   if (!repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new TypeError('repo must be owner/name')
   const account = str(input, 'account')?.trim().replace(/^@/, '')
   if (!account || !/^[A-Za-z0-9-]+(\[bot\])?$/.test(account)) throw new TypeError('account must be the GitHub login tnega writes as')
+  const connection = str(input, 'connection')
+  if (connection !== undefined && connection !== 'poll' && connection !== 'webhook') throw new TypeError('connection must be poll or webhook')
   // Anything else in the input (an `apiBase`, say) is dropped: the server decides where tokens go.
-  return { repo, account }
+  return { repo, account, ...(connection === 'poll' ? { connection } : {}) }
 }
 
 /** Checks `X-Hub-Signature-256` against the Source's own secret. */
@@ -101,8 +129,9 @@ function topicFor(source: SourceRecord, issue: Obj | undefined, config: GithubSo
   const pull = issue?.pull_request !== undefined || str(issue, 'html_url')?.includes('/pull/') === true
   const title = str(issue, 'title')
   const url = str(issue, 'html_url')
+  const summary = topicSummary(str(issue, 'body'))
   const replyPath: ReplyPath = { sourceId: source.id, address: { repo: config.repo, number } }
-  return { externalKey: `${pull ? 'pr' : 'issue'}/${number}`, ...(title ? { title } : {}), ...(url ? { url } : {}), replyPath }
+  return { externalKey: `${pull ? 'pr' : 'issue'}/${number}`, ...(title ? { title } : {}), ...(url ? { url } : {}), ...(summary ? { summary } : {}), replyPath }
 }
 
 function actorOf(user: Obj | undefined): SignalInput['actor'] | undefined {
@@ -135,6 +164,29 @@ function prTopic(source: SourceRecord, config: GithubSourceConfig, number: numbe
   }
 }
 
+/** A check that ran again counts by its newest run: each check's newest, by name. */
+function latestRuns(runs: ReadonlyArray<Obj | undefined>): Map<string, Obj> {
+  const latest = new Map<string, Obj>()
+  for (const run of runs) {
+    const name = str(run, 'name')
+    if (!run || !name) continue
+    const known = latest.get(name)
+    if (!known || (num(run, 'id') ?? 0) > (num(known, 'id') ?? 0)) latest.set(name, run)
+  }
+  return latest
+}
+
+/** A commit's check runs as one state: any failed is failing (named), any not done is pending; none, no checks. */
+export function checksOf(runs: ReadonlyArray<Obj | undefined>): TopicChecks | undefined {
+  if (runs.length === 0) return undefined
+  const latest = latestRuns(runs)
+  // A cancelled check never passed: on the page it is not green (it does not start a Work, though).
+  const failing = [...latest].filter(([, run]) => FAILED_CHECKS.has(str(run, 'conclusion') ?? '') || str(run, 'conclusion') === 'cancelled').map(([name]) => name).sort()
+  if (failing.length > 0) return { state: 'failing', failing }
+  if ([...latest.values()].some(run => str(run, 'status') !== 'completed')) return { state: 'pending' }
+  return latest.size > 0 ? { state: 'passing' } : undefined
+}
+
 /** A failed check run: one Signal from the CI app, on every pull request of this repository it ran for. */
 function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body: Obj | undefined): SignalInput[] {
   const run = obj(body?.check_run)
@@ -153,13 +205,18 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
   // lists none for those either), and a `check_run` payload does not say which repository its commit
   // is from. So it becomes no branch Topic here: the `check_suite` event, which names it, does that.
   if (topics.length === 0) return []
+  return [checkRunSignal(run, conclusion, id, topics)]
+}
+
+/** One failed check run as the Signal its webhook makes, on these Topics. */
+function checkRunSignal(run: Obj, conclusion: string, id: number, topics: TopicRef[]): SignalInput {
   const app = obj(run.app)
   const appName = str(app, 'name') ?? 'CI'
   const sha = str(run, 'head_sha')?.slice(0, 7)
   const url = str(run, 'html_url') ?? str(run, 'details_url')
   const text = [`Check "${str(run, 'name') ?? 'check'}" ended ${conclusion.replace(/_/g, ' ')}${sha ? ` on ${sha}` : ''}.`, str(obj(run.output), 'title'), clip(str(obj(run.output), 'summary'), CHECK_SUMMARY_CHARS)]
     .filter(Boolean).join('\n')
-  return [{
+  return {
     externalId: `check-run:${id}:${conclusion}`,
     at: time(str(run, 'completed_at')),
     actor: { id: str(app, 'slug') ?? 'ci', name: appName, bot: true },
@@ -167,7 +224,7 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
     body: { text, ...(url ? { url } : {}) },
     topics,
     meta: { event: 'check_run', action: 'completed', conclusion },
-  }]
+  }
 }
 
 /**
@@ -311,6 +368,12 @@ export function githubTopicRef(source: SourceRecord, ref: string): TopicRef | un
 function githubKind(options: SourceGithubOptions): SourceKind {
   const fetcher = options.fetch ?? fetch
   const apiBase = githubApiBase(options.apiBase)
+  const memories = new Map<string, PollMemory>()
+  const pollMemory = (sourceId: string): PollMemory => {
+    let memory = memories.get(sourceId)
+    if (!memory) memories.set(sourceId, memory = { closed: new Set() })
+    return memory
+  }
   return {
     kind: GITHUB_KIND,
     title: 'GitHub',
@@ -318,6 +381,24 @@ function githubKind(options: SourceGithubOptions): SourceKind {
     validate: githubConfig,
     name: config => githubConfig(config).repo,
     topicRef: githubTopicRef,
+    async checkout(source: SourceRecord, input: { dir: string; branch: string }): Promise<string> {
+      const { repo } = githubConfig(source.config)
+      const token = await options.token(source)
+      await checkoutRepository({ repo, dir: input.dir, branch: input.branch, ...(token ? { token } : {}), cloneBase: options.cloneBase ?? githubCloneBase(apiBase) })
+      return `the GitHub repository ${repo}, cloned with its last ${CHECKOUT_DEPTH} commits, on a new branch ${input.branch}. Work there; push that branch and open the pull request with gh.`
+    },
+    listens: config => githubConfig(config).connection === 'poll',
+    async listen(source: SourceRecord, sink: SignalSink, signal: AbortSignal): Promise<void> {
+      const config = githubConfig(source.config)
+      const poller = new GithubPoller(source, {
+        repo: config.repo, apiBase, fetch: fetcher, token: () => options.token(source),
+        signals: (event, payload) => signalsFromEvent(source, event, payload),
+        now: options.now ?? Date.now,
+        ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}),
+        memory: pollMemory(source.id),
+      })
+      await poller.run(sink, signal)
+    },
     async webhook(source: SourceRecord, request: WebhookRequest): Promise<WebhookResult> {
       if (!source.hookSecret || !validSignature(source.hookSecret, request.body, request.headers['x-hub-signature-256'])) {
         return { kind: 'reject', status: 401, reason: 'bad signature' }
@@ -330,6 +411,34 @@ function githubKind(options: SourceGithubOptions): SourceKind {
         return { kind: 'reject', status: 400, reason: 'body is not JSON' }
       }
       return { kind: 'signals', signals: signalsFromEvent(source, event, payload) }
+    },
+    async topicStatus(source: SourceRecord, externalKey: string): Promise<TopicStatus | undefined> {
+      const match = /^pr\/(\d+)$/u.exec(externalKey)
+      if (!match) return undefined
+      const { repo } = githubConfig(source.config)
+      const token = await options.token(source)
+      const get = async (path: string): Promise<Obj | undefined> => {
+        const response = await fetcher(`${apiBase}/repos/${repo}/${path}`, {
+          headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+          redirect: 'error',
+        })
+        if (!response.ok) throw new Error(`GitHub answered ${response.status} to ${path}`)
+        return obj(await response.json())
+      }
+      const pull = await get(`pulls/${match[1]}`)
+      const title = str(pull, 'title')
+      const sha = str(obj(pull?.head), 'sha')
+      const runs = sha ? await get(`commits/${sha}/check-runs?per_page=100`) : undefined
+      const list = Array.isArray(runs?.check_runs) ? runs.check_runs.map(obj) : []
+      const checks = checksOf(list)
+      // A failed run the webhook did not bring (none set up, or it was lost) reaches the Work all the same.
+      const topic = prTopic(source, githubConfig(source.config), Number(match[1]))
+      const signals = [...latestRuns(list).values()].flatMap(run => {
+        const conclusion = str(run, 'conclusion')
+        const id = num(run, 'id')
+        return id !== undefined && conclusion && FAILED_CHECKS.has(conclusion) ? [checkRunSignal(run, conclusion, id, [topic])] : []
+      })
+      return { ...(title ? { title } : {}), ...(checks ? { checks } : {}), ...(signals.length ? { signals } : {}) }
     },
     async send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult> {
       const config = githubConfig(source.config)
@@ -369,5 +478,7 @@ export const sourceGithub = {
     ctx.fiber.effect(() => ctx.get('sources').register(githubKind(options)), 'desk-source-github')
   },
 }
+
+export { checkoutRepository, CHECKOUT_DEPTH, type CheckoutInput } from './checkout.js'
 
 export const name = '@virga/source-github'

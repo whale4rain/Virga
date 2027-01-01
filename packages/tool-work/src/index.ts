@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import type { DeskService, ReportKind } from '@virga/desk'
+import { internalsIn, isWorkBrief, workFolder, workOfBrief, type DeskService, type ReportKind } from '@virga/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -51,10 +51,70 @@ function flag(input: Record<string, unknown>, name: string): boolean {
  */
 const deskOnly = (): ToolApproval => ({ need: 'none' })
 
+/** What a Desk's threads are told besides the host's thread prompt; it only speaks of Desk Works. */
+export const DESK_WORK_INSTRUCTIONS = `In a Desk, a thread whose brief starts with "[Desk work ...]" runs one Work for whoever asked: someone outside this project, or the Desk's owner in the Desk's conversation (the brief says which). The person who asked sees only what you post with work_ack and work_report. The Desk's owner hears from you only through work_report too: a report with kind "blocked" or "failed", or a question without a reply, tells them it needs them. Other messages in this thread reach no one in time. Follow the brief's "How to run this Work". Do the work yourself in this thread, and ask the person who asked through work_report with kind "waiting". For a Desk Work this replaces the general thread steps where they differ: skip the opening read_project unless the brief points to earlier work, your result goes out with work_report, and toward the person who asked you speak as Virga, in the first person.`
+
+/** Project tools a Desk Work's thread never sees: it reports through work_report, never to the owner's conversation, and spawns no threads. */
+export const WORK_HIDDEN_TOOLS: readonly string[] = [
+  'spawn_thread', 'list_threads', 'send_thread_message', 'send_project_message', 'react_to_message', 'ask_user', 'close_decision', 'decide_thread_approval',
+]
+
 /** The extension; the Desk is looked up when a project mounts. */
+/**
+ * How this server runs a Work, which the person who asked never hears about: a reply naming it
+ * is refused so the thread says it in plain words (the Desk also holds one that slips through).
+ */
+export const SERVER_INTERNALS = /no sandbox backend|\bsandbox(?:ed)? (?:refused|blocked|denied|is unavailable|is not available|won't let)|\bbwrap: |\bapproval (?:card|prompt)s?\b|\bpermission prompts?\b|\b(?:this|my) (?:session|sandbox)\b|(?:^|[\s`'"(])~?\/?\.tnega\/|(?:^|[\s`'"(])\/srv\//iu
+
+/** The answers a waiting report offers, as given (the Desk keeps them only as a closed set of 2 to 4). */
+function optionList(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || !value.every((entry): entry is string => typeof entry === 'string')) throw new ToolInputError('options must be a list of short answers')
+  if (value.some(entry => /^\s*(other|something else|none of these)\b/iu.test(entry))) throw new ToolInputError('options never include a catch-all such as "Other": the person can always write their own answer')
+  return value
+}
+
+/** A reply's prose, without its links, code spans, `owner/repo` names and relative paths. */
+export function withoutNames(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/gu, ' ')
+    .replace(/`[^`\n]*`/gu, ' ')
+    .replace(/\bhttps?:\/\/\S+/giu, ' ')
+    // `owner/repo` and relative paths in the code; an absolute or home path is still checked.
+    .replace(/(?:^|(?<=[\s(]))[A-Za-z\d][\w.-]*\/[\w./-]+/gu, ' ')
+}
+
+function refuseInternals(text: string): void {
+  const named = internalsNamed(text)
+  if (named) throw new ToolInputError(refusal(named))
+}
+
+/** What in a reply's prose names how this server runs a Work, if anything. */
+function internalsNamed(text: string): string | undefined {
+  // Links, code and repository names are the work's own words: only the prose is checked.
+  const prose = withoutNames(text)
+  return SERVER_INTERNALS.exec(prose)?.[0] ?? internalsIn(prose)
+}
+
+function refusal(named: string): string {
+  return `The reply names how this server runs you ("${named}"). The person who asked never hears that: say in plain words what is done and what is missing, for example "I'm blocked on access I don't have, and I've asked the owner." Put the details in text, for the owner.`
+}
+
 export function workTools(deskOf: () => DeskService) {
   return {
     name: 'desk-work-tools',
+    instructions: (record: { kind?: string }) => record.kind === 'desk' ? { thread: DESK_WORK_INSTRUCTIONS } : undefined,
+    // A Work's result reaches the person on the Desk screen; its thread's
+    // reports never start a coordinator turn
+    // and never join its context: desk_read shows the Works when the person asks.
+    quietReports: (record: { kind?: string }, thread: { goal: string }): 'unread' | false => record.kind === 'desk' && isWorkBrief(thread.goal) ? 'unread' : false,
+    // A Work's tools start, and write, in its checkout (none there: the Desk's folder).
+    threadFolder: (record: { kind?: string }, thread: { goal: string }): string | undefined => {
+      const workId = record.kind === 'desk' ? workOfBrief(thread.goal) : undefined
+      return workId ? workFolder(workId) : undefined
+    },
+    // A Work talks only through the Desk's tools: the project's coordination tools would only grow each request.
+    hiddenTools: (record: { kind?: string }, thread: { goal: string }) => record.kind === 'desk' && isWorkBrief(thread.goal) ? WORK_HIDDEN_TOOLS : undefined,
     apply(ctx: Context, project: DeskProjectTarget): void {
       if (project.record.kind !== 'desk') return
       const deskId = project.record.id
@@ -65,11 +125,12 @@ export function workTools(deskOf: () => DeskService) {
         schema: {
           name: 'work_ack',
           description: 'Post a short acknowledgement where your Work\'s request came from (for example a GitHub comment), such as what you will do. Only for a thread that runs a Desk Work.',
-          parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1 } }, required: ['text'], additionalProperties: false },
+          parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1, description: 'One plain sentence in the first person on what you will do; no @-mentions or greetings.' } }, required: ['text'], additionalProperties: false },
         },
         async execute(input, options) {
           const text = optionalText(record(input), 'text')
           if (!text) throw new ToolInputError('text must not be empty')
+          refuseInternals(text)
           const message = await desk.ack(deskId, caller(options.agentId), text)
           return `Queued the acknowledgement (${message.id}); it is posted in order.`
         },
@@ -83,9 +144,10 @@ export function workTools(deskOf: () => DeskService) {
             type: 'object',
             properties: {
               kind: { type: 'string', enum: [...REPORT_KINDS] },
-              text: { type: 'string', minLength: 1, description: 'For the Desk: what happened, in a sentence or two.' },
+              text: { type: 'string', minLength: 1, description: 'For the Desk\'s owner: what happened and anything they can decide, in one or two plain sentences, true to what you did (say what you posted). No tool, sandbox or config internals.' },
               question: { type: 'string', description: 'waiting: the question that needs an answer.' },
-              reply: { type: 'string', description: 'A message for the person who asked, posted where they asked.' },
+              options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 80 }, description: 'waiting, only when the answers really are a short closed set: 2 to 4 answers, each as the person would say it ("Add it to the secrets", "Ask Dana for it"). Never a catch-all such as "Other": they can always write their own answer.' },
+              reply: { type: 'string', description: 'A message for the person who asked, posted where they asked. It never names this server, its sandbox, approvals, tools or session.' },
               pr: { type: 'string', description: 'The pull request this Work opened (its link). The Desk follows it: reviews, comments and failed checks reach you, and the Work ends when it is merged or closed.' },
             },
             required: ['kind', 'text'],
@@ -98,10 +160,17 @@ export function workTools(deskOf: () => DeskService) {
           const text = optionalText(value, 'text')
           if (!text) throw new ToolInputError('text must not be empty')
           const question = optionalText(value, 'question')
+          const answers = optionList(value.options)
           const reply = optionalText(value, 'reply')
           const pr = optionalText(value, 'pr')
+          const refused = reply ? internalsNamed(reply) : undefined
+          if (refused) {
+            // Where it stands still reaches the owner, so a thread that gives up here is not silent.
+            await desk.report(deskId, caller(options.agentId), { kind: 'progress', text, ...(pr ? { pr } : {}) })
+            throw new ToolInputError(`${refusal(refused)} Your text is kept as progress; call work_report again with kind ${value.kind} and the plain reply.`)
+          }
           const view = await desk.report(deskId, caller(options.agentId), {
-            kind: value.kind, text, ...(question ? { question } : {}), ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
+            kind: value.kind, text, ...(question ? { question } : {}), ...(question && answers ? { options: answers } : {}), ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
           })
           return `Reported. The Work is ${view.stage}${reply ? '; the reply is queued and posted in order' : ''}${pr ? '; the Desk follows the pull request' : ''}.`
         },

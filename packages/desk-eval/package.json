@@ -1,0 +1,24 @@
+{
+  "name": "@virga/desk-eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Measures the Desk's agent (judging, routing, replies) on a real model",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/agent": "workspace:*",
+    "@tnega/approval-host": "workspace:*",
+    "@tnega/core": "workspace:*",
+    "@tnega/effects-pg": "workspace:*",
+    "@tnega/home": "workspace:*",
+    "@tnega/llm": "workspace:*",
+    "@tnega/project-host": "workspace:*",
+    "@tnega/web-kit": "workspace:*",
+    "@virga/desk": "workspace:*",
+    "@virga/server": "workspace:*",
+    "undici": "7.29.1"
+  }
+}

@@ -1,6 +1,7 @@
 import { ApiError, errorFrom } from '@tnega/client/api'
 import { TNEGA_PROTOCOL } from '@tnega/client/types'
-import type { DeskMember, DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+import { DESK_AREAS, type DeskArea, type DeskChange } from './desk.js'
+import type { DeskCheck, DeskKey, DeskMember, DeskDecision, DeskDisposition, DeskForecast, DeskContact, DeskContactSuggestion, DeskMemoryNote, DeskPolicy, DeskPolicyReplay, DeskRelay, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 
 export { ApiError }
 
@@ -67,6 +68,13 @@ export function createDeskClient(options: DeskClientOptions = {}) {
     /** What a draft Policy would have changed on recorded messages (default: the last week); nothing is saved. */
     deskReplayPolicy: (policy: DeskPolicy['body'], since?: number) =>
       call<{ replay: DeskPolicyReplay }>(desk('/policy/replay'), { method: 'POST', body: { policy, ...(since !== undefined ? { since } : {}) } }),
+    /** What keeps the Desk from working: the model, a Source's key or reach, replies that failed. */
+    deskHealth: (signal?: AbortSignal) => call<{ ok: boolean; checks: DeskCheck[] }>(desk('/health'), { signal }),
+    /** The keys this server's Sources use, and whether each is saved in the Desk's folder (the owner). */
+    deskKeys: (signal?: AbortSignal) => call<{ keys: DeskKey[] }>(desk('/keys'), { signal }),
+    /** Keep a key the owner typed (`GITHUB_TOKEN`, `SLACK_BOT_TOKEN`, …); it is never shown back. */
+    deskSaveKey: (name: string, value: string) => call<{ ok: true }>(desk(`/keys/${id(name)}`), { method: 'PUT', body: { value } }),
+    deskForgetKey: (name: string) => call<{ ok: boolean }>(desk(`/keys/${id(name)}`), { method: 'DELETE' }),
     /** Messages for you from people who may not ask tnega. */
     deskRelays: (signal?: AbortSignal) => call<{ relays: DeskRelay[] }>(desk('/relays'), { signal }),
     /** Do it and reply (tnega takes it as your request), just reply with `text`, or ignore it. */
@@ -82,6 +90,35 @@ export function createDeskClient(options: DeskClientOptions = {}) {
     deskRemember: (subject: string, text: string) => call<{ note: DeskMemoryNote }>(desk('/memory'), { method: 'POST', body: { subject, text } }),
     deskForget: (noteId: string) => call<{ ok: true }>(desk(`/memory/${id(noteId)}`), { method: 'DELETE' }),
     deskDeleteContact: (contactId: string) => call<{ ok: true }>(desk(`/contacts/${id(contactId)}`), { method: 'DELETE' }),
+    /**
+     * Calls `onChange` whenever the Desk changes, until `signal` aborts: the
+     * first call is the revision now, then one per write. `areas` says what
+     * to fetch again; absent, fetch everything shown. A dropped stream is
+     * opened again after `retryMs` (default 2 s), with one `onChange` on
+     * reconnect, since writes may have been missed.
+     */
+    deskChanges: async (onChange: (change: DeskChange) => void, signal: AbortSignal, retryMs = 2_000): Promise<void> => {
+      while (!signal.aborted) {
+        try {
+          const headers: Record<string, string> = { 'x-tnega-client': '1', 'x-tnega-protocol': String(TNEGA_PROTOCOL), accept: 'text/event-stream' }
+          const shared = options.deskId?.()
+          if (shared) headers['x-virga-desk'] = shared
+          const response = await (options.fetch ?? globalThis.fetch)(`${base}${desk('/stream')}`, { headers, signal })
+          if (!response.ok) throw await errorFrom(response)
+          if (response.body) await readDeskFrames(response.body, onChange)
+        } catch (error) {
+          if (signal.aborted) return
+          // Signed out or no Desk: trying again will not help.
+          if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)) throw error
+        }
+        if (signal.aborted) return
+        await new Promise<void>(done => {
+          const stop = () => { clearTimeout(timer); done() }
+          const timer = setTimeout(() => { signal.removeEventListener('abort', stop); done() }, retryMs)
+          signal.addEventListener('abort', stop, { once: true })
+        })
+      }
+    },
     /** Say something in the Desk's own conversation (its Project's main timeline). */
     sendToDesk: (workspace: string, deskId: string, text: string) =>
       call<{ messageId: string; createdAt: number }>(`/api/projects/${id(deskId)}/messages?${new URLSearchParams({ workspace }).toString()}`, { method: 'POST', body: { text } }),
@@ -89,3 +126,53 @@ export function createDeskClient(options: DeskClientOptions = {}) {
 }
 
 export type DeskClient = ReturnType<typeof createDeskClient>
+
+/** Reads `event: desk` frames from `GET /api/desk/stream` until it ends. */
+export async function readDeskFrames(body: ReadableStream<Uint8Array>, onChange: (change: DeskChange) => void): Promise<void> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const take = (frame: string) => {
+    let event = ''
+    let data = ''
+    for (const line of frame.split(/\r?\n/u)) {
+      if (line.startsWith('event:')) event = line.slice(6).trim()
+      else if (line.startsWith('data:')) data += line.slice(5).trimStart()
+    }
+    if (event !== 'desk' || !data) return
+    const change = deskChange(data)
+    if (change) onChange(change)
+  }
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const frames = buffer.split(/\r?\n\r?\n/u)
+      buffer = frames.pop() ?? ''
+      for (const frame of frames) take(frame)
+    }
+  } finally {
+    // A listener that throws closes this connection before the next one opens.
+    await reader.cancel().catch(() => undefined)
+  }
+}
+
+function isDeskArea(value: unknown): value is DeskArea {
+  return DESK_AREAS.some(area => area === value)
+}
+
+function deskChange(data: string): DeskChange | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(data)
+  } catch {
+    return undefined
+  }
+  if (typeof parsed !== 'object' || parsed === null) return undefined
+  const revision: unknown = Reflect.get(parsed, 'revision')
+  const areas: unknown = Reflect.get(parsed, 'areas')
+  if (typeof revision !== 'number') return undefined
+  const known = Array.isArray(areas) ? areas.filter(isDeskArea) : undefined
+  return { revision, ...(known ? { areas: known } : {}) }
+}

@@ -49,6 +49,77 @@ export interface DeskRecord {
    * its Works, relays and forecasts; Sources, rules and members stay the owner's.
    */
   members?: DeskMember[]
+  /** The model refuses this Desk's turns (out of credit, key refused): Work waits until it answers again. */
+  modelOutage?: ModelOutage
+  /** When the last outage ended: a coordinator turn the model refused before then belongs to it. */
+  modelBackAt?: number
+  /** The month and cap the owner was last told were used up (`2026-12:5000000`): told once each. */
+  capNotice?: string
+  /** The monthly cap as each Policy save left it, by month (`0` for none): a past month reads its own. */
+  monthCaps?: Record<string, number>
+}
+
+/** Why the model refuses: `credit` (the account has no balance), `key` (the key is refused). */
+export type ModelProblem = 'credit' | 'key'
+
+export interface ModelOutage {
+  problem: ModelProblem
+  /** The provider's own words. */
+  detail: string
+  since: number
+}
+
+/**
+ * Whether a turn's error is the model provider refusing the account, rather than a passing
+ * failure: then retrying only spends attempts, and Work should wait instead.
+ */
+export function modelProblem(error: string | undefined): ModelProblem | undefined {
+  if (!error) return undefined
+  if (/\b402\b|insufficient[ _-]?(balance|credit|funds|quota)|out of credit|credit balance|billing|payment required|exceeded your current quota/iu.test(error)) return 'credit'
+  if (/\b401\b|invalid[ _-]?api[ _-]?key|incorrect api key|authentication (failed|error)|unauthori[sz]ed/iu.test(error)) return 'key'
+  return undefined
+}
+
+/**
+ * Whether a Work's reply describes this server rather than the work: its sandbox, its own
+ * settings, its state folder, or the Desk's folder on it. Only things this server produces:
+ * an error code or a path in the work itself (ENOENT, /tmp/cache) is the work's business.
+ */
+export function internalsIn(text: string, workspace?: string): string | undefined {
+  const found = /no sandbox backend|SANDBOX_UNAVAILABLE|\bbwrap\b|bubblewrap|\b(?:TNEGA|VIRGA)_[A-Z_]{3,}|\.tnega\/\S*/u.exec(text)
+  if (found) return found[0].trim()
+  // The Desk's folder as a path of its own, not part of a link or a longer name.
+  const folder = workspace?.replace(/[\\/]+$/u, '')
+  if (!folder || folder.split(/[\\/]/u).filter(Boolean).length < 2) return undefined
+  const escaped = folder.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+  return new RegExp(`(?:^|[\\s\`'"(])${escaped}(?=$|[\\s\`'")/\\\\:,.;])`, 'u').test(text) ? folder : undefined
+}
+
+const TOKEN_SHAPES: ReadonlyArray<{ pattern: RegExp; what: string }> = [
+  { pattern: /\bgh[pousr]_[A-Za-z0-9]{30,}/u, what: 'a GitHub token' },
+  { pattern: /\bgithub_pat_[A-Za-z0-9_]{40,}/u, what: 'a GitHub token' },
+  // A key has digits; kebab-case words ("sk-learn-compatible-…") do not.
+  { pattern: /\bsk-(?:proj-|ant-)?(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}/u, what: 'an API key' },
+  { pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
+  { pattern: /\bxapp-[A-Za-z0-9-]{10,}/u, what: 'a Slack token' },
+  { pattern: /\bAKIA[0-9A-Z]{16}\b/u, what: 'an AWS key' },
+  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/u, what: 'a private key' },
+]
+
+/**
+ * Whether a message for outside readers carries a secret: one of the Desk's own saved values
+ * (a key, a webhook secret), or something shaped like a token. Answers what it is, never the
+ * value, so the answer can go in a notice or a log.
+ */
+export function secretIn(text: string, known: readonly string[] = []): string | undefined {
+  for (const value of known) if (value.length >= 8 && text.includes(value)) return 'one of this Desk\'s saved keys'
+  return TOKEN_SHAPES.find(shape => shape.pattern.test(text))?.what
+}
+
+/** One sentence for the owner, and what to do. */
+export const MODEL_PROBLEM_TEXT: Record<ModelProblem, { title: string; fix: string }> = {
+  credit: { title: 'Virga\'s model account is out of credit', fix: 'Add credit with the model provider, then ask Virga again.' },
+  key: { title: 'The model provider refuses Virga\'s key', fix: 'Whoever runs this server needs to check its model key, then ask Virga again.' },
 }
 
 /** Someone the owner shares the Desk with: an account on the same server. */
@@ -213,7 +284,21 @@ export interface TopicRef {
   externalKey: string
   title?: string
   url?: string
+  /** What the Topic is about, in the Source's own words (an issue's or pull request's body), clipped to {@link TOPIC_SUMMARY_CHARS}. Outside words: quote them. */
+  summary?: string
   replyPath?: ReplyPath
+}
+
+/** The most of a Topic's summary the Desk keeps. */
+export const TOPIC_SUMMARY_CHARS = 2_000
+
+/** A summary as the Desk keeps it: trimmed, at most {@link TOPIC_SUMMARY_CHARS}. */
+export function topicSummary(text: string | undefined): string | undefined {
+  const trimmed = text?.trim()
+  if (!trimmed) return undefined
+  // By characters, not UTF-16 units: half an emoji is not valid JSON for Postgres.
+  const chars = Array.from(trimmed)
+  return chars.length > TOPIC_SUMMARY_CHARS ? `${chars.slice(0, TOPIC_SUMMARY_CHARS).join('')}…` : trimmed
 }
 
 /** What a Source hands to {@link DeskService.receive}. */
@@ -271,6 +356,8 @@ export interface Topic {
   externalKey: string
   title?: string
   url?: string
+  /** See {@link TopicRef.summary}; the latest one heard. */
+  summary?: string
   replyPaths: ReplyPath[]
   /** Gated Signals waiting for an Assessment, with their strength. */
   queued: QueuedSignal[]
@@ -315,6 +402,195 @@ export interface DeskLimits {
   dailyWorks: number
   /** Each new Mandate's budget. */
   budget: Budget
+  /**
+   * Tokens the whole Desk (its Works and its coordinator) may use in a calendar month (UTC).
+   * Past it, new Work waits until the next month or a higher cap; absent, no cap.
+   */
+  monthlyTokens?: number
+  /** What a million tokens cost with the model provider, so usage shows a cost. */
+  tokenPrice?: TokenPrice
+}
+
+export interface TokenPrice {
+  perMillion: number
+  /** Like `USD` or `CNY`. */
+  currency: string
+}
+
+/** What one side of the Desk used on a day. */
+export interface Used {
+  tokens: number
+  minutes: number
+  /** What it cost at the model's own price ({@link ModelPrice}), when the server knows it. */
+  cost?: number
+}
+
+/** A model's price per million tokens, in `currency`; `peak` doubles it at the provider's busy hours. */
+export interface ModelPrice {
+  currency: string
+  cacheHit: number
+  cacheMiss: number
+  output: number
+  /** Whether a time is in the provider's peak hours, which cost {@link PEAK_FACTOR} times as much. */
+  peak?: (at: number) => boolean
+}
+
+export const PEAK_FACTOR = 2
+
+/**
+ * DeepSeek's peak hours: 01:00–04:00 and 06:00–10:00 UTC, Monday to Friday
+ * (Chinese public holidays are off-peak too, which this does not know: it errs high).
+ */
+export function deepseekPeak(at: number): boolean {
+  const time = new Date(at)
+  const day = time.getUTCDay()
+  if (day === 0 || day === 6) return false
+  const hour = time.getUTCHours()
+  return (hour >= 1 && hour < 4) || (hour >= 6 && hour < 10)
+}
+
+/**
+ * DeepSeek's own API prices (USD per million tokens, off-peak), from
+ * api-docs.deepseek.com/quick_start/pricing as of 2026-12-28. A Policy's
+ * `limits.tokenPrice` overrides them.
+ */
+export const DEEPSEEK_PRICES: Readonly<Record<string, ModelPrice>> = {
+  'deepseek-flash': { currency: 'USD', cacheHit: 0.003, cacheMiss: 0.15, output: 0.6, peak: deepseekPeak },
+  'deepseek-v4-flash': { currency: 'USD', cacheHit: 0.003, cacheMiss: 0.15, output: 0.6, peak: deepseekPeak },
+  'deepseek-v4-pro': { currency: 'USD', cacheHit: 0.022, cacheMiss: 0.66, output: 1.98, peak: deepseekPeak },
+}
+
+/** The price of a model at its provider, when the Desk knows it: DeepSeek's own API only. */
+export function knownPrice(baseUrl: string | undefined, model: string): ModelPrice | undefined {
+  try {
+    if (new URL(baseUrl ?? '').hostname !== 'api.deepseek.com') return undefined
+  } catch {
+    return undefined
+  }
+  return DEEPSEEK_PRICES[model.toLowerCase()]
+}
+
+/** What one response cost: its prompt (read from the cache or not) and its output, at its time. */
+export function responseCost(price: ModelPrice, used: { prompt: number; cached: number; completion: number }, at: number): number {
+  const cached = Math.min(used.cached, used.prompt)
+  const factor = price.peak?.(at) ? PEAK_FACTOR : 1
+  return factor * ((used.prompt - cached) * price.cacheMiss + cached * price.cacheHit + used.completion * price.output) / 1_000_000
+}
+
+/** One day's usage (UTC). */
+export interface UsageDay {
+  day: string
+  works: Used
+  coordinator: Used
+}
+
+/** What the Desk used in a month, against its cap. */
+export interface DeskUsage {
+  /** `YYYY-MM`, UTC. */
+  month: string
+  tokens: number
+  minutes: number
+  /** The month's cap, if the Policy sets one. */
+  cap?: number
+  /** Whether new Work waits because the cap is used up. */
+  capped: boolean
+  /**
+   * With a `tokenPrice` in the Policy (`from: 'policy'`), else from the model's own prices
+   * when the server knows them (`from: 'model'`, DeepSeek's API).
+   */
+  cost?: { amount: number; currency: string; from: 'policy' | 'model' }
+  days: UsageDay[]
+  /** The Works that used the most this month, most first ({@link USAGE_TOP_WORKS}), over all their runs. */
+  works?: WorkUsage[]
+}
+
+export interface WorkUsage {
+  workId: string
+  title: string
+  tokens: number
+  minutes: number
+  cost?: { amount: number; currency: string }
+}
+
+/** One device a person on a Desk takes Web Push notices on (a browser's PushSubscription). */
+export interface PushDevice {
+  id: string
+  deskId: string
+  accountId: string
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+  device?: string
+  createdAt: number
+}
+
+/** Where and when a Desk's daily digest goes: an address, an hour (UTC), and the last day it went. */
+export interface DigestSetting {
+  deskId: string
+  email: string
+  hour: number
+  sentDay?: string
+  /** The Desk screen's address as the owner opened it when they set this (`https://desk.example/virga/`): the mail's links when the server has no public URL. */
+  screen?: string
+}
+
+/** What a push says: shown as a notification, opening `url`; one `tag` replaces the last of its kind. */
+export interface PushMessage {
+  title: string
+  body: string
+  url: string
+  tag: string
+}
+
+/** How many Works a month's usage lists. */
+export const USAGE_TOP_WORKS = 10
+
+/**
+ * One line for the server's log: what the Desk did or could not do, in words someone
+ * reading the log later can act on. Never a secret, a message body or a prompt.
+ */
+export interface DeskLog {
+  level: 'info' | 'warn' | 'error'
+  text: string
+  deskId?: string
+  workId?: string
+}
+
+export type DeskLogger = (entry: DeskLog) => void
+
+/** `[virga] 2026-12-29T12:00:00.000Z warn desk=… work=… text`, one line. */
+export function formatDeskLog(entry: DeskLog, at: number): string {
+  const where = [entry.deskId ? `desk=${entry.deskId}` : '', entry.workId ? `work=${entry.workId}` : ''].filter(Boolean).join(' ')
+  return `[virga] ${new Date(at).toISOString()} ${entry.level} ${where ? `${where} ` : ''}${entry.text.replace(/[\r\n]+/gu, ' ')}`
+}
+
+/**
+ * A logger that says the same thing about the same Desk at most once per window: a pass that
+ * fails every two seconds writes one line, not thousands.
+ */
+export function onceEvery(log: DeskLogger, windowMs: number, now: () => number = Date.now): DeskLogger {
+  const said = new Map<string, number>()
+  return entry => {
+    const key = `${entry.level}|${entry.deskId ?? ''}|${entry.workId ?? ''}|${entry.text}`
+    const at = now()
+    const last = said.get(key)
+    if (last !== undefined && at - last < windowMs) return
+    said.set(key, at)
+    if (said.size > 1_000) for (const [old, when] of said) if (at - when >= windowMs) said.delete(old)
+    log(entry)
+  }
+}
+
+/** Why something failed, in one line. */
+export function errorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 300) ?? ''
+}
+
+/** The UTC day and month of a time. */
+export function usageDay(at: number): string {
+  return new Date(at).toISOString().slice(0, 10)
+}
+export function usageMonth(at: number): string {
+  return new Date(at).toISOString().slice(0, 7)
 }
 
 /**
@@ -357,6 +633,14 @@ export interface PolicyRecord {
   body: PolicyBody
   savedBy: string
   savedAt: number
+}
+
+/** The Source id of Work the owner asks the Desk for in its own conversation; no Source record has it. */
+export const DESK_SOURCE = 'desk'
+
+/** What a Work's thread can do on this server. `commands` absent: not known. */
+export interface DeskCapabilities {
+  commands?: { ok: boolean; detail: string }
 }
 
 export type DecisionOutcome = 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast'
@@ -433,6 +717,8 @@ export function limitsOf(policy: Pick<PolicyBody, 'limits'>): DeskLimits {
 export interface Spent {
   tokens: number
   minutes: number
+  /** At the model's own price, when known. */
+  cost?: number
   /** When it was last read from the thread. */
   at: number
 }
@@ -470,7 +756,28 @@ export interface Report {
   text: string
   /** One concrete question for the person; the Work waits on it. */
   question?: string
+  /** A closed set of answers to the question (2 to 4, as the person would say them): the screen offers each as a reply. */
+  options?: string[]
   at: number
+}
+
+/** The answers a report may offer, or none: 2 to 4 distinct short ones, trimmed. */
+export function askOptions(options: readonly string[] | undefined): string[] | undefined {
+  const kept = [...new Set((options ?? []).map(option => option.trim()).filter(Boolean))]
+  return kept.length >= 2 && kept.length <= 4 && kept.every(option => option.length <= 80) ? kept : undefined
+}
+
+/** How many of a Work's reports it keeps. */
+export const REPORT_HISTORY = 50
+/** How many ended Works the Works list carries besides the open ones; older ones are left out. */
+export const WORK_LIST_ENDED = 100
+
+/** Sets a Work's latest report and adds it to its history. */
+export function recordReport(work: Work, report: Report): void {
+  // A Work from before history was kept starts it with the report it had.
+  const earlier = work.reports ?? (work.latestReport ? [work.latestReport] : [])
+  work.latestReport = report
+  work.reports = [...earlier, report].slice(-REPORT_HISTORY)
 }
 
 export type WorkEndOutcome = 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'
@@ -483,10 +790,16 @@ export interface Work {
   origin: { signalId: string; signalIds: string[]; topicId: string }
   replyPaths: ReplyPath[]
   inputs: WorkInput[]
-  ask?: { question: string; at: number }
+  ask?: { question: string; at: number; options?: string[] }
   latestReport?: Report
+  /** Its last reply that was not posted because it carried a key (what kind, never the value). */
+  heldReply?: { what: string; at: number }
+  /** Every report, oldest first, the newest {@link REPORT_HISTORY} kept; Works from before it have none. */
+  reports?: Report[]
   /** Delivering an Input failed; cleared by a delivery, a new Assignment or the end. */
   delivery?: { error: string; at: number }
+  /** An ended Work a person's message started again: that Signal, until the thread next reports. */
+  resumedBy?: string
   /** Signals its thread handed back as beyond its Mandate; each goes to the Gate once. */
   handedBack?: string[]
   ended?: { at: number; by: string; outcome: WorkEndOutcome; reason?: string }
@@ -511,6 +824,8 @@ export interface Assignment {
   endReason?: string
   /** A waiting Assignment's previous thread, whose turn its launch stops first. */
   replaces?: string
+  /** Why a waiting Assignment waits: every slot is taken, or this month's token cap is used up. */
+  waitingFor?: 'slot' | 'cap'
 }
 
 /** A Work following a Topic: the only thing that routes. */
@@ -598,6 +913,18 @@ export function stageGroup(stage: WorkStage): StageGroup {
 
 // The engine's surface ---------------------------------------------------------
 
+/** What a write touched, so a screen refetches only that: `signals` covers relays, `decisions` the forecast, `desk` members and people. */
+export type DeskArea = 'desk' | 'sources' | 'policy' | 'signals' | 'decisions' | 'works' | 'memory' | 'usage'
+
+/** One committed write on a Desk. */
+export interface DeskChange {
+  deskId: string
+  /** The Desk's revision after it: every writing command moves it on by one. */
+  revision: number
+  /** Absent when not known (a write on another server): refetch everything shown. */
+  areas?: DeskArea[]
+}
+
 export type ReceiveResult =
   | { status: 'stored'; signalId: string; disposition: Disposition }
   | { status: 'duplicate'; signalId: string }
@@ -671,6 +998,25 @@ export interface TopicView {
   url?: string
   closed?: { at: number; outcome: 'merged' | 'closed' }
   lastSignalAt?: number
+  /** A pull request's checks on its latest commit, read from the platform (a Work's page only). */
+  checks?: TopicChecks
+}
+
+/** A pull request's checks: `failing` names the checks that failed. */
+export interface TopicChecks {
+  state: 'passing' | 'failing' | 'pending'
+  failing?: string[]
+}
+
+/** What a Source reads of a Topic from its platform now (see `SourceKind.topicStatus`). */
+export interface TopicStatus {
+  title?: string
+  checks?: TopicChecks
+  /**
+   * What the read found that a webhook would have brought (a failed check run), as the same
+   * Signals with the same ids: received, they reach the Work once, however they arrive.
+   */
+  signals?: SignalInput[]
 }
 
 /** A Work with the request it came from and the Topics it follows (`GET /api/desk/works/:id`). */
@@ -678,10 +1024,41 @@ export interface WorkDetail extends WorkView {
   /** The words it was asked with: untrusted, shown as a quote. */
   origin?: { actor: SignalActor; text: string; url?: string; at: number }
   topics: TopicView[]
+  /** The Work's replies, oldest first, and whether each reached the platform. */
+  replies: ReplyView[]
 }
 
-/** Who tells a Work something: the Desk's owner (may restart it) or the coordinator relaying (may not). */
-export type NoteFrom = 'person' | 'coordinator'
+/**
+ * One reply as the Work's page shows it. `failing`: still being tried, but
+ * it has failed {@link REPLY_FAILURES_NOTICE} times or more (a bad key, a
+ * locked issue); `dropped`: given up, with why.
+ */
+export interface ReplyView {
+  id: string
+  topicId: string
+  purpose: OutboxPurpose
+  text: string
+  state: 'sent' | 'pending' | 'failing' | 'dropped'
+  tries: number
+  error?: string
+  queuedAt: number
+}
+
+/** After this many failed tries a reply shows as failing and the owner is told once. */
+export const REPLY_FAILURES_NOTICE = 3
+
+export function replyView(message: OutboxMessage): ReplyView {
+  const state = message.status === 'pending' && message.failures >= REPLY_FAILURES_NOTICE ? 'failing' : message.status
+  const error = message.status === 'dropped' ? message.dropped?.reason : message.lastError
+  return {
+    id: message.id, topicId: message.topicId, purpose: message.purpose, text: message.text, state,
+    tries: message.failures + (message.status === 'sent' ? 1 : 0), queuedAt: message.queuedAt,
+    ...(error && state !== 'sent' ? { error } : {}),
+  }
+}
+
+/** Who wrote a note to a Work: the Desk's owner, a member it is shared with (both may restart it, a member's words quoted), or the coordinator relaying (may not). */
+export type NoteFrom = 'person' | 'member' | 'coordinator'
 
 /** A new Source: its kind and configuration; the kind names it (`owner/repo`). */
 export interface SourceInput {
@@ -701,13 +1078,23 @@ export interface WebhookAnswer {
 
 /** The effects the Desk hands to `ctx.effects`. */
 export const DESK_EFFECTS = {
-  /** Put a candidate in front of the coordinator. Payload: `deskId`, `assessmentId`. */
+  /**
+   * Put a candidate in front of the coordinator. Payload: `deskId`, `assessmentId`, and `again`
+   * when it is shown a second time because the coordinator's model refused the first.
+   */
   candidate: 'desk.candidate',
   /**
    * Start a pending Assignment on a Thread. Payload: `deskId`, `workId`, `assignmentId`, and
    * `replaces` (a thread id) when it replaced a running Assignment whose turn must stop first.
    */
   launch: 'desk.launch',
+  /**
+   * The model answers again after an outage: if the coordinator's last turn failed on it, ask
+   * it to answer the person's last message now. Payload: `deskId`.
+   */
+  resume: 'desk.resume',
+  /** Read what the coordinator used since the last reading. Payload: `deskId`, `from`. */
+  usage: 'desk.usage',
   /** Hand a Work's waiting Inputs to its Thread. Payload: `deskId`, `workId`. */
   deliver: 'desk.deliver',
   /** Send one outbox message through its Source. Payload: `deskId`, `messageId`. */
@@ -716,6 +1103,8 @@ export const DESK_EFFECTS = {
   halt: 'desk.halt',
   /** Tell the Desk's owner something in the Desk's own conversation, once. Payload: `deskId`, `text`. */
   notify: 'desk.notify',
+  /** Tell the Desk's people on their devices (Web Push) that a Work needs them. Payload: `deskId`, `workId`, `title`, `body`. */
+  push: 'desk.push',
 } as const
 
 /** A Signal whose Gate answer a changed Policy would change. */
@@ -744,6 +1133,37 @@ export interface PolicyReplay {
   notReady: Array<{ ruleId: string; reason: string }>
 }
 
+/** The line a Work's thread brief starts with; also how a launch finds the thread again. */
+export function workMarker(workId: string): string {
+  return `[Desk work ${workId}]`
+}
+
+/** Whether a thread's goal is a Work's brief (see {@link workMarker}). */
+export function isWorkBrief(goal: string): boolean {
+  return workOfBrief(goal) !== undefined
+}
+
+/** The Work a thread's brief is for, if its goal is one (see {@link workMarker}). */
+export function workOfBrief(goal: string): string | undefined {
+  return /^\[Desk work ([^\]\s]+)\]/u.exec(goal)?.[1]
+}
+
+/** Where a Work's code is checked out, inside the Desk's folder (`/`-separated). */
+export function workFolder(workId: string): string {
+  return `works/${workId}`
+}
+
+/**
+ * The acknowledgement already queued for a Work's newest message from
+ * outside, if there is one: each such message is acknowledged once. A new
+ * outside message is stamped after every ack of its Work, so an earlier ack
+ * never counts for it.
+ */
+export function ackOfNewest(work: Pick<Work, 'inputs'>, outbox: readonly OutboxMessage[]): OutboxMessage | undefined {
+  const newest = Math.max(0, ...work.inputs.filter(input => input.kind === 'signal').map(input => input.at))
+  return outbox.find(message => message.purpose === 'ack' && message.status !== 'dropped' && message.queuedAt >= newest)
+}
+
 /** The key every Desk effect uses: starts with the Desk, so two Desks never share one. */
 export function deskEffectKey(deskId: string, ...parts: readonly string[]): string {
   return [deskId, ...parts].join(':')
@@ -770,6 +1190,8 @@ export abstract class DeskService extends Service {
   abstract removeMember(deskId: string, accountId: string): Promise<void>
   abstract addSource(deskId: string, input: SourceInput): Promise<SourceRecord>
   abstract sources(deskId: string): Promise<SourceRecord[]>
+  /** When the last Signal from each Source arrived, by Source id; a Source never heard is left out. */
+  abstract sourcesHeard(deskId: string): Promise<Record<string, number>>
   /** Every Desk's Sources, for listeners that run once in the cluster. */
   abstract allSources(): Promise<SourceRecord[]>
   abstract policy(deskId: string): Promise<PolicyRecord>
@@ -785,6 +1207,27 @@ export abstract class DeskService extends Service {
   /** The coordinator has the candidate: its deadline starts now. */
   abstract candidateDelivered(deskId: string, assessmentId: string): Promise<void>
   abstract route(deskId: string, decisions: readonly RouteDecision[]): Promise<RouteResult[]>
+  /** What Works can do on this server: whether their threads can run commands (git, tests, pull requests). */
+  abstract capabilities(): Promise<DeskCapabilities>
+  /** What the Desk used in a month (default: this one), day by day, against the Policy's cap. */
+  abstract usage(deskId: string, options?: { month?: string }): Promise<DeskUsage>
+  /**
+   * What the coordinator used from `from` to `to` (read from its session). Counted once: a
+   * reading whose `from` is not where the last one ended is dropped.
+   */
+  abstract coordinatorUsed(deskId: string, from: number, to: number, used: Used): Promise<void>
+  /**
+   * The model refuses the Desk's turns (`outage`), or answers again (`undefined`). While it
+   * refuses, Assessments wait instead of running out of tries, and the owner hears once. When it
+   * answers again, Works whose thread stopped are told to carry on.
+   */
+  abstract modelOutage(deskId: string, outage: ModelOutage | undefined): Promise<void>
+  /**
+   * Work the owner asked the Desk for in its own conversation: a Work like the rest (Mandate,
+   * budget, slot, meter, page), asked by the owner, with no outside place to reply to. `text` is
+   * the owner's words as they wrote them; `by` their account.
+   */
+  abstract startOwnWork(deskId: string, input: { title: string; scope: string; text: string; by: string }): Promise<WorkView>
 
   /** The Work a Thread runs, if any. */
   abstract workOfThread(deskId: string, threadId: string): Promise<WorkView | undefined>
@@ -808,6 +1251,12 @@ export abstract class DeskService extends Service {
   /** Runs a Work again on its Mandate: a new Assignment, whatever its state (a person's command). */
   abstract retry(deskId: string, workId: string, by: string): Promise<WorkView>
   /**
+   * The Desk itself tells a running Work's thread something (a notice), such
+   * as to carry on after its turn stopped on a passing error. Does nothing for
+   * a Work that is not running; says whether it told the thread.
+   */
+  abstract nudge(deskId: string, workId: string, text: string): Promise<boolean>
+  /**
    * Tells a Work something, as an Input to its thread. From the person, an
    * ended Work (not a stopped one) resumes; from the coordinator, the Work must be open.
    */
@@ -818,11 +1267,16 @@ export abstract class DeskService extends Service {
   abstract forecasts(deskId: string, options?: { since?: number; limit?: number }): Promise<{ forecasts: ForecastView[]; summary: ForecastSummary }>
   /** A person says whether a forecast was right. */
   abstract reviewForecast(deskId: string, decisionId: string, input: { right: boolean; by: string; note?: string }): Promise<Decision>
-  abstract setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord>
+  /**
+   * Turns a Source on or off, or changes its configuration: `config` is laid over the current
+   * one and checked by its kind (`{ connection: 'poll' }`); what it names stays the same.
+   */
+  abstract setSource(deskId: string, sourceId: string, patch: { enabled?: boolean; config?: Readonly<Record<string, unknown>> }): Promise<SourceRecord>
   abstract workDetail(deskId: string, workId: string): Promise<WorkDetail | undefined>
-  abstract works(deskId: string): Promise<WorkView[]>
+  /** Every open Work and the latest `ended` ended ones ({@link WORK_LIST_ENDED} by default), oldest first. */
+  abstract works(deskId: string, options?: { ended?: number }): Promise<WorkView[]>
   abstract work(deskId: string, workId: string): Promise<WorkView | undefined>
-  abstract outbox(deskId: string, workId?: string): Promise<OutboxMessage[]>
+  abstract outbox(deskId: string, workId?: string, since?: number): Promise<OutboxMessage[]>
 
   /** Runs a draft Policy's Gate over recorded Signals (default: the last week) next to the saved one's; nothing changes. */
   abstract replayPolicy(deskId: string, body: PolicyBody, options?: { since?: number; limit?: number }): Promise<PolicyReplay>
@@ -832,7 +1286,7 @@ export abstract class DeskService extends Service {
    * thread stops. Answers whether it went over just now; usage for an
    * Assignment that is no longer the Work's running one is ignored.
    */
-  abstract spend(deskId: string, workId: string, assignmentId: string, used: { tokens: number; minutes: number }): Promise<boolean>
+  abstract spend(deskId: string, workId: string, assignmentId: string, used: Used): Promise<boolean>
 
   /** Messages relayed to the owner and not answered yet, newest first (default: the last week). */
   abstract relays(deskId: string, options?: { since?: number }): Promise<RelayView[]>
@@ -856,6 +1310,26 @@ export abstract class DeskService extends Service {
 
   /** One pass: start Assessments, expire deadlines. */
   abstract due(): Promise<void>
+  /** The Desk's revision now (see {@link DeskChange}). */
+  abstract revision(deskId: string): Promise<number>
+  /** Hears writes committed on this server; answers how to stop. */
+  abstract watch(listener: (change: DeskChange) => void): () => void
 }
 
 export const name = '@virga/desk'
+
+/** Line breaks a prompt reader could take as a new line: CR, LF, NEL and the Unicode separators. */
+const BREAKS = /\r\n|[\r\n\u0085\u2028\u2029]/u
+
+/**
+ * An outside field (a display name, a title, a link) as it goes into a prompt:
+ * in quotes, on one line, so it cannot pose as a line of the brief.
+ */
+export function quotedField(text: string): string {
+  return JSON.stringify(text.split(new RegExp(BREAKS.source, 'gu')).join(' ').replace(/\p{Cc}/gu, ' ').trim())
+}
+
+/** Outside words quoted line by line with `> `, every kind of line break counted. */
+export function quotedLines(text: string, indent = ''): string {
+  return text.split(new RegExp(BREAKS.source, 'gu')).map(line => `${indent}> ${line}`).join('\n')
+}
