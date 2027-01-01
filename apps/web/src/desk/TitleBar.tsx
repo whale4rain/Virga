@@ -31,10 +31,13 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
   const go = (next: DeskRoute) => data.go(next)
   const [notify, setNotify] = useState<NotifyState>(() => notifyState())
   const [refused, setRefused] = useState<string | undefined>()
+  // Push setup ends in the background: read its state again then, even when nothing else changed.
+  const [, setPushRead] = useState(0)
+  const pushChanged = () => { setRefused(pushProblem()); setPushRead(count => count + 1) }
   // The browser's permission can change in its own settings: read it again when you come back.
   useEffect(() => {
-    const read = () => { setNotify(notifyState()); setRefused(pushProblem()) }
-    void keepPush(api).then(read)
+    const read = () => { setNotify(notifyState()); pushChanged() }
+    void keepPush(api, read).then(read)
     window.addEventListener('focus', read)
     return () => window.removeEventListener('focus', read)
   }, [])
@@ -61,7 +64,7 @@ export function TitleBar({ data, route, theme, yourTurn, onSwitchDesk }: {
     menu.splice(menu.findIndex(entry => entry.kind === 'head' && entry.label === 'Appearance'), 0,
       notify === 'blocked'
         ? { kind: 'head', label: 'Notifications: the browser blocks them' }
-        : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? (pushing() ? 'on, even with the tab closed' : 'on in this browser') : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on', api).then(state => { setNotify(state); setRefused(pushProblem()) }) } },
+        : { kind: 'item', label: notify === 'on' ? 'Stop notifications' : 'Notifications', hint: notify === 'on' ? (pushing() ? 'on, even with the tab closed' : 'on in this browser') : 'tell me when I am needed', onSelect: () => { void turnNotifications(notify !== 'on', api, pushChanged).then(state => { setNotify(state); pushChanged() }) } },
       ...refusal,
       { kind: 'separator' })
   }
