@@ -16,4 +16,14 @@ export default tseslint.config(
       },
     },
   },
+  {
+    // Node scripts: the PR screenshots run Node, and their init script runs in the page.
+    files: ['apps/web/scripts/**/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', localStorage: 'readonly', URL: 'readonly' } },
+  },
+  {
+    // The Desk's service worker runs in the browser's worker scope.
+    files: ['apps/web/public/sw.js'],
+    languageOptions: { globals: { self: 'readonly', URL: 'readonly' } },
+  },
 )

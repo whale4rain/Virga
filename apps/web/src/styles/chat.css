@@ -1,0 +1,285 @@
+/* The conversation (docs/design/desk.md, "The conversation"). */
+
+.d-chat-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.d-chat-column { width: 100%; max-width: var(--d-reading); margin: 0 auto; padding: 0 28px; }
+.d-chat-scroll > .d-chat-column { padding-top: 56px; padding-bottom: 24px; display: flex; flex-direction: column; gap: 24px; }
+.d-chat-foot { flex: none; padding-bottom: 18px; }
+.d-chat-foot .d-chat-column { display: flex; flex-direction: column; gap: 10px; }
+
+.d-hello { display: flex; flex-direction: column; gap: 8px; }
+.d-greeting { font-family: var(--d-serif); font-weight: 400; font-size: var(--d-text-3xl); line-height: 1.15; letter-spacing: -0.01em; font-variation-settings: "opsz" 72; }
+.d-hello-line { font-size: var(--d-text-lg); color: var(--d-text-2); max-width: 52ch; }
+.d-member-line { padding: 10px 4px; }
+
+/* First run: three steps on filled tiles. */
+.d-first-run { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.d-first-run li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--d-radius-md);
+  background: var(--d-tile);
+}
+.d-step-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--d-surface);
+  font-size: var(--d-text-xs);
+  font-weight: 600;
+  color: var(--d-text-2);
+}
+.d-first-run li.done .d-step-mark { background: var(--d-accent); color: var(--d-inverse); }
+.d-first-run li.done .d-step-title { color: var(--d-text-2); }
+.d-step-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.d-step-title { font-weight: 500; font-size: var(--d-text-md); }
+
+/* Moments: your move, each a filled tile with a rust bead. */
+.d-moments { display: flex; flex-direction: column; gap: 10px; }
+/* Your move: one block, a short list inside it (desk.md, "The conversation"). */
+.d-move-list { list-style: none; display: flex; flex-direction: column; gap: 18px; margin-top: 4px; max-height: min(40vh, 26rem); overflow-y: auto; }
+.d-move-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.d-your-move.folded { padding: 0; }
+.d-move-bar { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 18px; cursor: pointer; border-radius: inherit; min-width: 0; }
+.d-move-bar:focus-visible { box-shadow: inset 0 0 0 2px var(--d-focus); }
+.d-move-bar-head { font-weight: 500; color: var(--d-text); white-space: nowrap; }
+.d-move-bar-names { flex: 1; min-width: 0; color: var(--d-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-move-bar-open { color: var(--d-text-2); font-size: var(--d-text-sm); }
+.d-move { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.d-move-title { font-weight: 500; color: var(--d-text); }
+.d-move-title a { color: inherit; }
+.d-move-line { color: var(--d-text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.d-move .d-actions { margin-top: 6px; }
+.d-moment {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-radius: var(--d-radius-lg);
+  background: var(--d-tile);
+}
+.d-moment-head { display: flex; align-items: center; gap: 8px; font-size: var(--d-text-sm); color: var(--d-text-2); font-weight: 500; flex-wrap: wrap; }
+.d-moment-head a { color: var(--d-text); text-decoration: none; font-weight: 600; }
+.d-moment-head a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.d-moment-text { font-size: var(--d-text-md); line-height: 1.55; overflow-wrap: anywhere; }
+.d-moment .d-field { background: var(--d-surface); box-shadow: none; }
+.d-moment .d-field:focus { box-shadow: inset 0 0 0 1.5px var(--d-focus); }
+.d-inline-answer { display: flex; flex-direction: column; gap: 8px; }
+.d-answer { display: flex; flex-direction: column; gap: 10px; }
+.d-answered { display: flex; flex-direction: column; gap: 4px; }
+.d-answered-text { font-size: var(--d-text-md); color: var(--d-text); }
+.d-answered .d-actions { margin-top: 6px; }
+.d-answer .d-options { flex-direction: row; flex-wrap: wrap; }
+
+.d-quote-text,
+.d-quote p {
+  font-size: var(--d-text-md);
+  line-height: 1.55;
+  color: var(--d-text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.d-quote-text::before, .d-quote p::before { content: "“"; }
+.d-quote-text::after, .d-quote p::after { content: "”"; }
+
+/* The composer: a raised shell (no outline), scope word, field, Send. */
+.d-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "scope scope" "field send";
+  align-items: end;
+  gap: 4px 8px;
+  padding: 10px 10px 10px 16px;
+  border-radius: var(--d-radius-composer);
+  background: var(--d-raised);
+  box-shadow: var(--d-shadow-raised);
+  transition: box-shadow var(--d-fast);
+}
+.d-composer:focus-within { box-shadow: var(--d-shadow-float), 0 0 0 1px var(--d-border); }
+.d-composer:has(textarea:focus-visible) { box-shadow: var(--d-shadow-float), 0 0 0 2px var(--d-focus); }
+/* The shell shows focus; the field inside it draws no second ring. */
+.desk .d-composer textarea:focus-visible { outline: none; }
+.d-composer-scope { grid-area: scope; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.d-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: var(--d-text-xs);
+  font-weight: 500;
+  color: var(--d-text-2);
+  padding: 1px 4px 1px 8px;
+  border-radius: var(--d-radius-full);
+  background: var(--d-active);
+  min-height: 22px;
+}
+.d-scope:not(.work) { padding-right: 8px; }
+.d-scope-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-scope-clear {
+  border: 0;
+  background: transparent;
+  color: var(--d-text-3);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.d-scope-clear:hover { background: var(--d-active); color: var(--d-text); }
+.d-composer textarea {
+  grid-area: field;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--d-text-md);
+  line-height: 1.5;
+  color: var(--d-text);
+  resize: none;
+  min-height: 30px;
+  padding: 4px 0;
+}
+.d-composer textarea::placeholder { color: var(--d-text-3); }
+.d-send {
+  grid-area: send;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: var(--d-accent);
+  color: var(--d-inverse);
+  cursor: pointer;
+  transition: background var(--d-fast), opacity var(--d-fast);
+}
+.d-send:hover { background: var(--d-accent-hover); }
+.d-send:disabled { opacity: 0.25; cursor: default; }
+
+@media (max-width: 760px) {
+  .d-chat-column { padding: 0 16px; }
+  .d-chat-scroll > .d-chat-column { padding-top: 28px; }
+  .d-greeting { font-size: 28px; }
+  .d-hello-line { font-size: var(--d-text-md); }
+  .d-chat-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .d-first-run li { flex-wrap: wrap; }
+}
+
+/* Messages ------------------------------------------------------------------------ */
+
+.d-timeline { list-style: none; display: flex; flex-direction: column; gap: 18px; }
+.d-day { display: flex; justify-content: center; padding: 6px 0 0; }
+.d-day span { font-size: var(--d-text-xs); color: var(--d-text-3); font-weight: 500; }
+/* Where the news starts: a quiet line with words, not a colour (desk.md, "While you were away"). */
+.d-since { display: flex; justify-content: center; padding: 6px 0 0; list-style: none; }
+.d-since span { font-size: var(--d-text-xs); font-weight: 600; color: var(--d-text); }
+.d-msg { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.d-msg.you { align-items: flex-end; }
+.d-bubble {
+  max-width: min(80%, 560px);
+  padding: 9px 14px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--d-tile);
+  font-size: var(--d-text-md);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.d-msg-time { font-size: var(--d-text-xs); color: var(--d-text-3); opacity: 0; transition: opacity var(--d-fast); }
+.d-msg:hover .d-msg-time, .d-msg:focus-within .d-msg-time { opacity: 1; }
+.d-msg.works { gap: 6px; }
+
+.d-md { font-size: var(--d-text-md); line-height: 1.65; display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.d-md ul, .d-md ol { padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+.d-md strong { font-weight: 600; }
+.d-md-h { font-weight: 600; }
+.d-md code { font-family: var(--d-mono); font-size: 0.88em; background: var(--d-tile); border-radius: var(--d-radius-xs); padding: 1px 5px; }
+.d-md pre { background: var(--d-sunken); border-radius: var(--d-radius-md); padding: 12px 14px; overflow-x: auto; }
+.d-md pre code { background: none; padding: 0; font-size: var(--d-text-xs); line-height: 1.6; }
+.d-md blockquote { padding-left: 12px; box-shadow: inset 2px 0 0 var(--d-border-strong); color: var(--d-text-2); }
+.d-md a { color: inherit; text-decoration: underline; text-decoration-color: var(--d-border-strong); text-underline-offset: 3px; }
+
+.d-thinking { display: flex; align-items: center; gap: 8px; color: var(--d-text-3); font-size: var(--d-text-sm); }
+
+/* A Work chip: a filled tile that opens the Work on the panel. */
+.d-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--d-radius-md);
+  background: var(--d-tile);
+  color: var(--d-text);
+  text-decoration: none;
+  max-width: 560px;
+  transition: background var(--d-fast);
+}
+.d-chip:hover { background: var(--d-active); }
+.d-chip-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.d-chip-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-chip.yours .d-chip-title { font-weight: 600; }
+.d-chip-line { font-size: var(--d-text-xs); color: var(--d-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-chip-open { font-size: var(--d-text-xs); color: var(--d-text-3); font-weight: 500; }
+
+/* A decision: each option a lifted row; the recommended one in ink. */
+.d-options { display: flex; flex-direction: column; gap: 6px; }
+.d-option {
+  font: inherit;
+  text-align: left;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: var(--d-radius-md);
+  background: var(--d-surface);
+  color: var(--d-text);
+  box-shadow: var(--d-shadow-raised);
+  transition: background var(--d-fast);
+}
+.d-option:hover { background: var(--d-sunken); }
+.d-option:disabled { opacity: 0.5; cursor: default; }
+.d-option-label { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.d-option-tag { font-size: var(--d-text-xs); font-weight: 500; color: var(--d-text-3); }
+.d-option-line { font-size: var(--d-text-sm); color: var(--d-text-2); }
+
+/* Setup moment: one line per thing that stops Virga, each with its fix. */
+.d-check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.d-check-list li { line-height: 1.5; }
+
+/* The Desk's notice that a Work needs you: smaller and grey, its Work below. */
+.d-msg.notice { display: flex; flex-direction: column; gap: 8px; }
+.d-notice-line { font-size: var(--d-text-sm); color: var(--d-text-2); display: flex; gap: 8px; align-items: baseline; }
+
+/* First run: the steps, then example asks as soft filled chips that fill the composer. */
+.d-first { display: flex; flex-direction: column; gap: 10px; }
+.d-first-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.d-examples { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; }
+.d-example {
+  font: inherit;
+  font-size: var(--d-text-sm);
+  color: var(--d-text-2);
+  background: var(--d-sunken);
+  border: 0;
+  border-radius: var(--d-radius-full);
+  padding: 7px 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--d-fast), color var(--d-fast);
+}
+.d-example:hover { background: var(--d-active); color: var(--d-text); }
+.d-check-action { margin-top: 6px; }
+.d-earlier { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 4px 0 12px; }
+.d-move .d-quote-text { font-size: var(--d-text-md); }
+.d-move-risk { color: var(--d-attention); font-size: var(--d-text-sm); font-weight: 600; }
+.d-slot-holders { margin: 4px 0 0; padding-left: 18px; font-size: var(--d-text-sm); }
+.d-chips-fold { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: var(--d-radius-md); background: var(--d-tile); max-width: 560px; }
+.d-chips-line { flex: 1; font-size: var(--d-text-sm); color: var(--d-text-2); }
+.d-away { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 2px 0; }

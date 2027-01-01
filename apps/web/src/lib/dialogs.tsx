@@ -43,12 +43,12 @@ export function ConfirmHost() {
   }
   if (!pending) return null
   return (
-    <dialog ref={ref} className="desk-dialog" aria-labelledby="desk-dialog-title" onCancel={event => { event.preventDefault(); close(false) }}>
+    <dialog ref={ref} className="desk-dialog d-tokens" aria-labelledby="desk-dialog-title" onCancel={event => { event.preventDefault(); close(false) }}>
       <h2 id="desk-dialog-title">{pending.title}</h2>
       {pending.message && <p>{pending.message}</p>}
       <div className="desk-dialog-actions">
-        <button type="button" className="desk-btn" onClick={() => close(false)}>Cancel</button>
-        <button type="button" className={pending.danger ? 'desk-btn danger' : 'desk-btn primary'} autoFocus onClick={() => close(true)}>{pending.confirmLabel ?? 'OK'}</button>
+        <button type="button" className="d-btn" onClick={() => close(false)}>Cancel</button>
+        <button type="button" className={pending.danger ? 'd-btn danger' : 'd-btn primary'} autoFocus onClick={() => close(true)}>{pending.confirmLabel ?? 'OK'}</button>
       </div>
     </dialog>
   )

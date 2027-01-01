@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
-import { DeskError, type DeskRole, type SourceRecord } from '@virga/desk'
+import { DeskError, OWNER_WAYS, type DeskRole, type SourceRecord } from '@virga/desk'
 import { normalizePolicy } from '@virga/policy'
 import type { SourceKind } from '@virga/sources'
 import { DeskStreams } from './stream.js'
@@ -383,6 +383,8 @@ export const deskRoutes = {
       const body = await readJsonBody(req)
       if (typeof body.subject !== 'string' || typeof body.text !== 'string') throw new HttpError(400, 'subject and text must be strings')
       if (body.subject.startsWith('signal:')) throw new HttpError(400, 'name a person or a rule')
+      // Every Work follows the owner's ways: a member sharing the Desk cannot set them.
+      if (body.subject === OWNER_WAYS && access.get(req)?.role === 'member') throw new HttpError(403, 'only the owner says how Works are done')
       sendJson(res, 201, { note: await desk.remember(deskId, { subject: body.subject, text: body.text, by: access.get(req)?.role === 'member' ? 'member' : 'owner' }) })
     })
     handle('DELETE', MEMORY, 'prefix', async (req, res, url) => {

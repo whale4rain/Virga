@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { workMarker } from '@virga/desk'
-import { SERVER_INTERNALS, withoutNames, workTools } from '../src/index.js'
+import { SERVER_INTERNALS, unknownPulls, withoutNames, workTools } from '../src/index.js'
 
 it('keeps a Desk Work thread\'s reports unread by the coordinator, and only those', () => {
   const tools = workTools(() => { throw new Error('the Desk is not needed here') })
@@ -35,4 +35,22 @@ it('checks only a reply\'s prose: links, code and repository names pass', () => 
   expect(named('Fixed `this session` handling in whale4rain/virga-sandbox and src/sandbox/roots.ts.')).toBe(false)
   expect(named('No sandbox backend here, so I stopped.')).toBe(true)
   expect(named('The log is in /srv/alice/works/w1/out.txt')).toBe(true)
+})
+
+it('knows a reply that claims a pull request the Work never opened', () => {
+  const detail = {
+    follows: [{ topicId: 't-issue', own: false }, { topicId: 't-pr', own: true }, { topicId: 't-context', own: false }],
+    topics: [{ id: 't-issue', url: 'https://github.com/acme/widgets/issues/7' }, { id: 't-pr', url: 'https://github.com/acme/widgets/pull/12' }, { id: 't-context', url: 'https://github.com/acme/widgets/pull/30' }],
+  }
+  expect(unknownPulls('Opened https://github.com/acme/widgets/pull/12/files.', undefined, detail)).toEqual([])
+  expect(unknownPulls('Opened https://github.com/acme/widgets/pull/13.', undefined, detail)).toEqual(['acme/widgets#13'])
+  // Its own pull request named in the same report, in any of its forms.
+  expect(unknownPulls('I opened https://github.com/acme/widgets/pull/13#issuecomment-1.', 'https://github.com/acme/widgets/pull/13/', detail)).toEqual([])
+  expect(unknownPulls('I opened https://github.com/acme/widgets/pull/13.', 'acme/widgets#13', detail)).toEqual([])
+  // The same number on another repository, or a conversation it only follows for context, is not its own.
+  expect(unknownPulls('I opened https://github.com/other/repo/pull/12.', undefined, detail)).toEqual(['other/repo#12'])
+  expect(unknownPulls('I opened https://github.com/acme/widgets/pull/30.', undefined, detail)).toEqual(['acme/widgets#30'])
+  // Pointing at someone else's pull request is fine.
+  expect(unknownPulls('This was fixed in https://github.com/acme/widgets/pull/45 last week.', undefined, detail)).toEqual([])
+  expect(unknownPulls('This regression was created by https://github.com/acme/widgets/pull/45.', undefined, detail)).toEqual([])
 })

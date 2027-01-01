@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
-import { DESK_EFFECTS, type DeskLog, type DeskService, type SourceRecord } from '@virga/desk'
+import { DESK_EFFECTS, OWNER_WAYS, type DeskLog, type DeskService, type SourceRecord } from '@virga/desk'
 import { sourceGithub } from '@virga/source-github'
 import { sourceSlack } from '@virga/source-slack'
 import { sources } from '@virga/sources'
@@ -1410,6 +1410,13 @@ it('shows a request the coordinator could not read again as soon as the model an
   expect(await engine.candidates('desk-1')).toHaveLength(1)
 })
 
+it('keeps how the owner wants Works done under its own subject', async () => {
+  const { engine } = await desk()
+  await engine.remember('desk-1', { subject: OWNER_WAYS, text: 'Never edit CHANGELOG.md in a PR.', by: 'coordinator' })
+  expect((await engine.memory('desk-1', OWNER_WAYS)).map(note => note.text)).toEqual(['Never edit CHANGELOG.md in a PR.'])
+  await expect(engine.remember('desk-1', { subject: 'owner:other', text: 'x', by: 'coordinator' })).rejects.toThrow(/no such subject/)
+})
+
 it('adds up what Works and the coordinator use by day, and holds new Work once the month\'s cap is used', async () => {
   const { engine, source, accepted, asked, settle } = await desk()
   const policy = (tokens: number) => ({ acceptMode: 'observe' as const, rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } }, limits: { monthlyTokens: tokens, tokenPrice: { perMillion: 2, currency: 'CNY' } } })
@@ -1469,6 +1476,22 @@ it('writes what failed to the server\'s log, once in a while rather than every p
   expect(logged).toContainEqual({ level: 'warn', deskId: 'desk-1', workId, text: expect.stringMatching(/^a ack to github acme\/widgets failed \(try 1\): /) })
   await engine.report('desk-1', 'thread-1', { kind: 'dropped', text: 'not needed' })
   expect(logged).toContainEqual({ level: 'info', deskId: 'desk-1', workId, text: 'Work ended (dropped): not needed' })
+})
+
+it('keeps a result\'s handoff: what changed, what was checked, what is left', async () => {
+  const { engine, settle } = await desk()
+  const view = await engine.startOwnWork('desk-1', { title: 'Fix parser', scope: 'Fix it.', text: 'fix the parser', by: 'acct-alice' })
+  await settle()
+  await engine.report('desk-1', 'thread-1', {
+    kind: 'ready', text: 'Fixed.',
+    changes: ['src/date/parse.js:   build dates with Date.UTC ', ' '],
+    verified: ['pnpm test: 48 passed', 'x'.repeat(300)],
+  })
+  const report = (await engine.work('desk-1', view.work.id))?.work.latestReport
+  expect(report?.changes).toEqual(['src/date/parse.js: build dates with Date.UTC'])
+  expect(report?.verified?.[0]).toBe('pnpm test: 48 passed')
+  expect(report?.verified?.[1]).toHaveLength(240)
+  expect(report).not.toHaveProperty('risks')
 })
 
 it('never posts a secret: a Work\'s reply carrying one is refused, any other is held, and the owner hears it', async () => {
