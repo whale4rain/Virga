@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./desk": "./src/desk.ts"
+    "./desk": "./src/desk.ts",
+    "./conversation": "./src/conversation.ts"
   },
   "dependencies": {
     "@tnega/client": "workspace:*"

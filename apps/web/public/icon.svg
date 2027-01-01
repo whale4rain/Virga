@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Virga's app icon: tnega's soft cloud in ink on a paper square (values of --d-bg and --d-cloud-*). -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3935"/><stop offset="1" stop-color="#1b1b19"/></linearGradient></defs>
+  <rect width="64" height="64" rx="14" fill="#f3f1ec"/>
+  <g transform="translate(32 34) scale(0.92) translate(-32 -34)"><path d="M16.5 50 A9.5 9.5 0 0 1 12.99 31.67 A14 14 0 0 1 38.32 20.49 A10.5 10.5 0 0 1 51.88 32.07 A9.5 9.5 0 0 1 47.5 50 Z" fill="url(#g)"/></g>
+</svg>

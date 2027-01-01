@@ -343,17 +343,19 @@ function input(value: unknown): WorkInput {
   const signalId = optStr(o, 'signalId')
   const deliveredAt = optNum(o, 'deliveredAt')
   const readAt = optNum(o, 'readAt')
+  const shown = optStr(o, 'shown')
   return {
     id: str(o, 'id'), kind: oneOf(o, 'kind', INPUT_KINDS), ...(signalId !== undefined ? { signalId } : {}),
     text: str(o, 'text'), at: num(o, 'at'), ...(deliveredAt !== undefined ? { deliveredAt } : {}),
     ...(readAt !== undefined ? { readAt } : {}),
+    ...(shown !== undefined ? { shown } : {}),
   }
 }
 
 function report(value: unknown): Report {
   const o = obj(value, 'report')
   const question = optStr(o, 'question')
-  return { kind: oneOf(o, 'kind', REPORT_KINDS), text: str(o, 'text'), ...(question !== undefined ? { question } : {}), ...(o.options ? { options: strings(o, 'options') } : {}), at: num(o, 'at') }
+  return { kind: oneOf(o, 'kind', REPORT_KINDS), text: str(o, 'text'), ...(question !== undefined ? { question } : {}), ...(o.options ? { options: strings(o, 'options') } : {}), ...(o.changes ? { changes: strings(o, 'changes') } : {}), ...(o.verified ? { verified: strings(o, 'verified') } : {}), ...(o.risks ? { risks: strings(o, 'risks') } : {}), at: num(o, 'at') }
 }
 
 export function work(value: unknown): Work {
